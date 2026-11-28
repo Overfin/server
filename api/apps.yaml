@@ -535,8 +535,8 @@ paths:
       description: |
         Each season's episodes with their air dates and names, and whether
         another order on TMDB (DVD, production, digital…) puts other
-        episodes in that season's places. For an app that imports episodes
-        (Overtide), to tell what a file's number means. Story arcs and
+        episodes in that season's places. For an app that imports episodes,
+        to tell what a file's number means. Story arcs and
         absolute numbering don't count as other orders. Needs the
         `catalog` scope; a key without it answers `not-authenticated`.
       tags: [apps]

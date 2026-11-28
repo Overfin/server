@@ -815,9 +815,10 @@ nothing beyond what that needs.
     which mixed in TMDB's trending and popular titles whatever their value,
     went on 2026-11-06), only titles out at home or out within 2 days (a
     film by its digital, disc or TV release, else 90 days after cinemas; a
-    season by its air date). Overtide reads it every hour and adds in that
-    order, after requests; import lists are the operator's business,
-    neither Overfin nor Overtide reads them.
+    season by its air date). Overtide reads it every 30 minutes and adds in
+    that order, after wishes, each title to Radarr or Sonarr whole, a few
+    series at a time (Overtide's README); import lists are the operator's
+    business, neither Overfin nor Overtide reads them.
 - **Genres left out.** *Built* 2026-11-06. The operator ticks, in the
   panel (Server, next to TMDB), TMDB genres for films and for series
   (talk shows, news, reality…) whose titles the server doesn't take: one
@@ -826,21 +827,20 @@ nothing beyond what that needs.
   library has always shows: what's there stays, whoever added it. A title
   is in a genre when its page or a TMDB list says so (lists carry
   genre numbers, kept with the title). None by default.
-- **Overtide**, when the operator plugs requests into it, is the one that
-  cares about storage. It reads the requests (by an anonymous account ID,
-  for nothing but counting) and the values through Overfin's apps API, so
-  it needs no TMDB key or ratings of its own any more. It sends requests to
-  Radarr and Sonarr itself, and keeps the resource limits: storage per
-  library, genre and so on, traffic and simultaneous downloads, seeding.
-  When it needs space, it asks Overfin for the least valuable titles on
-  the server, weighs them with what only it knows (sizes, from the
-  filesystem, and each torrent's value from the history it records), and
-  decides what goes. It depends on Jellyfin as little as possible.
-  Overfin keeps the limits on people (quotas, approval, kids), Overtide
-  those on resources; the most wanted titles download first when
-  resources are short. It tells Overfin each request's status and what's
-  **leaving soon**, which titles then show, so people get a last chance
-  to watch them.
+- **Overtide**, when the operator sends wishes to it, is the one that
+  cares about storage. It reads the wishes (never who) and the values
+  through Overfin's apps API, so it needs no TMDB key or ratings of its
+  own. It decides when each wish and suggestion goes to Radarr or Sonarr,
+  which fetch it (since 2026-11-28 it searches, imports and upgrades
+  nothing itself), and keeps the resource limits: titles a day and space
+  per root folder, a few series at a time. When it needs space, it reads
+  every title's value from Overfin, weighs it with what only it knows
+  (sizes, from the filesystem, and the torrents sharing them), and decides
+  what goes. It depends on Jellyfin as little as possible. Overfin keeps
+  the limits on people (quotas, approval, kids), Overtide those on
+  resources. It tells Overfin each wish's status and what's **leaving
+  soon**, which titles then show, so people get a last chance to watch
+  them.
 - Profile avatars, profile transfers. Security conditions, from
   SECURITY.md before its rewrite: avatars get rule 16's treatment, with
   stricter size limits and a rate limit, kept by Overfin, never in
