@@ -161,7 +161,10 @@ func mergeShared(rows []episodeJSON, keys []string, shared map[string]string, ro
 		case rows[i].Name != "":
 			row.Name += " / " + rows[i].Name
 		}
-		row.DurationMs += rows[i].DurationMs
+		// The file's length is all of its episodes'; TMDB's runtimes add up.
+		if !row.FromFile {
+			row.DurationMs += rows[i].DurationMs
+		}
 		row.EpisodeEnd = max(row.EpisodeEnd, ref.Episode)
 		gone[i] = true
 	}
@@ -433,6 +436,18 @@ func (l Library) summaries(ctx context.Context, p *store.Profile, keys []string,
 	if err != nil {
 		return nil, err
 	}
+	// A film's or an episode's real length, from its file, when the
+	// libraries have it: TMDB's runtime is what it's said to last.
+	var items []string
+	for i, t := range list {
+		if visible[i] && (t.Ref.Kind == "movie" || t.Ref.Kind == "episode") && len(t.Items) > 0 {
+			items = append(items, t.Items[0])
+		}
+	}
+	lengths, err := st.FileDurations(ctx, items)
+	if err != nil {
+		return nil, err
+	}
 	out := []library.TitleSummary{}
 	var outKeys []string
 	for i, t := range list {
@@ -440,6 +455,11 @@ func (l Library) summaries(ctx context.Context, p *store.Profile, keys []string,
 			continue
 		}
 		s := summaryOf(t)
+		if (t.Ref.Kind == "movie" || t.Ref.Kind == "episode") && len(t.Items) > 0 {
+			if ms, ok := lengths[t.Items[0]]; ok {
+				s.DurationMs, s.FromFile = ms, true
+			}
+		}
 		if st, ok := states[t.Ref.Key()]; ok {
 			s.UserState = stateOf(st)
 		}

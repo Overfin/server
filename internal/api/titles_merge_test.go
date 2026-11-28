@@ -26,3 +26,26 @@ func TestMergeSharedByID(t *testing.T) {
 		t.Errorf("merged: %+v", got)
 	}
 }
+
+// A file's real length is all its episodes': kept as it is when merged;
+// TMDB's runtimes add up.
+func TestMergeSharedLength(t *testing.T) {
+	keys := []string{"series/tmdb/1/s1/e1", "series/tmdb/1/s1/e2"}
+	shared := map[string]string{"series/tmdb/1/s1/e2": "series/tmdb/1/s1/e1"}
+	rows := func(fromFile bool) []episodeJSON {
+		r := []episodeJSON{{}, {}}
+		r[0].ID, r[1].ID = titleID(keys[0]), titleID(keys[1])
+		if fromFile {
+			r[0].DurationMs, r[1].DurationMs, r[0].FromFile, r[1].FromFile = 5_185_597, 5_185_597, true, true
+		} else {
+			r[0].DurationMs, r[1].DurationMs = 2_700_000, 2_700_000
+		}
+		return r
+	}
+	if got := mergeShared(rows(true), keys, shared, titleID); got[0].DurationMs != 5_185_597 {
+		t.Errorf("from the file: %d", got[0].DurationMs)
+	}
+	if got := mergeShared(rows(false), keys, shared, titleID); got[0].DurationMs != 5_400_000 {
+		t.Errorf("TMDB's: %d", got[0].DurationMs)
+	}
+}

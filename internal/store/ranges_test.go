@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/msfp-io/msfp-go/wire"
 )
 
 // A file holding two episodes (S01E01-E02) is one item; the index keeps a
@@ -183,5 +185,28 @@ func TestSharedFilesByID(t *testing.T) {
 	shared, err := s.SharedFiles(ctx, []string{"series/tmdb/1/s1/e1", "series/tmdb/1/s1/e2", "series/tmdb/1/s1/e3"})
 	if err != nil || len(shared) != 1 || shared["series/tmdb/1/s1/e2"] != "series/tmdb/1/s1/e1" {
 		t.Errorf("shared: %v %v", shared, err)
+	}
+}
+
+// A file's real length, as its copy was read, for its item and for the
+// row of its second episode; an item without a copy read has none.
+func TestFileDurations(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	id := func(n int) string { return strings.Repeat("0", 31) + string(rune('a'+n)) }
+	n := func(i int) *int { return &i }
+	if err := s.PutCatalog(ctx, []CatalogItem{{ID: id(0), Kind: "series", Name: "A", SortName: "a", TMDB: "1"},
+		{ID: id(2), Kind: "episode", Name: "E1", SortName: "e1", SeriesID: id(0), SeasonNumber: n(1), EpisodeNumber: n(1), EpisodeNumberEnd: n(2)},
+		{ID: id(3), Kind: "episode", Name: "E3", SortName: "e3", SeriesID: id(0), SeasonNumber: n(1), EpisodeNumber: n(3)}}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutCopy(ctx, IndexedCopy{CopyID: "v" + strings.Repeat("1", 26), ItemID: id(2), SourceID: id(2), Fingerprint: "x1-e1",
+		ETag: "etag" + strings.Repeat("1", 18), Size: 1000, Parts: 1, Facts: wire.Copy{DurationMs: 5_185_597, MediaType: "video/matroska", Size: 1000},
+		Streams: map[string]int{}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FileDurations(ctx, []string{id(2), rangeID(id(2), 2), id(3)})
+	if err != nil || len(got) != 2 || got[id(2)] != 5_185_597 || got[rangeID(id(2), 2)] != 5_185_597 {
+		t.Errorf("lengths: %v %v", got, err)
 	}
 }

@@ -955,3 +955,30 @@ func (s *Store) ItemDescription(ctx context.Context, id string) string {
 	}
 	return name.String
 }
+
+// FileDurations are the real lengths of the files of these items (a film's
+// or an episode's, a file of several episodes' for each of them), in
+// milliseconds, as their copies were read: its first version's for an item
+// of several. An item without a copy read isn't in it.
+func (s *Store) FileDurations(ctx context.Context, items []string) (map[string]int64, error) {
+	out := map[string]int64{}
+	if len(items) == 0 {
+		return out, nil
+	}
+	err := s.each(ctx, func(rows *sql.Rows) error {
+		var id string
+		var ms int64
+		if err := rows.Scan(&id, &ms); err != nil {
+			return err
+		}
+		if _, seen := out[id]; !seen {
+			out[id] = ms
+		}
+		return nil
+	}, `SELECT c.id, cc.duration_ms FROM json_each(?) j
+		JOIN catalog_items c ON c.id = j.value
+		JOIN catalog_copies cc ON cc.item_id = coalesce(c.range_of, c.id)
+		WHERE cc.duration_ms > 0
+		ORDER BY c.id, cc.position, cc.place`, jsonList(items))
+	return out, err
+}

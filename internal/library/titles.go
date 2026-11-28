@@ -31,8 +31,11 @@ type TitleSummary struct {
 	Name string `json:"name"`
 	Year int    `json:"year,omitempty"`
 	// AirDate is a season's or an episode's, YYYY-MM-DD.
-	AirDate    string `json:"airDate,omitempty"`
-	DurationMs int64  `json:"durationMs,omitempty"`
+	AirDate string `json:"airDate,omitempty"`
+	// DurationMs is how long it is: its file's real length when the
+	// libraries have it (FromFile), else TMDB's runtime.
+	DurationMs int64 `json:"durationMs,omitempty"`
+	FromFile   bool  `json:"-"`
 	// Certification is its rating in the server's ratings country (its
 	// series', for a season or an episode).
 	Certification string `json:"certification,omitempty"`
