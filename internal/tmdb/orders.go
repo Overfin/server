@@ -409,3 +409,28 @@ type otherSeason struct {
 	number int
 	ids    []int
 }
+
+// EnglishNames are a season's episodes' names in English, by number: what
+// files are named by when a series' specials are numbered otherwise in them
+// than on TMDB. Nil without an error when the client's language is English
+// already (its names are those).
+func (c *Client) EnglishNames(ctx context.Context, seriesID, season int) (map[int]string, error) {
+	q := c.inEnglish(nil)
+	if q == nil {
+		return nil, nil
+	}
+	if !ValidID(seriesID) {
+		return nil, ErrNotFound
+	}
+	seasons, err := c.rawSeasons(ctx, "/tv/"+strconv.Itoa(seriesID), []int{season}, q)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int]string{}
+	if s := seasons[season]; s != nil {
+		for _, e := range s.Episodes {
+			out[e.EpisodeNumber] = textclean.Plain(e.Name, 300)
+		}
+	}
+	return out, nil
+}

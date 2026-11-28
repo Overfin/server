@@ -176,14 +176,16 @@ func mergeShared(rows []episodeJSON, keys []string, shared map[string]string) []
 func today() string { return time.Now().UTC().Format("2006-01-02") }
 
 // availability is whether a library has a title: all of it, part of it
-// (a series or a season), or none.
+// (a series or a season), or none. A specials season is never part there:
+// specials are extras (making-ofs, recaps), what a library has of them is
+// all it has.
 func availability(t *store.TitleInfo) string {
 	switch t.Ref.Kind {
 	case "series", "season":
 		switch {
 		case t.Have == 0:
 			return "missing"
-		case t.Have >= t.Aired:
+		case t.Have >= t.Aired || (t.Ref.Kind == "season" && t.Ref.Season == 0):
 			return "available"
 		}
 		return "partiallyAvailable"

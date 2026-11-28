@@ -139,12 +139,14 @@ func keepOwnSeason(ctx context.Context, tx *sql.Tx, series string, se Season) er
 }
 
 // filesToIDs renames a series' episode files to the IDs at their numbers in
-// TMDB's own order; a season below 0: all its seasons'.
+// TMDB's own order; a season below 0: all its seasons'. A special told by
+// its title (special_keys) keeps its key.
 func filesToIDs(ctx context.Context, tx *sql.Tx, series string, season int) error {
 	_, err := tx.ExecContext(ctx, `UPDATE catalog_items SET title_key = (SELECT 'series/tmdb/' || o.series || '/e' || o.tmdb_id
 			FROM own_episodes o WHERE o.series = ?1 AND o.season = catalog_items.season_number
 			AND o.episode = catalog_items.episode_number)
 		WHERE kind = 'episode' AND (?2 < 0 OR season_number = ?2)
+			AND id NOT IN (SELECT item_id FROM special_keys)
 			AND series_id IN (SELECT id FROM catalog_items WHERE kind = 'series' AND tmdb = ?1)
 			AND EXISTS (SELECT 1 FROM own_episodes o WHERE o.series = ?1 AND o.season = catalog_items.season_number
 				AND o.episode = catalog_items.episode_number)`, series, season)

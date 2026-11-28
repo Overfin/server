@@ -71,7 +71,13 @@ const showKey = `CASE WHEN s.tmdb IS NOT NULL THEN 'series/tmdb/' || s.tmdb
 // order shows the episodes follows. Anything missing (an ID, a
 // number) makes the whole key NULL, which falls back to the item's own.
 func (s *Store) RefreshTitleKeys(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE catalog_items SET title_key = coalesce(CASE
+	// Specials whose file names give other titles than their numbers do go
+	// by their titles (matchSpecials).
+	if err := s.matchSpecials(ctx); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE catalog_items SET title_key = coalesce(
+		(SELECT k.title_key FROM special_keys k WHERE k.item_id = catalog_items.id AND catalog_items.kind = 'episode'), CASE
 		WHEN kind = 'movie' THEN CASE WHEN tmdb IS NOT NULL THEN 'movie/tmdb/' || tmdb
 			WHEN imdb IS NOT NULL THEN 'movie/imdb/' || imdb END
 		WHEN kind = 'series' THEN (SELECT `+showKey+` FROM catalog_items s WHERE s.id = catalog_items.id)

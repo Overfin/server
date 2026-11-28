@@ -459,7 +459,7 @@ func convert(raw jellyfin.IndexItem) (store.CatalogItem, bool) {
 	it.LibraryID, _ = jellyfin.NormalizeID(raw.LibraryId)
 	// What the file and its folder are named, for telling a misidentified
 	// title (the control panel's Identification): a film's file and the
-	// folder it's in, a series' folder. The plugin gives the names, never
+	// folder it's in, a series' folder; an episode's file. The plugin gives the names, never
 	// the path.
 	switch kind {
 	case "movie":
@@ -469,6 +469,10 @@ func convert(raw jellyfin.IndexItem) (store.CatalogItem, bool) {
 		}
 	case "series":
 		it.FolderName = raw.FolderName
+	case "episode":
+		// An episode's file name: a special is told by the title in it when
+		// TMDB numbers its specials otherwise (store.matchSpecials).
+		it.FileName = raw.FileName
 	}
 	it.FolderName, it.FileName = textclean.Plain(it.FolderName, 255), textclean.Plain(it.FileName, 255)
 	if len(raw.PremiereDate) >= 10 {

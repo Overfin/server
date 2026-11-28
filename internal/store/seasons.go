@@ -63,9 +63,12 @@ type Season struct {
 
 // Episode is one episode of a season, from TMDB.
 type Episode struct {
-	ID       int // TMDB's, 0 when unknown
-	Number   int
-	Name     string
+	ID     int // TMDB's, 0 when unknown
+	Number int
+	Name   string
+	// NameEn is its name in English, kept for specials when the server's
+	// language isn't English (files are named in it); "" else.
+	NameEn   string
 	Overview string
 	AirDate  string
 	Runtime  int // minutes, 0 when unknown
@@ -121,8 +124,8 @@ func setSeason(ctx context.Context, tx *sql.Tx, series string, se Season, at tim
 			rating, votes = e.Rating, e.Votes
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_episodes (series, season, episode, name, overview, air_date, runtime, still, tmdb_id,
-			rating, votes, people) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, series, se.Number, e.Number, e.Name, e.Overview, nullString(e.AirDate),
-			nullInt(e.Runtime), nullString(e.Still), nullInt(e.ID), rating, votes, people); err != nil {
+			rating, votes, people, name_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, series, se.Number, e.Number, e.Name, e.Overview, nullString(e.AirDate),
+			nullInt(e.Runtime), nullString(e.Still), nullInt(e.ID), rating, votes, people, nullString(e.NameEn)); err != nil {
 			return err
 		}
 	}

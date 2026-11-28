@@ -463,14 +463,31 @@ func (a *Titles) season(ctx context.Context, src TitleSource, series, n int, ima
 }
 
 // keepSeason keeps one of a series' seasons with its episodes, and adds
-// their images to images.
+// their images to images. Specials keep their names in English too, when
+// the server's language isn't English: files are named in it, and a file's
+// title tells a special numbered otherwise in it than on TMDB.
 func (a *Titles) keepSeason(ctx context.Context, series int, season *tmdb.SeasonFull, arranged bool, images map[string]map[string]string) error {
 	n := season.Number
 	kept := store.Season{Number: n, Name: season.Name, Overview: season.Overview, AirDate: season.AirDate, Poster: season.Poster, Arranged: arranged}
 	sk := "series/tmdb/" + strconv.Itoa(series) + "/s" + strconv.Itoa(n)
 	images[sk] = map[string]string{"poster": season.Poster}
+	var english map[int]string
+	if n == 0 && len(season.Episodes) > 0 {
+		if src, ok := a.Source().(interface {
+			EnglishNames(ctx context.Context, seriesID, season int) (map[int]string, error)
+		}); ok {
+			var err error
+			if english, err = src.EnglishNames(ctx, series, 0); err != nil {
+				a.Logger.Warn("catalog: specials' English names", "series", series, "err", err)
+			}
+		}
+	}
 	for _, e := range season.Episodes {
-		kept.Episodes = append(kept.Episodes, storeEpisode(e))
+		ep := storeEpisode(e)
+		if name := english[e.Number]; name != ep.Name {
+			ep.NameEn = name
+		}
+		kept.Episodes = append(kept.Episodes, ep)
 		images[sk+"/e"+strconv.Itoa(e.Number)] = map[string]string{"still": e.Still}
 	}
 	return a.Store.SetSeason(ctx, strconv.Itoa(series), kept, a.clock())

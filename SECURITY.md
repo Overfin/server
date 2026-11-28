@@ -518,7 +518,8 @@ anyone. Paired servers are not trusted at all (rule 94).
     served only while it is the very file the playback started with (its
     real path, size and time); the path stays in that playback's memory
     only. The rest of Overfin never gets one: its index gets a film's file
-    and folder names, and a series' folder name, from its plugin.
+    and folder names, a series' folder name, and an episode's file name
+    (to tell a special by its title), from its plugin.
     - Exception, control panel only: Identification shows a film's or a
       series' folder and file names (never the whole path), to tell a title
       Jellyfin matched wrong; Libraries shows each library's folders, and
