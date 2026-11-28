@@ -128,8 +128,9 @@ type episodePart struct {
 // mergeShared folds the episodes held by the same file as an earlier one
 // into its row (shared: by key, the file's first episode's key): one row,
 // "Episodes 1–2", the titles joined, each overview under its title, the
-// lengths added up.
-func mergeShared(rows []episodeJSON, keys []string, shared map[string]string) []episodeJSON {
+// lengths added up. rowID is the ID of a key's row: a key by numbers is
+// shown by its episode's ID once TMDB's is known.
+func mergeShared(rows []episodeJSON, keys []string, shared map[string]string, rowID func(key string) string) []episodeJSON {
 	if len(shared) == 0 {
 		return rows
 	}
@@ -143,8 +144,8 @@ func mergeShared(rows []episodeJSON, keys []string, shared map[string]string) []
 		if !ok {
 			continue
 		}
-		i, okRow := at[titleID(key)]
-		f, okFirst := at[titleID(first)]
+		i, okRow := at[rowID(key)]
+		f, okFirst := at[rowID(first)]
 		ref, okRef := store.ParseTitleKey(key)
 		if !okRow || !okFirst || !okRef || i == f {
 			continue
@@ -673,7 +674,12 @@ func (l Library) title(w http.ResponseWriter, r *http.Request) {
 			l.storeError(w, err)
 			return
 		}
-		out.Episodes = mergeShared(out.Episodes, keys, shared)
+		out.Episodes = mergeShared(out.Episodes, keys, shared, func(key string) string {
+			if t := infos[key]; t != nil {
+				return titleID(t.Ref.Key())
+			}
+			return titleID(key)
+		})
 	}
 	writeOK(w, out)
 }
