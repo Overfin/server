@@ -56,6 +56,9 @@ type Titles struct {
 	// doesn't ask TMDB again.
 	mu      sync.Mutex
 	answers map[string]answer
+	// namesTried: when each series' specials' English names were last
+	// asked (specialNames).
+	namesTried map[string]time.Time
 }
 
 // answer is what TMDB said of an ID, and when.
@@ -199,6 +202,9 @@ func (a *Titles) Once(ctx context.Context) error {
 		return err
 	}
 	if err := a.match(ctx, src); err != nil {
+		return err
+	}
+	if err := a.specialNames(ctx, src); err != nil {
 		return err
 	}
 	// A title a paired server has under another TMDB ID than the
@@ -484,9 +490,7 @@ func (a *Titles) keepSeason(ctx context.Context, series int, season *tmdb.Season
 	}
 	for _, e := range season.Episodes {
 		ep := storeEpisode(e)
-		if name := english[e.Number]; name != ep.Name {
-			ep.NameEn = name
-		}
+		ep.NameEn = english[e.Number]
 		kept.Episodes = append(kept.Episodes, ep)
 		images[sk+"/e"+strconv.Itoa(e.Number)] = map[string]string{"still": e.Still}
 	}
@@ -553,6 +557,62 @@ func (a *Titles) FetchTextless(ctx context.Context, t store.ArtworkTarget) error
 		return err
 	}
 	return a.Store.SetTextless(ctx, t, path)
+}
+
+// specialNames fetches the English names of the specials seasons kept
+// without them that a library has files of (kept before Overfin kept
+// them): a file's title tells a special numbered otherwise in it than on
+// TMDB (store.matchSpecials), and files are named in English. A series
+// tried isn't tried again for a day; with names found, the title keys
+// follow at once.
+func (a *Titles) specialNames(ctx context.Context, src TitleSource) error {
+	english, ok := src.(interface {
+		EnglishNames(ctx context.Context, seriesID, season int) (map[int]string, error)
+	})
+	if !ok {
+		return nil
+	}
+	series, err := a.Store.SpecialsWithoutEnglish(ctx)
+	if err != nil {
+		return err
+	}
+	found := 0
+	for _, id := range series {
+		a.mu.Lock()
+		tried := a.namesTried[id]
+		if a.namesTried == nil {
+			a.namesTried = map[string]time.Time{}
+		}
+		recent := !tried.IsZero() && a.clock().Sub(tried) < 24*time.Hour
+		if !recent {
+			a.namesTried[id] = a.clock()
+		}
+		a.mu.Unlock()
+		n, err := strconv.Atoi(id)
+		if recent || err != nil {
+			continue
+		}
+		names, err := english.EnglishNames(ctx, n, 0)
+		if err != nil {
+			a.Logger.Warn("catalog: specials' English names", "series", id, "err", err)
+			continue
+		}
+		if len(names) == 0 {
+			continue // the server's language is English, or TMDB has none
+		}
+		if err := a.Store.SetEnglishNames(ctx, id, names); err != nil {
+			return err
+		}
+		found++
+		if err := a.pause(ctx); err != nil {
+			return err
+		}
+	}
+	if found == 0 {
+		return nil
+	}
+	a.Logger.Info("catalog: specials' English names fetched", "series", found)
+	return a.Store.RefreshTitleKeys(ctx)
 }
 
 // FetchSeason reads and keeps, now, one of a series' seasons: for a season

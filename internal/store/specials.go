@@ -178,3 +178,44 @@ var nonWord = regexp.MustCompile(`[^\p{L}\p{N}]+`)
 func words(name string) string {
 	return strings.TrimSpace(nonWord.ReplaceAllString(strings.ToLower(name), " "))
 }
+
+// SpecialsWithoutEnglish lists the series (TMDB IDs) with a specials file
+// whose specials season is kept without their English names: kept before
+// they were, or never fetched in English.
+func (s *Store) SpecialsWithoutEnglish(ctx context.Context) ([]string, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT DISTINCT sr.tmdb FROM catalog_items c
+		JOIN catalog_items sr ON sr.id = c.series_id AND sr.kind = 'series' AND sr.tmdb IS NOT NULL
+		WHERE c.kind = 'episode' AND c.season_number = 0 AND c.file_name IS NOT NULL
+			AND EXISTS (SELECT 1 FROM catalog_episodes e WHERE e.series = sr.tmdb AND e.season = 0)
+			AND NOT EXISTS (SELECT 1 FROM catalog_episodes e WHERE e.series = sr.tmdb AND e.season = 0 AND e.name_en IS NOT NULL)
+		ORDER BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var series string
+		if err := rows.Scan(&series); err != nil {
+			return nil, err
+		}
+		out = append(out, series)
+	}
+	return out, rows.Err()
+}
+
+// SetEnglishNames keeps a series' specials' names in English, by number.
+func (s *Store) SetEnglishNames(ctx context.Context, series string, names map[int]string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for n, name := range names {
+		if _, err := tx.ExecContext(ctx, `UPDATE catalog_episodes SET name_en = ? WHERE series = ? AND season = 0 AND episode = ?`,
+			nullString(name), series, n); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
