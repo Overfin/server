@@ -281,8 +281,13 @@ func (k *Keeper) refresh(ctx context.Context, v version, failed map[string]bool)
 		layout, _ = k.Layout(v.fingerprint)
 	}
 	canProbe := k.Prober != nil && !failed[v.fingerprint]
+	// A copy shaped while Jellyfin listed none of the file's own tracks (a
+	// file just added whose probe was kept already: the same data imported
+	// again) maps none of them, and nothing can be played from it: shaped
+	// again once Jellyfin lists them.
+	unmapped := ok && !old.Minimal && len(old.Streams) == 0 && len(embedded(v.f)) > 0
 	same := ok && old.CopyID == v.copyID && old.Fingerprint == v.fingerprint && old.Position == v.position && old.Place == v.place &&
-		old.Externals == extHash && old.Parts == max(v.f.Parts, 1)
+		old.Externals == extHash && old.Parts == max(v.f.Parts, 1) && !unmapped
 	// A minimal copy is made again when Jellyfin's data says more of it
 	// (an older Overfin's, without its dynamic range).
 	m := k.minimal(v, layout, extHash)
