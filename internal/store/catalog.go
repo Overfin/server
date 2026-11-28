@@ -882,22 +882,45 @@ func (s *Store) RangeKeys(ctx context.Context, item string) ([]string, error) {
 }
 
 // SharedFiles says, of these episode keys, which are held by the same file
-// as an earlier one: by key, the key of the file's first episode.
+// as an earlier one: by key, the key of the file's first episode, both as
+// they were asked. A key by numbers is the episode's ID's when TMDB's is
+// known, as the library's files are keyed then (PlaceTitle).
 func (s *Store) SharedFiles(ctx context.Context, keys []string) (map[string]string, error) {
 	out := map[string]string{}
 	if len(keys) == 0 {
 		return out, nil
+	}
+	asked := map[string]string{} // as the library keys it → as asked
+	for _, k := range keys {
+		asked[k] = k
+		if r, ok := ParseTitleKey(k); ok && r.Kind == "episode" && r.EpisodeID == 0 {
+			placed, err := s.PlaceTitle(ctx, r)
+			if err != nil {
+				return nil, err
+			}
+			if placed.EpisodeID > 0 {
+				asked[placed.Key()] = k
+			}
+		}
+	}
+	library := make([]string, 0, len(asked))
+	for k := range asked {
+		library = append(library, k)
 	}
 	err := s.each(ctx, func(rows *sql.Rows) error {
 		var key, first string
 		if err := rows.Scan(&key, &first); err != nil {
 			return err
 		}
-		out[key] = first
+		if a, ok := asked[key]; ok {
+			if f, ok := asked[first]; ok {
+				out[a] = f
+			}
+		}
 		return nil
 	}, `SELECT r.title_key, f.title_key FROM json_each(?) j
 		JOIN catalog_items r ON r.title_key = j.value AND r.range_of IS NOT NULL
-		JOIN catalog_items f ON f.id = r.range_of AND f.title_key IS NOT NULL`, jsonList(keys))
+		JOIN catalog_items f ON f.id = r.range_of AND f.title_key IS NOT NULL`, jsonList(library))
 	return out, err
 }
 

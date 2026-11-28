@@ -160,3 +160,28 @@ func TestTitleChangesOfIDsAndWith(t *testing.T) {
 		t.Error("the first episode not told as changed when its file holds it alone again")
 	}
 }
+
+// A file of two episodes of a season whose TMDB IDs are known: the library
+// keys them by ID, a season's page asks by numbers, and is told they share
+// the file, in its own keys.
+func TestSharedFilesByID(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	id := func(n int) string { return strings.Repeat("0", 31) + string(rune('a'+n)) }
+	n := func(i int) *int { return &i }
+	if err := s.SetSeason(ctx, "1", season(1, 101, 102, 103), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutCatalog(ctx, []CatalogItem{{ID: id(0), Kind: "series", Name: "A", SortName: "a", TMDB: "1"},
+		{ID: id(2), Kind: "episode", Name: "E1", SortName: "e1", SeriesID: id(0), SeasonNumber: n(1), EpisodeNumber: n(1), EpisodeNumberEnd: n(2)},
+		{ID: id(3), Kind: "episode", Name: "E3", SortName: "e3", SeriesID: id(0), SeasonNumber: n(1), EpisodeNumber: n(3)}}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RefreshTitleKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	shared, err := s.SharedFiles(ctx, []string{"series/tmdb/1/s1/e1", "series/tmdb/1/s1/e2", "series/tmdb/1/s1/e3"})
+	if err != nil || len(shared) != 1 || shared["series/tmdb/1/s1/e2"] != "series/tmdb/1/s1/e1" {
+		t.Errorf("shared: %v %v", shared, err)
+	}
+}
