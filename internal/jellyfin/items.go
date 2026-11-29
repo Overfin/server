@@ -12,65 +12,41 @@ import (
 // Everything else Jellyfin sends (file paths, server internals, permission
 // flags) is never even decoded.
 type RawItem struct {
-	Id                      string
-	Name                    string
-	SortName                string
-	ParentId                string
-	Type                    string
-	CollectionType          string
-	PremiereDate            string
-	DateCreated             string
-	EndDate                 string
-	StartDate               string
-	ProductionYear          int
-	RunTimeTicks            int64
-	OfficialRating          string
-	CommunityRating         *float64
-	CriticRating            *float64
-	Overview                string
-	OriginalTitle           string
-	Taglines                []string
-	Tags                    []string
-	Chapters                []Chapter
-	ProviderIds             map[string]string
-	ImageTags               map[string]string
-	BackdropImageTags       []string
-	ImageBlurHashes         map[string]map[string]string
-	PrimaryImageAspectRatio *float64
-	UserData                *UserData
-	SeriesId                string
-	SeriesName              string
-	SeasonId                string
-	ParentIndexNumber       *int
-	IndexNumber             *int
-	IndexNumberEnd          *int
-	Status                  string
+	Id                string
+	Name              string
+	SortName          string
+	ParentId          string
+	Type              string
+	CollectionType    string
+	PremiereDate      string
+	DateCreated       string
+	ProductionYear    int
+	RunTimeTicks      int64
+	OfficialRating    string
+	CommunityRating   *float64
+	Overview          string
+	Tags              []string
+	Chapters          []Chapter
+	ProviderIds       map[string]string
+	ImageTags         map[string]string
+	BackdropImageTags []string
+	UserData          *UserData
+	SeriesId          string
+	SeriesName        string
+	SeasonId          string
+	ParentIndexNumber *int
+	IndexNumber       *int
+	IndexNumberEnd    *int
+	Status            string
 	// No Path: where files are on Jellyfin's server never reaches Overfin
 	// (the index gets their names from the plugin; SECURITY.md rule 78).
-	ChildCount        *int
-	AlbumId           string
-	Album             string
-	ArtistItems       []NameID
-	AlbumArtists      []NameID
-	NormalizationGain *float64
-	HasLyrics         bool
-	ChannelId         string
-	Number            string
-	SongCount         *int
-	AlbumCount        *int
-	Width             *int
-	Height            *int
+	ChildCount *int
 	// PartCount is a video's files when it is several played one after
 	// the other (stacked files: "cd1", "cd2"); absent for one.
 	PartCount *int
 	// MediaStreams are a file's streams; only the catalog asks for them,
 	// for its audio's languages.
 	MediaStreams []MediaStream
-}
-
-type NameID struct {
-	Name string
-	Id   string
 }
 
 // Chapter deliberately has no ImagePath: Jellyfin sends the file's location
@@ -101,10 +77,10 @@ type ItemPage struct {
 
 // Fields asked for in lists, and additionally on detail pages.
 const (
-	summaryFields = "PrimaryImageAspectRatio,ChildCount,OriginalTitle,Tags"
+	summaryFields = "ChildCount,Tags"
 	// Never Genres, Studios or People: Overfin's are TMDB's, and its
 	// Jellyfin keeps none (removed 2026-11-13).
-	detailFields = summaryFields + ",Overview,Chapters,ProviderIds,Taglines,Width,Height"
+	detailFields = summaryFields + ",Overview,Chapters,ProviderIds"
 )
 
 // ItemQuery is a validated item listing. Values are already checked by the

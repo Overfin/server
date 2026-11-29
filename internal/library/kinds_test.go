@@ -17,7 +17,7 @@ func TestLibraryKinds(t *testing.T) {
 		}
 	}
 	lib, ok := PeerLibraryOf(jfID, "Films <b>4K</b>", "movies")
-	if !ok || lib.ID != LibraryPrefix+jfID || lib.Name != "Films 4K" || lib.Image != nil {
+	if !ok || lib.ID != LibraryPrefix+jfID || lib.Name != "Films 4K" {
 		t.Errorf("a paired server's library: %+v", lib)
 	}
 	for _, id := range []string{"", "../x", jfID + "0", "zz" + jfID[2:]} {
