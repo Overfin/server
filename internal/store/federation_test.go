@@ -313,6 +313,18 @@ func TestPeerListing(t *testing.T) {
 	if got := list(ListQuery{Kinds: []string{"episode"}}); len(got) != 0 {
 		t.Fatalf("episodes: %v", got)
 	}
+	// In a genre the server leaves out: neither listed nor counted, nor
+	// in the genres' counts (rule 43).
+	s.SetTitleDetails(ctx, Title{Kind: "movie", TMDB: "2", Name: "Two", Keywords: []string{"Horror"},
+		Genres: []TitleGenre{{ID: 27, Name: "Horreur"}}}, []byte(`{"genres":["Horreur"]}`), now)
+	s.SetGenresLeftOut(ctx, GenresLeftOut{Movie: []int{27}})
+	if got := list(ListQuery{LibraryID: menu[0].ID}); len(got) != 1 || got[0] != "movie/tmdb/1" {
+		t.Fatalf("a genre left out: %v", got)
+	}
+	if genres, err := s.CatalogGenres(ctx, "", nil, nil); err != nil || len(genres) != 0 {
+		t.Fatalf("genres with a left-out one: %+v %v", genres, err)
+	}
+	s.SetGenresLeftOut(ctx, GenresLeftOut{})
 	if got, err := s.SearchLibrary(ctx, "one", 10); err != nil || len(got) != 1 || got[0] != "movie/tmdb/1" {
 		t.Fatalf("search: %v %v", got, err)
 	}

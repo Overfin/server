@@ -477,7 +477,9 @@ anyone. Paired servers are not trusted at all (rule 94).
     - Exception: TMDB gets search words in its query (rule 79).
 72. No one learns who else wished for a title. A wish's state says what's
     happening to the title (waiting, downloading, not found), never whose
-    turn brought it.
+    turn brought it, and a profile sees only one given since its own wish:
+    one from before (someone else's wish) shows as waiting. A title's state
+    goes with its last wish.
 73. Profiles are private from each other; kids profiles are visible to the
     owner. Only the owner gets another profile's limits and preferences;
     the others get what choosing who's watching takes: its name, kind, and
@@ -897,7 +899,8 @@ anyone. Paired servers are not trusted at all (rule 94).
      session may have it (the backend runs its usual check, rule 39, and
      answers without the bytes), and keeps the answer five minutes, in
      memory. Every answer kept is forgotten when what a profile may see
-     changes, and whenever the backend's events stream starts again.
+     changes, when a login switches profiles, and whenever the backend's
+     events stream starts again.
      - Exception: new titles' artwork is fetched ahead into the cache
        without a session; it's served only after the same check.
 129. The backend's own listener serves the control panel, the setup page,

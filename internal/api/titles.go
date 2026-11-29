@@ -397,6 +397,28 @@ func (l Library) visibility(ctx context.Context, p *store.Profile, titles []*sto
 		out[i] = true
 		soon[i] = notOut
 	}
+	// A profile limited to some libraries or categories has of a series or
+	// a season only the episodes those have: its counts and availability
+	// say nothing of the others', nor of paired servers' (rules 42, 43).
+	if a.Limited() {
+		var refs []store.TitleRef
+		for i, t := range titles {
+			if out[i] && (t.Ref.Kind == "series" || t.Ref.Kind == "season") {
+				refs = append(refs, t.Ref)
+			}
+		}
+		if len(refs) > 0 {
+			counts, err := st.AllowedEpisodes(ctx, *a, refs)
+			if err != nil {
+				return nil, nil, err
+			}
+			for i, t := range titles {
+				if n, ok := counts[t.Ref.Key()]; ok && out[i] {
+					t.Have = n
+				}
+			}
+		}
+	}
 	return out, soon, nil
 }
 

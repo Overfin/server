@@ -226,6 +226,11 @@ type Panel struct {
 	// Interests, when set, lists what profiles keep for later (the
 	// watchlist), for the title valuation.
 	Interests func(ctx context.Context) ([]store.ProfileTitle, error)
+	// VisibleWishes, when set, keeps of wishes those their profiles may
+	// see now: the others (a profile made kids or limited since) wait,
+	// never handed to the app that fetches them nor counted in the
+	// valuation.
+	VisibleWishes func(ctx context.Context, wishes []store.Wish) ([]store.Wish, error)
 	// IMDb, when set, keeps IMDb's data while the operator has it on: its
 	// ratings then count in the valuation instead of TMDB's.
 	IMDb *imdb.Keeper

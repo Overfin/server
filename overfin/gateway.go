@@ -164,6 +164,8 @@ type built struct {
 	managed *api.Managed
 	// playback serves playbacks; its janitor ends the idle ones.
 	playback api.Playback
+	// library is what the site's routes see titles through.
+	library api.Library
 }
 
 func build(cfg *config.Config, sh *shared) (*built, error) {
@@ -268,7 +270,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	pb.Engine = sh.fed.current
 	// The modules the operator switched on, with their control panel routes
 	// and tabs.
-	b := &built{admin: http.NewServeMux(), playback: pb, on: on}
+	b := &built{admin: http.NewServeMux(), playback: pb, on: on, library: lib}
 	var mounts []api.Mount
 	for _, m := range modules {
 		info := m.Info()
@@ -585,6 +587,12 @@ func (g *gateway) AdminRoutes() http.Handler { return g.current.Load().admin }
 // on (the watchlist), by title key, for the title valuation.
 func (g *gateway) Interests(ctx context.Context) ([]store.ProfileTitle, error) {
 	return interests(ctx, g.current.Load().on, g.sh)
+}
+
+// VisibleWishes keeps the wishes their profiles may see now, as the
+// configuration in effect has it (api.Library.VisibleWishes).
+func (g *gateway) VisibleWishes(ctx context.Context, wishes []store.Wish) ([]store.Wish, error) {
+	return g.current.Load().library.VisibleWishes(ctx, wishes)
 }
 
 // interests is gateway.Interests for the modules on.

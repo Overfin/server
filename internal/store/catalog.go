@@ -623,14 +623,26 @@ const PeerItemPrefix = "peer:"
 // one row for each of those too (PeerItemPrefix), with what listings read
 // of a row. Only those TMDB's page of is kept: there's nothing else to
 // show of them. Never for a series' seasons or episodes, nor for a profile
-// limited to some libraries or categories (rule 42: only what they have).
-func (s *Store) listedRows(ctx context.Context, q ListQuery) (string, error) {
+// limited to some libraries or categories (rule 42: only what they have),
+// nor in a genre the server leaves out (they're judged as titles no
+// library has, rule 43: what isn't shown isn't counted). The arguments
+// returned go before the query's others.
+func (s *Store) listedRows(ctx context.Context, q ListQuery) (string, []any, error) {
 	if q.ParentID != "" || q.Access.Limited() || (len(q.Kinds) > 0 && !slices.Contains(q.Kinds, "movie") && !slices.Contains(q.Kinds, "series")) {
-		return "catalog_items", nil
+		return "catalog_items", nil, nil
 	}
-	var any bool
-	if err := s.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM peer_titles)`).Scan(&any); err != nil || !any {
-		return "catalog_items", err
+	var held bool
+	if err := s.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM peer_titles)`).Scan(&held); err != nil || !held {
+		return "catalog_items", nil, err
+	}
+	genres, err := s.GenresLeftOut(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	notLeftOut, args := "", []any(nil)
+	if !genres.None() {
+		cond, a := leftOut("t.kind", "substr(t.title_key, length(t.kind) + 7)", genres)
+		notLeftOut, args = " AND NOT "+cond, a
 	}
 	return `(SELECT id, kind, title_key, tmdb, library_id, series_id, season_id, sort_name, added_at, premiere_date, community_rating, year
 			FROM catalog_items
@@ -640,7 +652,7 @@ func (s *Store) listedRows(ctx context.Context, q ListQuery) (string, error) {
 		JOIN peer_wants w ON w.peer_id = t.peer_id AND w.library_id = t.library_id
 		WHERE t.kind IN ('movie', 'series') AND t.title_key LIKE t.kind || '/tmdb/%'
 			AND EXISTS (SELECT 1 FROM catalog_titles c WHERE c.kind = t.kind AND c.tmdb = substr(t.title_key, length(t.kind) + 7)
-				AND c.details IS NOT NULL)) AS catalog_items`, nil
+				AND c.details IS NOT NULL)` + notLeftOut + `) AS catalog_items`, args, nil
 }
 
 // ListCatalog returns the item IDs of a listing's page, in order, a
@@ -666,7 +678,7 @@ func (s *Store) ListCatalog(ctx context.Context, q ListQuery) ([]string, error) 
 		return nil, fmt.Errorf("store: unknown sort %q", q.Sort)
 	}
 	where, args := q.where()
-	from, err := s.listedRows(ctx, q)
+	from, fromArgs, err := s.listedRows(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -680,7 +692,8 @@ func (s *Store) ListCatalog(ctx context.Context, q ListQuery) ([]string, error) 
 			row_number() OVER (PARTITION BY coalesce(title_key, id) ORDER BY id) AS copy
 			FROM ` + from + ` WHERE ` + strings.Join(where, " AND ") + `)
 		WHERE copy = 1 ORDER BY o IS NULL, o ` + dir + `, sort_name COLLATE NOCASE, id LIMIT ? OFFSET ?`
-	return s.ids(ctx, query, append(append(orderArgs, args...), q.Limit, q.Offset)...)
+	all := append(append(append(orderArgs, fromArgs...), args...), q.Limit, q.Offset)
+	return s.ids(ctx, query, all...)
 }
 
 // CatalogIDs lists every item a listing has, in no order, copies of a
@@ -693,13 +706,13 @@ func (s *Store) CatalogIDs(ctx context.Context, q ListQuery) ([]string, error) {
 // CountCatalog counts the titles a listing has in all.
 func (s *Store) CountCatalog(ctx context.Context, q ListQuery) (int, error) {
 	where, args := q.where()
-	from, err := s.listedRows(ctx, q)
+	from, fromArgs, err := s.listedRows(ctx, q)
 	if err != nil {
 		return 0, err
 	}
 	var n int
 	err = s.read.QueryRowContext(ctx, `SELECT count(DISTINCT coalesce(title_key, id)) FROM `+from+` WHERE `+
-		strings.Join(where, " AND "), args...).Scan(&n)
+		strings.Join(where, " AND "), append(fromArgs, args...)...).Scan(&n)
 	return n, err
 }
 
@@ -831,14 +844,14 @@ func (s *Store) CatalogGenres(ctx context.Context, libraryID string, category *C
 		cond, a := access.itemAllowed("catalog_items")
 		where, args = append(where, cond), append(args, a...)
 	}
-	from, err := s.listedRows(ctx, ListQuery{Access: access})
+	from, fromArgs, err := s.listedRows(ctx, ListQuery{Access: access})
 	if err != nil {
 		return nil, err
 	}
 	rows, err := s.read.QueryContext(ctx, `SELECT g.name, count(DISTINCT g.kind || g.tmdb)
 		FROM `+from+` JOIN catalog_details_genres g ON g.kind = catalog_items.kind AND g.tmdb = catalog_items.tmdb
 		WHERE `+strings.Join(where, " AND ")+`
-		GROUP BY g.name`, args...)
+		GROUP BY g.name`, append(fromArgs, args...)...)
 	if err != nil {
 		return nil, err
 	}

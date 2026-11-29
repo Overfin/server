@@ -68,7 +68,7 @@ func TestStuckWishesAreSkipped(t *testing.T) {
 	w := wishlist([]string{"a", "p", "m1", "m2", "m3", "m4", "m5"})
 	states := map[string]store.WishState{
 		"m1": {State: store.WishNotFound, NextTry: now.Add(time.Hour)},
-		"m2": {State: store.WishDownloading},
+		"m2": {State: store.WishDownloading, Updated: now.Add(-time.Hour)},
 		"m3": {State: store.WishUnreleased, ReleaseOn: "2027-01-01"},
 		"m4": {State: store.WishNotFound, NextTry: now.Add(-time.Minute)},
 	}
@@ -86,6 +86,19 @@ func TestUnreleasedComesBack(t *testing.T) {
 		"m4": {State: store.WishUnreleased, ReleaseOn: now.AddDate(0, 1, 0).Format(time.DateOnly)},
 	}
 	same(t, Order(w, states, nil, now, 10), "a:m1", "a:m2")
+}
+
+// A title the app said is downloading comes back after two weeks without
+// word: a download that never arrived doesn't hold the wish for good. One
+// handed to Seerr is followed there, through its request.
+func TestDownloadingComesBack(t *testing.T) {
+	w := wishlist([]string{"a", "p", "m1", "m2", "m3"})
+	states := map[string]store.WishState{
+		"m1": {State: store.WishDownloading, Updated: now.AddDate(0, 0, -15)},
+		"m2": {State: store.WishDownloading, Updated: now.AddDate(0, 0, -13)},
+		"m3": {State: store.WishDownloading, Updated: now.AddDate(0, 0, -40), SeerrRequest: 7},
+	}
+	same(t, Order(w, states, nil, now, 10), "a:m1")
 }
 
 // A title several people wished is fetched once, on the first turn that

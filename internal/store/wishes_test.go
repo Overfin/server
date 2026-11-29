@@ -110,6 +110,57 @@ func TestWishArrives(t *testing.T) {
 	}
 }
 
+// A title's state goes with its last wish, however it goes: removed, with
+// its profile, with its account. The next person to wish for it starts
+// from waiting, never from what was said for someone else.
+func TestWishStateGoesWithTheLastWish(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	_, a, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	acctB, b, _ := s.CreateAccount(ctx, "subject-2", owner("2"))
+	other, err := s.AddProfile(ctx, acctB.ID, NewProfile{Name: "Other", Kind: "standard"}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{a.ID, b.ID} {
+		s.AddWish(ctx, p, "movie/tmdb/1")
+	}
+	s.AddWish(ctx, other.ID, "movie/tmdb/2")
+	s.AddWish(ctx, b.ID, "movie/tmdb/3")
+	for _, title := range []string{"movie/tmdb/1", "movie/tmdb/2", "movie/tmdb/3"} {
+		s.SetWishState(ctx, WishState{Title: title, State: WishDownloading})
+	}
+	has := func(title string) bool {
+		states, err := s.WishStates(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ok := states[title]
+		return ok
+	}
+	// Another still wishes for it: kept.
+	s.RemoveWish(ctx, a.ID, "movie/tmdb/1")
+	if !has("movie/tmdb/1") {
+		t.Fatal("state gone while b still wishes it")
+	}
+	s.RemoveWish(ctx, b.ID, "movie/tmdb/1")
+	if has("movie/tmdb/1") {
+		t.Error("state kept after its last wish was removed")
+	}
+	if err := s.DeleteProfile(ctx, acctB.ID, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if has("movie/tmdb/2") {
+		t.Error("state kept after its profile was deleted")
+	}
+	if err := s.DeleteAccount(ctx, acctB.ID); err != nil {
+		t.Fatal(err)
+	}
+	if has("movie/tmdb/3") {
+		t.Error("state kept after its account was deleted")
+	}
+}
+
 // A profile whose wishing is off keeps its wishes, out of the turns.
 func TestWishesOff(t *testing.T) {
 	s := openTest(t)

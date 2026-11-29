@@ -47,6 +47,11 @@ type Store struct {
 	details detailsCache
 	// gone is the keys of TMDB IDs TMDB removed (gone.go).
 	gone goneCache
+	// path is the database's file ("" for one opened without, in tests);
+	// backup is the copy made of it before migrating, if one was
+	// (backup.go).
+	path   string
+	backup string
 }
 
 // Open opens (or creates) the database at path and applies any pending
@@ -68,7 +73,7 @@ func Open(ctx context.Context, path string, box *seal.Box) (*Store, error) {
 	// scale.
 	db.SetMaxOpenConns(1)
 
-	s := &Store{db: db, read: db, box: box, now: time.Now}
+	s := &Store{db: db, read: db, box: box, now: time.Now, path: path}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -119,7 +124,17 @@ func (s *Store) migrate(ctx context.Context) error {
 	// an older Overfin means restoring the database copied before the
 	// newer one first ran.
 	if current > len(names) {
-		return fmt.Errorf("store: the database is at schema %d, newer than this Overfin knows (%d): run the Overfin that migrated it, or restore the database copied before it ran", current, len(names))
+		return fmt.Errorf("store: the database is at schema %d, newer than this Overfin knows (%d): run the Overfin that migrated it, or restore the database copied before it ran (%s)", current, len(names), backupHint(s.path))
+	}
+	// A database with migrations to run is copied first: one that fails
+	// leaves it newer than the Overfin it came from, which refuses it, and
+	// the copy is the way back. A new database has nothing to lose.
+	if current > 0 && current < len(names) && s.path != "" {
+		copied, err := backupDatabase(ctx, s.db, s.path, current, s.now())
+		if err != nil {
+			return fmt.Errorf("store: copying the database before migrating it, so nothing was migrated: %w", err)
+		}
+		s.backup = copied
 	}
 	for i, name := range names {
 		version := i + 1 // 001_… is version 1, and so on
@@ -143,27 +158,53 @@ func (s *Store) migrate(ctx context.Context) error {
 // foreignKeysOff marks a migration that rebuilds a table: it runs with
 // foreign keys off (dropping the old table would otherwise delete or
 // unlink every row pointing at it), and they're checked before it commits.
+// It goes on the first line (TestRebuildsOfReferencedTablesTurnForeignKeysOff
+// fails a rebuild of a referenced table without it).
 const foreignKeysOff = "-- overfin: foreign keys off\n"
+
+// foreignKeysAreOff says whether the migration body carries the
+// foreignKeysOff marker on its first line, whatever its byte-order mark,
+// blank lines before it, trailing spaces or line endings.
+func foreignKeysAreOff(body string) bool {
+	body = strings.TrimLeft(strings.TrimPrefix(body, "\ufeff"), " \t\r\n")
+	first, _, _ := strings.Cut(body, "\n")
+	return strings.TrimSpace(first) == strings.TrimSpace(foreignKeysOff)
+}
 
 // apply runs one migration in its own transaction.
 func (s *Store) apply(ctx context.Context, name, body string, version int) (err error) {
-	// The pragma works only outside a transaction; the store has one
-	// connection, so it holds for the transaction below.
-	if strings.HasPrefix(body, foreignKeysOff) {
-		if _, err := s.db.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+	fkOff := foreignKeysAreOff(body)
+	// The pragma works only outside a transaction: it's set on the very
+	// connection the transaction then runs on, and checked inside it.
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if fkOff {
+		if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
 			return err
 		}
 		defer func() {
-			if _, ferr := s.db.ExecContext(ctx, "PRAGMA foreign_keys = ON"); ferr != nil && err == nil {
+			if _, ferr := conn.ExecContext(context.Background(), "PRAGMA foreign_keys = ON"); ferr != nil && err == nil {
 				err = ferr
 			}
 		}()
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if fkOff {
+		var on bool
+		if err := tx.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&on); err != nil {
+			return err
+		}
+		if on {
+			return fmt.Errorf("store: applying %s: foreign keys are still on", name)
+		}
+	}
 	if _, err := tx.ExecContext(ctx, body); err != nil {
 		return fmt.Errorf("store: applying %s: %w", name, err)
 	}
@@ -172,7 +213,7 @@ func (s *Store) apply(ctx context.Context, name, body string, version int) (err 
 			return fmt.Errorf("store: applying %s: %w", name, err)
 		}
 	}
-	if strings.HasPrefix(body, foreignKeysOff) {
+	if fkOff {
 		rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
 		if err != nil {
 			return err

@@ -50,7 +50,7 @@ func (b backend) TitleOfItem(_ context.Context, id string) (string, error) { ret
 // removing; what it can't see left out of the list, kept in its export.
 func TestHandlers(t *testing.T) {
 	ctx := context.Background()
-	db, err := store.OpenModule(ctx, "watchlist", filepath.Join(t.TempDir(), "w.db"), Feature{}.Info().Migrations)
+	db, err := store.OpenModule(ctx, "watchlist", filepath.Join(t.TempDir(), "w.db"), Feature{}.Info().Migrations, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,13 +107,19 @@ func TestHandlers(t *testing.T) {
 	}
 
 	// Kept before titles had IDs: item_a becomes film 4, item_b (film 1,
-	// already there) and item_c (unknown) go.
+	// already there) goes, item_c (its title not known now) is kept, not
+	// listed, until it is.
 	for _, id := range []string{"item_a", "item_b", "item_c"} {
 		db.ExecContext(ctx, `INSERT INTO watchlist (profile_id, item_id, added_at) VALUES ('p1', ?, 9999999999)`, id)
 	}
 	if got := listed(); !slices.Equal(got, []string{"title_movie_tmdb_4", "title_series_tmdb_2", "title_movie_tmdb_1"}) {
 		t.Errorf("after turning items into titles: %v", got)
 	}
+	if all, err := items(ctx, db, c, true); err != nil || len(all) != 4 || all[0].ID != "item_c" {
+		t.Errorf("an entry whose title isn't known now: %+v %v", all, err)
+	}
+	b.items["item_c"] = "title_movie_tmdb_1" // known now: film 1, there already
+	listed()
 
 	// Not seen any more: out of the list, in the export.
 	delete(b.titles, "title_series_tmdb_2")

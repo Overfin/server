@@ -60,6 +60,55 @@ func TestOverrides(t *testing.T) {
 	}
 }
 
+// Undoing a hand fix puts the item back on Jellyfin's title, to check:
+// never as sure (Jellyfin's ID is often the very title the admin fixed),
+// with the doubts Overfin had kept, else one saying it was undone.
+func TestClearOverrideLeavesItToCheck(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	plain, doubted := strings.Repeat("0", 31)+"a", strings.Repeat("0", 31)+"b"
+	s.PutCatalog(ctx, []CatalogItem{
+		{ID: plain, Kind: "movie", Name: "Dune", SortName: "dune", TMDB: "841", FolderName: "Dune (1984)"},
+		{ID: doubted, Kind: "movie", Name: "Dune", SortName: "dune", TMDB: "841", FolderName: "Dune"},
+	}, 1)
+	s.RefreshTitleKeys(ctx)
+	several := []MatchReason{{Code: "several", Text: "Several titles on TMDB fit."}}
+	if err := s.SetMatch(ctx, doubted, Match{TMDB: "438631", Reasons: several,
+		Candidates: []MatchCandidate{{TMDB: "438631", Name: "Dune"}, {TMDB: "841", Name: "Dune"}}}, "Dune", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []string{plain, doubted} {
+		if err := s.SetOverride(ctx, item, "438631", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ClearOverride(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, ok, err := s.MatchOf(ctx, plain)
+	if err != nil || !ok || m.Sure || m.TMDB != "841" || len(m.Reasons) != 1 || m.Reasons[0].Code != "undone" {
+		t.Errorf("undone, never matched: %+v %v %v", m, ok, err)
+	}
+	m, ok, err = s.MatchOf(ctx, doubted)
+	if err != nil || !ok || m.Sure || m.TMDB != "841" || len(m.Reasons) != 1 || m.Reasons[0].Code != "several" || len(m.Candidates) != 2 {
+		t.Errorf("undone, matched with doubts: %+v %v %v", m, ok, err)
+	}
+	// Shown to check in Identification.
+	titles, err := s.LibraryTitles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lt := range titles {
+		if lt.Unsure == nil {
+			t.Errorf("%s not to check", lt.ItemID)
+		}
+	}
+	// Not matched again for the same names.
+	if todo, _ := s.ToMatch(ctx, 10); len(todo) != 0 {
+		t.Errorf("matched again: %+v", todo)
+	}
+}
+
 // Back to Jellyfin's title, for an item Overfin had matched otherwise:
 // the next pass keeps Jellyfin's, and what profiles did stays with it.
 func TestClearOverrideOverOwnMatch(t *testing.T) {

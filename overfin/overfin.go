@@ -323,6 +323,9 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
+	if copied := db.Backup(); copied != "" {
+		logger.Info("the database copied before migrating it", "copy", copied)
+	}
 	logger.Info("database ready", "path", cfg.Storage.Path)
 	// Requests are gone: those still open become wishes, once.
 	if err := api.CopyRequests(context.Background(), db); err != nil {
@@ -938,7 +941,7 @@ func run(logger *slog.Logger) error {
 		}}
 	go cat.Run(ctx)
 	// Wishes, handed to Seerr when that's where they go.
-	go (&api.WishesToSeerr{Store: db, Setup: gw.wishSetup, Logger: logger}).Run(ctx)
+	go (&api.WishesToSeerr{Store: db, Setup: gw.wishSetup, Visible: gw.VisibleWishes, Logger: logger}).Run(ctx)
 	// Titles' certifications, for kids profiles: looked for every 10
 	// minutes, a tenth of a second apart.
 	sh.ratings = ratings.NewKeeper(gw.ratingSource, db, logger, 10*time.Minute, 100*time.Millisecond)
@@ -991,7 +994,7 @@ func run(logger *slog.Logger) error {
 			Uncallable: gw,
 			// A new language: artwork and discovery's lists, read again now.
 			OnLanguage: func() { sh.titles.Wake(); sh.lists.Wake() },
-			Store:      db, Provisioner: gw.Provisioner, Interests: gw.Interests, Playing: gw, Notices: sh.notices, IMDb: imdbData,
+			Store:      db, Provisioner: gw.Provisioner, Interests: gw.Interests, VisibleWishes: gw.VisibleWishes, Playing: gw, Notices: sh.notices, IMDb: imdbData,
 			// Pairing codes by email, whenever the SMTP server is set.
 			CodeMail:   gw,
 			FedChanges: &sh.fedChanges,

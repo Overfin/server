@@ -14,7 +14,7 @@ import (
 func TestInterests(t *testing.T) {
 	ctx := context.Background()
 	f := Feature{}
-	db, err := store.OpenModule(ctx, "watchlist", filepath.Join(t.TempDir(), "w.db"), f.Info().Migrations)
+	db, err := store.OpenModule(ctx, "watchlist", filepath.Join(t.TempDir(), "w.db"), f.Info().Migrations, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestInterests(t *testing.T) {
 // A wish that arrived goes on the watchlist once, and not past its cap.
 func TestAdd(t *testing.T) {
 	ctx := context.Background()
-	db, err := store.OpenModule(ctx, "watchlist", filepath.Join(t.TempDir(), "w.db"), Feature{}.Info().Migrations)
+	db, err := store.OpenModule(ctx, "watchlist", filepath.Join(t.TempDir(), "w.db"), Feature{}.Info().Migrations, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

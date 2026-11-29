@@ -19,6 +19,10 @@ import (
 // offered again after that long.
 const unreleasedAgain = 30 * 24 * time.Hour
 
+// downloadingAgain: a title the app said is downloading, without word
+// since, is offered again after that long.
+const downloadingAgain = 14 * 24 * time.Hour
+
 // Next is a title to fetch, and whose turn it is: the account and profile
 // whose wish it is (the first in line, when several wished it).
 type Next struct {
@@ -28,7 +32,8 @@ type Next struct {
 }
 
 // Order lists the titles to fetch, next first, at most limit of them.
-// Titles downloading, not out yet, or not found and not due again are
+// Titles downloading (for downloadingAgain, through the app), not out
+// yet, or not found and not due again are
 // left out: they keep their place in their wishlists, and cost no turn.
 func Order(wishes []store.Wish, states map[string]store.WishState, turns map[string]store.WishTurn, now time.Time, limit int) []Next {
 	type profile struct {
@@ -99,8 +104,14 @@ func Order(wishes []store.Wish, states map[string]store.WishState, turns map[str
 				return now.After(out.AddDate(0, 0, 1))
 			}
 			return now.Sub(st.Updated) > unreleasedAgain
+		case st.State == store.WishDownloading && st.SeerrRequest == 0:
+			// The app said it's downloading, and nothing since: offered
+			// again after a while, so a download that never arrived (or
+			// that the app forgot) doesn't hold the wish for good. One
+			// handed to Seerr is followed there instead (its request).
+			return now.Sub(st.Updated) > downloadingAgain
 		}
-		return false // downloading
+		return false // requested, or downloading in Seerr
 	}
 	// take gives a profile's highest wish that can be tried, if any.
 	take := func(p *profile) (string, bool) {

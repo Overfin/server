@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // What a profile may see changing moves the number the backend sends its
@@ -55,6 +56,45 @@ func TestAccessChanges(t *testing.T) {
 	}
 	if last() <= before {
 		t.Error("a deleted profile: not counted")
+	}
+	// A login switching profiles (migration 143): the gateway keeps its
+	// answers per login. The same profile again changes nothing.
+	kid, err := s.AddProfile(ctx, acct.ID, NewProfile{Name: "Kid 2", Kind: "standard"}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, _, err := s.CreateSession(ctx, acct.ID, prof.ID, "phone", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before = last()
+	if err := s.SetActiveProfile(ctx, sess.ID, acct.ID, kid.ID); err != nil {
+		t.Fatal(err)
+	}
+	if last() <= before {
+		t.Error("a profile switch: not counted")
+	}
+	before = last()
+	if err := s.SetActiveProfile(ctx, sess.ID, acct.ID, kid.ID); err != nil {
+		t.Fatal(err)
+	}
+	if last() != before {
+		t.Error("the same profile again counted")
+	}
+	// A new ratings country moves every title's age.
+	before = last()
+	if err := s.SetRatingsCountry(ctx, "FR"); err != nil {
+		t.Fatal(err)
+	}
+	if last() <= before {
+		t.Error("a ratings country: not counted")
+	}
+	before = last()
+	if err := s.SetRatingsCountry(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if last() <= before {
+		t.Error("the ratings country removed: not counted")
 	}
 	// Only the last number is kept.
 	var rows int

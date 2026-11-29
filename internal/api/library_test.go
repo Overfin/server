@@ -304,6 +304,8 @@ type options struct {
 	artworkDir string
 	// wishes offers wishlists.
 	wishes bool
+	// library, when set, receives the routes' Library.
+	library *api.Library
 	// adminGroup, when set, is the control panel's group, sent in the
 	// Remote-Groups header.
 	adminGroup string
@@ -463,6 +465,9 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 	if o.wishes {
 		extra = append(extra, api.Wishes{Library: lib})
 	}
+	if o.library != nil {
+		*o.library = lib
+	}
 	if o.store != nil {
 		*o.store = st
 	}
@@ -511,7 +516,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 	dbs := map[string]*sql.DB{}
 	moduleDB := func(m feature.Feature) *sql.DB {
 		db, err := store.OpenModule(context.Background(), m.Info().Name,
-			filepath.Join(t.TempDir(), m.Info().Name+".db"), m.Info().Migrations)
+			filepath.Join(t.TempDir(), m.Info().Name+".db"), m.Info().Migrations, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

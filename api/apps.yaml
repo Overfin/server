@@ -226,9 +226,12 @@ paths:
         For the app that fetches what people wish for (Overtide), when the
         operator chose it as where wishes go; otherwise an empty list. The
         order is Overfin's turns: accounts in turn, then their profiles,
-        each turn the highest wish that can be tried now. Titles downloading,
-        not out yet, or not found and not due again are left out. Never who
-        wished a title, nor how many did. Needs the `wishes` scope; a key
+        each turn the highest wish that can be tried now. Titles downloading
+        (until two weeks without word from the app), not out yet, or not
+        found and not due again are left out, and so are the wishes of
+        profiles whose wishing is off or that can no longer see the title
+        (kept, they wait). Never who wished a title, nor how many did.
+        Needs the `wishes` scope; a key
         without it answers `not-authenticated`.
       tags: [apps]
       parameters:
@@ -341,7 +344,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/AppError"
         "404":
-          description: No one wishes for this title (`not-found`).
+          description: No wish offered now is for this title (`not-found`),
+            none at all or only those of profiles whose wishing is off or
+            that can no longer see it.
           content:
             application/json:
               schema:

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -50,10 +51,20 @@ func (p *Panel) wishesToOvertide(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// activeWishes are the wishes turns are taken among: of profiles whose
+// wishing is on, that they may see now.
+func (p *Panel) activeWishes(ctx context.Context) ([]store.Wish, error) {
+	all, err := p.Store.AllWishes(ctx)
+	if err != nil || p.VisibleWishes == nil {
+		return all, err
+	}
+	return p.VisibleWishes(ctx, all)
+}
+
 // order reads the turns: the titles to fetch, next first.
 func (p *Panel) wishOrder(r *http.Request, limit int) ([]wishes.Next, error) {
 	ctx := r.Context()
-	all, err := p.Store.AllWishes(ctx)
+	all, err := p.activeWishes(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -239,14 +250,17 @@ func (p *Panel) appWishStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	wished, err := p.Store.WishedTitles(ctx)
+	// Only a title someone's wish offers now: not one wished only by
+	// profiles whose wishing is off, or that can't see it any more, so
+	// the answer says nothing of those wishes and changes nothing.
+	active, err := p.activeWishes(ctx)
 	if err != nil {
 		p.fail(w, "reading the wishes", err)
 		return
 	}
 	found := false
-	for _, t := range wished {
-		if t == key {
+	for _, wi := range active {
+		if wi.Title == key {
 			found = true
 			break
 		}
