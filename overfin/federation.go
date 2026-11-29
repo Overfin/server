@@ -17,6 +17,7 @@ import (
 	"github.com/overfin/server/internal/api"
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/identity"
+	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/outbound"
 	"github.com/overfin/server/internal/plugin"
 	apiproblem "github.com/overfin/server/internal/problem"
@@ -190,10 +191,14 @@ func (sh *shared) openEngine(cfg *config.Config, address string) (*msfp.Engine, 
 		Media:             host,
 		MaxBitrateKbps:    cfg.Limits.MaxBitrateKbps,
 		Encoders:          sh.peerEncoders(),
-		Dialer:            outboundDialer{},
-		Notifier:          &fedNotifier{sh: sh},
-		Logger:            sh.logger,
-		NotFound:          http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { apiproblem.Send(w, apiproblem.NotFound, "") }),
+		// Preview sheets, a paired server's and this one's, made the way
+		// every image is (in a worker on the backend, rule 16), never in
+		// the engine's own process.
+		SheetEncoder: images.Sheets{P: sh.images},
+		Dialer:       outboundDialer{},
+		Notifier:     &fedNotifier{sh: sh},
+		Logger:       sh.logger,
+		NotFound:     http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { apiproblem.Send(w, apiproblem.NotFound, "") }),
 	})
 }
 

@@ -468,7 +468,8 @@ func (pb Playback) startPeerPreviews(w http.ResponseWriter, r *http.Request, cal
 
 // servePeerSheet serves a sheet of a paired server's copy's previews
 // under a previews ticket: fetched from it by the engine (checked and
-// re-encoded there), kept by the copy's etag and layout.
+// re-encoded there, in an image worker: images.Sheets), kept as it is by
+// the copy's etag and layout.
 func (pb Playback) servePeerSheet(w http.ResponseWriter, r *http.Request, pt playback.PreviewTicket, sheet string) {
 	n, ok := sheetNumber(&pt.Trickplay, sheet)
 	eng := pb.engine()
@@ -479,7 +480,7 @@ func (pb Playback) servePeerSheet(w http.ResponseWriter, r *http.Request, pt pla
 	tp := pt.Trickplay
 	key := fmt.Sprintf("peer-previews/%s/%s/%dx%d-%dx%d-%d-%d/%d", pt.Peer, pt.Etag, tp.TileWidth, tp.TileHeight, tp.Columns, tp.Rows,
 		tp.IntervalMs, tp.TileCount, n)
-	data, err := pb.Library.Images.Fetched(r.Context(), key, func(ctx context.Context) ([]byte, error) {
+	data, err := pb.Library.Images.Remembered(r.Context(), key, func(ctx context.Context) ([]byte, error) {
 		return eng.PreviewSheet(ctx, pt.Peer, pt.Key, pt.Version, n)
 	})
 	if err != nil {

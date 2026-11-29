@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -357,9 +356,9 @@ func (pb Playback) serveCopySheet(ctx context.Context, peer msfp.PeerRef, handle
 	if tp == nil || path.Sheet < 0 || path.Sheet >= tp.SheetCount() {
 		return msfp.ErrNotFound
 	}
-	l := pb.Library
-	data, err := l.Images.Fetched(ctx, fmt.Sprintf("previews/%s/%d", fp, path.Sheet),
-		func(context.Context) ([]byte, error) { return l.Previews.Store.Sheet(fp, path.Sheet) })
+	// As it is: the engine checks it and re-encodes it (images.Sheets, in
+	// an image worker) before it leaves.
+	data, err := pb.Library.Previews.Store.Sheet(fp, path.Sheet)
 	if err != nil {
 		return msfp.ErrNotFound
 	}

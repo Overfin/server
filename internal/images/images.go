@@ -101,6 +101,8 @@ type Pipeline struct {
 	// background is the one slot background work (Keep) decodes in: it
 	// never takes a visitor's.
 	background chan struct{}
+	// refused are the TMDB images refused lately (fetchOriginal).
+	refused refusals
 }
 
 // DecodeSlots is how many images may be decoded at the same time.
@@ -341,6 +343,21 @@ func (p *Pipeline) Fetched(ctx context.Context, key string, fetch func(context.C
 	}
 	data, err := Reencode(raw, "image/jpeg")
 	<-p.slots
+	if err != nil {
+		return nil, err
+	}
+	p.cache.put(key, entry{data: data, contentType: "image/jpeg"})
+	return data, nil
+}
+
+// Remembered returns a JPEG fetch gets, as it is, kept in memory under
+// key: for images fetch has made safe already (a paired server's preview
+// sheets, which the engine re-encodes with Sheets).
+func (p *Pipeline) Remembered(ctx context.Context, key string, fetch func(context.Context) ([]byte, error)) ([]byte, error) {
+	if e, ok := p.cache.get(key); ok {
+		return e.data, nil
+	}
+	data, err := fetch(ctx)
 	if err != nil {
 		return nil, err
 	}
