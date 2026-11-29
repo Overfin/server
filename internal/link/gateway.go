@@ -260,7 +260,12 @@ func (g *Gateway) preamble(c io.Reader, pub ed25519.PublicKey) (string, bool) {
 		} else {
 			g.stranger("link: a backend that isn't this gateway's, of another version, was refused", "backend", version, "gateway", g.version)
 		}
-		return "NO version " + g.version, false
+		// Its version is told only to this gateway's own backend: a
+		// stranger learns nothing of what runs here.
+		if g.backend != nil && bytes.Equal(pub, g.backend) {
+			return "NO version " + g.version, false
+		}
+		return "NO version", false
 	}
 	switch mode {
 	case "link":
@@ -278,14 +283,14 @@ func (g *Gateway) preamble(c io.Reader, pub ed25519.PublicKey) (string, bool) {
 		}
 		code, err := codeBytes(g.code())
 		if err != nil {
-			g.logger.Warn("link: a backend asked to pair, but this gateway has no pairing code (OVERFIN_PAIRING)")
+			g.stranger("link: a backend asked to pair, but this gateway has no pairing code (OVERFIN_PAIRING)")
 			return "NO no-code", false
 		}
 		sum := sha256.Sum256(code)
 		// Every code used is remembered, by its hash, one a line.
 		used, _ := os.ReadFile(filepath.Join(g.dir, "used-code"))
 		if slices.Contains(strings.Fields(string(used)), hex.EncodeToString(sum[:])) {
-			g.logger.Warn("link: a backend asked to pair with a code already used; make a new one on the backend")
+			g.stranger("link: a backend asked to pair with a code already used; make a new one on the backend")
 			return "NO code-used", false
 		}
 		if subtle.ConstantTimeCompare(theirs, proof(code, "backend", g.id.Public(), pub)) != 1 {

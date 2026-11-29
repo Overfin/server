@@ -197,13 +197,6 @@ func TestClient(t *testing.T) {
 		t.Errorf("popular series: %+v %v", p, err)
 	}
 
-	d, err := c.Details(ctx, "movie", 949)
-	if err != nil || d.Name != "Heat" || !slices.Equal(d.Genres, []string{"Crime"}) || len(d.Cast) != 1 {
-		t.Errorf("details: %+v %v", d, err)
-	}
-	if d, err := c.Details(ctx, "series", 1399); err != nil || len(d.Seasons) != 1 || d.Seasons[0].EpisodeCount != 10 || d.Seasons[0].AirDate != "2011-04-17" {
-		t.Errorf("series details: %+v %v", d, err)
-	}
 	rel, err := c.Release(ctx, "movie", 949)
 	if err != nil {
 		t.Fatal(err)
@@ -339,11 +332,11 @@ func TestClient(t *testing.T) {
 	}
 	c.Language = nil
 
-	if _, err := c.Details(ctx, "movie", 12345); !errors.Is(err, ErrNotFound) {
+	if _, err := c.Title(ctx, "movie", 12345); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown title: %v", err)
 	}
 	bad, _ := New(c.base.String(), "eyJhbGciOiJIUzI1NiJ9.eyJ3cm9uZyI6dHJ1ZX0.a-wrong-read-access-token")
-	if _, err := bad.Details(ctx, "movie", 949); !errors.Is(err, ErrUnauthorized) {
+	if _, err := bad.Title(ctx, "movie", 949); !errors.Is(err, ErrUnauthorized) {
 		t.Errorf("wrong key: %v", err)
 	}
 }

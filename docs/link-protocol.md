@@ -95,7 +95,8 @@ gateway → backend   OK\n
 
 - A line is read byte by byte up to `\n`, at most 512 bytes, split on
   spaces. Nothing after it is read: the HTTP/2 that follows is untouched.
-- Refusals: `NO preamble` (malformed), `NO version <gateway's version>`,
+- Refusals: `NO preamble` (malformed), `NO version` (`NO version <gateway's
+  version>` to the backend it's paired with only: strangers aren't told),
   `NO not-paired`, `NO no-code`, `NO code-used`, `NO wrong-code`,
   `NO error`; for egress also `NO not-allowed`, `NO unreachable`.
 - **Order of checks, for every mode: the version first** (rule 122), then
@@ -137,7 +138,8 @@ Both keys are bound: a proof made for another pair of keys is worthless.
 2. reads its code (`OVERFIN_PAIRING`, else the file `OVERFIN_PAIRING_FILE`,
    at each attempt); none: `NO no-code`;
 3. refuses a code it already used (`NO code-used`): it keeps the SHA-256 of
-   every code used, one a line, in `used-code`;
+   every code used, one a line, in `used-code` (these two refusals, like
+   strangers', are logged the first time, then once a minute at most);
 4. compares the proof in constant time: `NO wrong-code` (no lockout: a
    160-bit code can't be guessed; each counted, the first logged, then one
    line a minute at most with the count, so tries can't flood the log);
@@ -172,12 +174,22 @@ written whole (a new file renamed into place), mode 0600.
   together (the backend's limit, as the HTTP/2 server; Go's own default,
   stated so a new Go can't change it): one past it waits for a stream to
   end.
+- **Shares of those streams**, kept at the gateway, so one visitor can't
+  hold them all: one visitor address (an IPv6 address's /64), and one
+  login, hold at most 32 requests to the backend at once; past that, a
+  request waits up to 10 s for one of theirs to end, then gets a 429.
+  Long answers (`/api/v1/stream/` and `/api/v1/images/`) share at most 200
+  of the 250: the rest is the API's. Answers from the gateway's cache take
+  no stream.
 - **Each visitor request is its own stream**, with its own window: a slow
-  or stalled visitor fills only their stream's window.
+  or stalled visitor fills only their stream's window. An answer the
+  visitor stops reading is cut once nothing of it has gone out for 5
+  minutes, which frees its stream; one that keeps being read never is.
 - **Cancellation:** the gateway forwards with the visitor's request context.
   A visitor who leaves resets the stream; the backend's handler sees its
   context end, and so does its request to Jellyfin.
-- No time or size limit on a stream: a film is never cut off (rule 13).
+- No time or size limit on a stream: a film is never cut off (rule 13),
+  as long as it is read.
 
 ## 6. Visitors' requests
 
@@ -358,7 +370,8 @@ The gateway works out the visitor's address and sends it in
 
 - **Directly connected:** the connection's address.
 - **Behind a TCP proxy** (`OVERFIN_PROXY_PROTOCOL_FROM`): the PROXY protocol,
-  v1 or v2, read only from those addresses, within 5 s; v1 `UNKNOWN`, v2
+  v1 or v2, read only from those addresses, within 5 s, in each
+  connection's own goroutine (a slow one holds up only itself); v1 `UNKNOWN`, v2
   `LOCAL` and other families keep the proxy's address. Exactly the header is
   read, nothing after it. v1's two addresses must be of the family it
   names (`TCP4`, `TCP6`), without a zone, with both ports; an IPv4 address
@@ -379,8 +392,11 @@ and per-email limits don't depend on them (rule 126).
   names what's behind the gateway.
 - **Rate limit:** 50 requests a second per address (an IPv6 /64 counting as one), bursts of 400, in
   memory (100,000 addresses at most); 429 with `Retry-After: 5` past it.
+- **Streams:** 32 requests to the backend at once per address and per
+  login, long answers 200 at most of the link's 250 (section 5).
 - **Servers:** 10 s to read request headers, 2 minutes idle; no limit on
-  writing (films). HSTS for two years over HTTPS.
+  writing a film that keeps being read, but 5 minutes at most without a
+  byte going out. HSTS for two years over HTTPS.
 - **The link:** 512-byte preamble line, 15 s handshake (egress included:
   4 s check, 3 s lookup, 5 s dial).
 
@@ -423,6 +439,8 @@ Each line is a property a test can check. **Tested** names the test today;
 | After a reset, the gateway counts from the backend's numbers: none missed; it tells back the hash it heard | `TestRevocationsReset` |
 | The down pages name nothing behind the gateway | `TestDownPages` |
 | Rate limits, 429 with `Retry-After` | `TestLimits`, `TestLimitAnswer` |
+| Streams held at once per address and per login; long answers leave the API its share; an answer nobody reads is cut | `TestStreamsPerAddress`, `TestStreamsPerLogin`, `TestStreamsKeepAShareForTheAPI`, `TestUnreadAnswerIsCut` |
+| A proxy's connection that never sends its PROXY header holds up only itself | `TestProxyListenerSilentConnection` |
 
 ## 15. Known gaps, and where this is going
 

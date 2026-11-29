@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/mail"
 	"strings"
 	"time"
 
+	ofmail "github.com/overfin/server/internal/mail"
 	"github.com/overfin/server/internal/password"
 	"github.com/overfin/server/internal/store"
 )
@@ -108,8 +108,8 @@ func (p *Panel) addPerson(w http.ResponseWriter, r *http.Request, _ *session) {
 		invalid(w, "not a valid person")
 		return
 	}
-	email := strings.TrimSpace(req.Email)
-	if a, err := mail.ParseAddress(email); err != nil || a.Address != email || len(email) > 254 {
+	email, ok := ofmail.CleanAddress(req.Email)
+	if !ok {
 		invalid(w, "That isn't an email address.")
 		return
 	}

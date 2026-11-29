@@ -1,10 +1,11 @@
 # Overfin on one machine: its gateway (the only part the internet
 # reaches) and its backend (Overfin's data, its control panel, and its own
 # Jellyfin with Overfin's plugin), two containers from two images of the
-# same version. Set where your media is on the media line below (.env holds
-# optional settings, see .env.example), then: docker compose up -d. Open
-# http://<this machine>:8081 from your LAN to set it up; the site is at
-# http://<this machine> (or your domain). See README.md.
+# same version. Set where your media is on the media line below, and this
+# machine's LAN address as OVERFIN_LAN_ADDRESS in .env (see .env.example),
+# then: docker compose up -d. Open http://<that address>:8081 from your LAN
+# to set it up; the site is at http://<that address> (or your domain). See
+# README.md.
 #
 # The gateway reaches the backend through a socket in a volume only the two
 # share. Nothing reaches the backend from the internet. Nothing gets the
@@ -29,12 +30,22 @@ services:
     volumes:
       - gateway-data:/data
       - local:/local
+    # Ports are published on this machine's LAN address
+    # (OVERFIN_LAN_ADDRESS; 127.0.0.1, this machine only, until it's set),
+    # except HTTPS. The gateway also checks visitors' addresses, but when
+    # Docker hides them (IPv6 through its userland proxy, rootless Docker),
+    # every connection looks like a private one: where a port is published
+    # is what keeps the LAN's pages off the internet. Behind your own
+    # reverse proxy, see the install guide: these change.
     ports:
-      - "80:8080"
+      # Plain http. Without a domain, the site, for your LAN. With one, it
+      # only sends visitors to HTTPS: set OVERFIN_HTTP_ADDRESS=0.0.0.0 in
+      # .env to publish it to everyone.
+      - "${OVERFIN_HTTP_ADDRESS:-${OVERFIN_LAN_ADDRESS:-127.0.0.1}}:80:8080"
+      # HTTPS, with a domain: for everyone.
       - "443:8443"
       # With a domain: the LAN's own site, for when the internet is down.
-      # Publish it on this machine's LAN address only.
-      # - "192.168.1.10:8090:8090"
+      # - "${OVERFIN_LAN_ADDRESS:-127.0.0.1}:8090:8090"
 
   backend:
     container_name: overfin-backend
@@ -70,13 +81,14 @@ services:
       # More folders (another disk, a NAS share mounted on this machine):
       # one line each, then docker compose up -d.
       # - /mnt/nas/films:/nas/films:ro
+    # On this machine's LAN address only, as the gateway's (above).
     ports:
       # The control panel and the setup wizard: they answer private
-      # addresses only (your LAN, a VPN), never the internet.
-      - "8081:8081"
+      # addresses only (your LAN, a VPN).
+      - "${OVERFIN_LAN_ADDRESS:-127.0.0.1}:8081:8081"
       # Jellyfin's own pages, only while access to it is open in the
       # control panel (Server, Jellyfin), private addresses only too.
-      - "8082:8082"
+      - "${OVERFIN_LAN_ADDRESS:-127.0.0.1}:8082:8082"
     # A GPU for converting videos, then choose it in the control panel
     # (Server, Transcoding). Intel or AMD:
     # devices:

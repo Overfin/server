@@ -322,9 +322,10 @@ Each pairing has its own limits, set by the server that shares:
 - **Scans**: how many of your files a day the other server may read for
   its own checks (none at first).
 
-Subtitles are never burned into the picture for a paired server unless
-you turn it on in the configuration (`federation.burn_in`, off); DVD and
-DVB subtitles, which are pictures only a converted picture could carry,
+Subtitles are never burned into the picture for a paired server: this
+release burns none, and a paired server asking for one is refused. The
+configuration's `federation.burn_in` switch is there for when it does, and
+does nothing yet, on or off. DVD and DVB subtitles, which are pictures only a converted picture could carry,
 aren't served apart.
 
 Under **Features & limits**, **Transcodes kept from other servers** keeps
@@ -386,8 +387,9 @@ again. With a remote gateway, the gateway makes these connections and
 checks the same way; without one, the backend makes them from its own
 machine. Redirects are never followed.
 
-To pair with a server on the same machine, allow loopback (also on the
-remote gateway, if you run one). Link-local addresses stay refused either way:
+To pair with a server on the same machine, allow loopback. Through a
+remote gateway it isn't possible: the gateway makes the connections, and
+always refuses loopback. Link-local addresses stay refused either way:
 
 ```toml
 [federation]

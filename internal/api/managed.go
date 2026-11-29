@@ -10,13 +10,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/overfin/server/internal/cookie"
 	"github.com/overfin/server/internal/emails"
@@ -999,26 +997,13 @@ func (m *Managed) checked(w http.ResponseWriter, r *http.Request, req signinRequ
 
 // cleanEmail checks the request's email, answering when it isn't one.
 func (m *Managed) cleanEmail(w http.ResponseWriter, r *http.Request, req *signinRequest) bool {
-	email, ok := cleanEmail(req.Email)
+	email, ok := ofmail.CleanAddress(req.Email)
 	if !ok {
 		m.refuse(w, r, problem.InvalidRequest, "badEmail")
 		return false
 	}
 	req.Email = email
 	return true
-}
-
-// cleanEmail accepts one plain address, which it returns trimmed.
-func cleanEmail(s string) (string, bool) {
-	s = strings.TrimSpace(s)
-	if s == "" || len(s) > 254 || !utf8.ValidString(s) {
-		return "", false
-	}
-	a, err := mail.ParseAddress(s)
-	if err != nil || a.Address != s || !strings.Contains(s[strings.LastIndexByte(s, '@'):], ".") {
-		return "", false
-	}
-	return s, true
 }
 
 // rules are the password rules now.

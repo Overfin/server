@@ -71,14 +71,16 @@ func Handler(b Backend, version string, revoked *Revocations, cache *Cache, logg
 		},
 	}
 	_, beside := b.(*Socket)
+	// Every way to the backend goes through the streams' shares.
+	toBackend := newStreams().Wrap(proxy)
 	mux := http.NewServeMux()
 	for _, op := range api.Operations() {
 		if op.Planned {
 			continue
 		}
-		var h http.Handler = wholeBody(proxy)
+		var h http.Handler = wholeBody(toBackend)
 		if cache != nil && strings.HasPrefix(op.Path, "/api/v1/images/") {
-			h = cache.Wrap(proxy)
+			h = cache.Wrap(toBackend)
 		}
 		if !op.Public && !beside {
 			h = requireSession(b, revoked, h)
@@ -92,10 +94,10 @@ func Handler(b Backend, version string, revoked *Revocations, cache *Cache, logg
 			notFound(w)
 			return
 		}
-		proxy.ServeHTTP(w, r)
+		toBackend.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { notFound(w) })
-	return stripInternal(withClientAddr(Limit(canonical(mux))))
+	return progressWrites(stripInternal(withClientAddr(Limit(canonical(mux)))))
 }
 
 // cleanQuery says whether a query parses whole: the proxy would drop

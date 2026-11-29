@@ -85,6 +85,11 @@ func TestPeople(t *testing.T) {
 	if code, out := do("POST", "/admin/api/people", map[string]any{"email": "Bob <bob@example.org>"}); code != 400 {
 		t.Errorf("not a plain email: %d %v", code, out)
 	}
+	// One the site's sign-in would refuse (no dot in its domain): its
+	// person could never sign in.
+	if code, out := do("POST", "/admin/api/people", map[string]any{"email": "bob@localhost"}); code != 400 {
+		t.Errorf("an address the site refuses: %d %v", code, out)
+	}
 	// Nobody types a password any more.
 	if code, _ := do("POST", "/admin/api/people", map[string]any{"email": "bob@example.org", "password": "first password 1"}); code != 400 {
 		t.Errorf("a typed password: %d", code)

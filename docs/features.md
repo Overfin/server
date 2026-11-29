@@ -96,7 +96,7 @@
   included, with their old username and password, once. Nothing changes on
   that server.
 - **Your own identity provider** instead of Overfin's sign-in, if you have
-  one: OpenID Connect (Authentik, Pocket ID…) or a proxy's forward auth.
+  one: OpenID Connect (Authentik, Pocket ID…).
 - **An API** for your own apps, and a key-protected one for tools such as
   Overtide: each title's value, from the weights you set (Valuation), its
   watch totals, and what to add next.

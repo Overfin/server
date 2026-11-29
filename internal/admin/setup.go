@@ -12,12 +12,12 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/mail"
 	"strings"
 	"sync"
 
 	"github.com/overfin/server/internal/introskipper"
 	"github.com/overfin/server/internal/lang"
+	ofmail "github.com/overfin/server/internal/mail"
 	"github.com/overfin/server/internal/password"
 	"github.com/overfin/server/internal/theme"
 )
@@ -455,8 +455,8 @@ func (s *Setup) admin(w http.ResponseWriter, r *http.Request, body json.RawMessa
 		http.NotFound(w, r)
 		return
 	}
-	email := strings.TrimSpace(req.Email)
-	if a, err := mail.ParseAddress(email); err != nil || a.Address != email || len(email) > 254 {
+	email, ok := ofmail.CleanAddress(req.Email)
+	if !ok {
 		unusable(w, "The admin's email isn't an email address.")
 		return
 	}

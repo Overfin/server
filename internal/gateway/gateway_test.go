@@ -217,6 +217,75 @@ func TestProxyListener(t *testing.T) {
 	pl.Close()
 }
 
+// A proxy's connection that never sends its header holds up only itself:
+// the next connection is accepted, and its visitor read, at once.
+func TestProxyListenerSilentConnection(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := &ProxyListener{Listener: ln, From: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
+	defer pl.Close()
+	silent, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	first, err := pl.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	go first.RemoteAddr() // its own goroutine waits for the header, as net/http's would
+
+	start := time.Now()
+	go func() {
+		c, err := net.Dial("tcp", ln.Addr().String())
+		if err == nil {
+			c.Write([]byte("PROXY TCP4 198.51.100.8 192.0.2.10 51001 443\r\n"))
+			time.Sleep(time.Second)
+			c.Close()
+		}
+	}()
+	second, err := pl.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if got := second.RemoteAddr().String(); got != "198.51.100.8:51001" {
+		t.Errorf("remote %s", got)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("the second connection waited %s behind the silent one", took)
+	}
+}
+
+// A proxy's connection with no header is closed: reading it fails.
+func TestProxyListenerNoHeader(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := &ProxyListener{Listener: ln, From: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
+	defer pl.Close()
+	go func() {
+		c, err := net.Dial("tcp", ln.Addr().String())
+		if err == nil {
+			c.Write([]byte("GET / HTTP/1.1\r\n\r\n"))
+			time.Sleep(time.Second)
+			c.Close()
+		}
+	}()
+	c, err := pl.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Read(make([]byte, 16)); err == nil {
+		t.Error("a connection without its header was read")
+	}
+}
+
 func TestLimits(t *testing.T) {
 	now := time.Unix(1000, 0)
 	l := &limiter{now: func() time.Time { return now }}

@@ -5185,32 +5185,6 @@ components:
       format: date-time
       description: RFC 3339 timestamp in UTC.
 
-    ItemKind:
-      type: string
-      description: |
-        What an item is. New kinds may be added in v1; clients must skip
-        items whose kind they don't know.
-      examples: [episode]
-      enum:
-        - movie
-        - series
-        - season
-        - episode
-        - collection
-        - video
-        - musicVideo
-        - musicArtist
-        - musicAlbum
-        - track
-        - playlist
-        - audiobook
-        - book
-        - photo
-        - photoAlbum
-        - liveChannel
-        - liveProgram
-        - recording
-
     ImageRef:
       description: |
         An image, served by Overfin. Request it at `url` with a `size` from
@@ -5636,8 +5610,6 @@ components:
           type: string
           description: Open set; clients must handle unknown values.
           examples: [movies, shows, music, musicVideos, books, photos, homeVideos, liveTv, collections, playlists, mixed]
-        image:
-          $ref: "#/components/schemas/ImageRef"
 
     Genre:
       type: object

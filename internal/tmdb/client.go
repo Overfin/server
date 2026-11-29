@@ -415,10 +415,10 @@ func (c *Client) Discover(ctx context.Context, list, kind string, page int) (*Pa
 			// still get page views: series that started in the last five
 			// years and aired an episode in the last year instead, the
 			// most popular first.
-			now := time.Now().UTC()
+			now := time.Now()
 			path = "/discover/tv"
-			q.Set("first_air_date.gte", now.AddDate(-5, 0, 0).Format(time.DateOnly))
-			q.Set("air_date.gte", now.AddDate(-1, 0, 0).Format(time.DateOnly))
+			q.Set("first_air_date.gte", Day(now.AddDate(-5, 0, 0)))
+			q.Set("air_date.gte", Day(now.AddDate(-1, 0, 0)))
 			q.Set("sort_by", "popularity.desc")
 		}
 	case "upcoming":
@@ -427,7 +427,7 @@ func (c *Client) Discover(ctx context.Context, list, kind string, page int) (*Pa
 			// Series that start today or later, the most awaited first
 			// (TMDB's "on the air" lists series already running).
 			path = "/discover/tv"
-			q.Set("first_air_date.gte", time.Now().UTC().Format(time.DateOnly))
+			q.Set("first_air_date.gte", Day(time.Now()))
 			q.Set("sort_by", "popularity.desc")
 		}
 	default:
@@ -522,7 +522,7 @@ func (c *Client) Streaming(ctx context.Context, kind, country string, providers 
 	}
 	q := url.Values{"page": {strconv.Itoa(page)}, "watch_region": {country}, "with_watch_providers": {strings.Join(ids, "|")},
 		"with_watch_monetization_types": {"flatrate"}, "sort_by": {"popularity.desc"}}
-	day := since.UTC().Format(time.DateOnly)
+	day := Day(since)
 	if kind == "movie" {
 		q.Set("primary_release_date.gte", day)
 	} else {
@@ -539,7 +539,7 @@ func (c *Client) OutAtHome(ctx context.Context, country string, since time.Time,
 		return nil, errors.New("tmdb: invalid release query")
 	}
 	return c.page(ctx, "/discover/movie", "movie", url.Values{"page": {strconv.Itoa(page)}, "region": {country}, "with_release_type": {"4|5|6"},
-		"release_date.gte": {since.UTC().Format(time.DateOnly)}, "release_date.lte": {time.Now().UTC().Format(time.DateOnly)}, "sort_by": {"popularity.desc"}})
+		"release_date.gte": {Day(since)}, "release_date.lte": {Day(time.Now())}, "sort_by": {"popularity.desc"}})
 }
 
 // Recommendations returns the first page of TMDB's titles like a film or
@@ -630,62 +630,6 @@ type rawDetails struct {
 			Rating  string `json:"rating"`
 		} `json:"results"`
 	} `json:"content_ratings"`
-}
-
-func (c *Client) details(ctx context.Context, kind string, tmdbID int) (*rawDetails, error) {
-	k := tv(kind)
-	if k == "" || !ValidID(tmdbID) {
-		return nil, ErrNotFound
-	}
-	extra := "credits,release_dates"
-	if kind == "series" {
-		extra = "credits,content_ratings"
-	}
-	var raw rawDetails
-	path := "/" + k + "/" + strconv.Itoa(tmdbID)
-	if err := c.get(ctx, path, c.withLanguage(url.Values{"append_to_response": {extra}}), &raw); err != nil {
-		return nil, err
-	}
-	if raw.ID != tmdbID {
-		return nil, ErrNotFound
-	}
-	if base := c.baseLanguage(); base != "" && raw.lacks(base) {
-		var b rawTitle
-		if c.get(ctx, path, c.inBase(nil), &b) == nil && b.ID == tmdbID {
-			raw.fill(b)
-		}
-	}
-	if en := c.inEnglish(nil); en != nil && raw.unreadable() {
-		var e rawTitle
-		if c.get(ctx, path, en, &e) == nil && e.ID == tmdbID {
-			raw.english(e)
-		}
-	}
-	return &raw, nil
-}
-
-func (c *Client) Details(ctx context.Context, kind string, tmdbID int) (*Details, error) {
-	raw, err := c.details(ctx, kind, tmdbID)
-	if err != nil {
-		return nil, err
-	}
-	t, ok := raw.title(kind)
-	if !ok {
-		return nil, ErrNotFound
-	}
-	var genres []string
-	for _, g := range raw.Genres {
-		genres = append(genres, g.Name)
-	}
-	var cast []Person
-	for _, p := range raw.Credits.Cast {
-		cast = append(cast, Person{Name: p.Name, Character: p.Character, Profile: p.ProfilePath})
-	}
-	var seasons []Season
-	for _, s := range raw.Seasons {
-		seasons = append(seasons, Season{Number: s.SeasonNumber, Name: s.Name, EpisodeCount: s.EpisodeCount, AirDate: date(s.AirDate)})
-	}
-	return MakeDetails(t, genres, cast, seasons), nil
 }
 
 func (c *Client) Release(ctx context.Context, kind string, tmdbID int) (*Release, error) {

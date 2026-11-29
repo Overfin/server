@@ -877,8 +877,8 @@ func (g *gateway) applySettings(ctx context.Context) error {
 	return err
 }
 
-// source is where TMDB's data comes from: TMDB itself, with the project's
-// key, or else Seerr, when it's connected; nil when there's neither.
+// source is where TMDB's data comes from: TMDB itself, with the operator's
+// token, or else Seerr, when it's connected; nil when there's neither.
 func (sh *shared) source() tmdb.Source {
 	if sh.tmdb != nil {
 		return sh.tmdb

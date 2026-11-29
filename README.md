@@ -30,14 +30,15 @@ a mounted network share. It needs Docker with Compose:
 mkdir overfin && cd overfin
 curl -fsSLO https://raw.githubusercontent.com/overfin/server/v0.11.0/deploy/compose.yaml
 curl -fsSL -o .env https://raw.githubusercontent.com/overfin/server/v0.11.0/deploy/.env.example
-# in compose.yaml, change /srv/media to where your films and series are, then:
+# in compose.yaml, change /srv/media to where your films and series are;
+# in .env, set OVERFIN_LAN_ADDRESS to this machine's LAN address, then:
 docker compose up -d
 ```
 
-From your LAN, open `http://<the machine>:8081`: a setup wizard takes it
-from there, including a free TMDB token, which Overfin needs for titles'
-names and pictures (the wizard shows how to get one). The site is then at
-`http://<the machine>`. Overfin comes with a Jellyfin of its own and sets it
+From your LAN, open `http://<the machine's LAN address>:8081`: a setup
+wizard takes it from there, including a free TMDB token, which Overfin
+needs for titles' names and pictures (the wizard shows how to get one).
+The site is then at `http://<the machine's LAN address>`. Overfin comes with a Jellyfin of its own and sets it
 up by itself. The [install guide](docs/install.md) covers HTTPS, reverse
 proxies and more media folders.
 
@@ -77,7 +78,7 @@ internet: [how it's built, and why](docs/architecture.md).
 - **Libraries shared with other servers**, paired by hand, with limits per
   pairing ([federation](#federation)).
 - **Bring people over** from another Jellyfin, watch history included.
-- **Your identity provider** (OpenID Connect, forward auth) if you have one.
+- **Your identity provider** (OpenID Connect) if you have one.
 - **An open API**: the official web app uses nothing else, so your own app
   can do everything it does.
 
@@ -120,7 +121,7 @@ that's its only real-world use so far:
   Jellyfin's own apps don't go through Overfin.
 - **Jellyfin 12 only.**
 - **Pre-releases (0.x)**: the API and settings can still change; the
-  database migrates itself.
+  database migrates itself (back up before updating: [Updating](deploy/README.md#updating)).
 - **HTTPS by itself is new**: tested, but not yet run on a real domain.
   Behind a reverse proxy is the well-trodden path.
 

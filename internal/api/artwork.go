@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/problem"
@@ -273,7 +272,7 @@ func (l Library) frame(w http.ResponseWriter, r *http.Request, p *store.Profile,
 		problem.Send(w, problem.NotFound, "")
 		return
 	}
-	infos, err := l.Provisioner.Store.TitleInfos(ctx, []string{key}, time.Now().Format(time.DateOnly), "")
+	infos, err := l.Provisioner.Store.TitleInfos(ctx, []string{key}, today(), "")
 	if err != nil {
 		l.storeError(w, err)
 		return

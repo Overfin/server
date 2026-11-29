@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -67,12 +68,55 @@ const (
 	halfLife    = 24 * time.Hour
 )
 
-// cacheable says whether a request may be answered from the cache.
+// cacheable says whether a request may be answered from the cache: an
+// image's, whole, asked with a query the image route reads (imageQuery).
 func cacheable(r *http.Request) bool {
-	return r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/images/") && r.Header.Get("Range") == ""
+	if r.Method != http.MethodGet || !strings.HasPrefix(r.URL.Path, "/api/v1/images/") || r.Header.Get("Range") != "" {
+		return false
+	}
+	_, ok := imageQuery(r.URL.RawQuery)
+	return ok
 }
 
-func key(r *http.Request) string { return r.URL.Path + "?" + r.URL.RawQuery }
+// imageQuery is the image route's query written one way: only what it
+// reads (size, width), once each, a size it serves and a width in plain
+// digits, keys in order. Any other query passes on uncached, so junk
+// spellings (an unknown parameter, "width=0500", a parameter twice) can't
+// fill the cache, nor the sizes fetched ahead.
+func imageQuery(raw string) (string, bool) {
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return "", false
+	}
+	for k, v := range q {
+		if len(v) != 1 {
+			return "", false
+		}
+		switch k {
+		case "size":
+			if v[0] != "small" && v[0] != "medium" && v[0] != "large" {
+				return "", false
+			}
+		case "width":
+			n, err := strconv.Atoi(v[0])
+			if err != nil || n < 1 || n > 100000 || strconv.Itoa(n) != v[0] {
+				return "", false
+			}
+		default:
+			return "", false
+		}
+	}
+	return q.Encode(), true
+}
+
+// key is what the cache keeps an answer under: the path and the query
+// written one way, joined by a byte neither can hold.
+func key(r *http.Request) string {
+	q, _ := imageQuery(r.URL.RawQuery)
+	return cacheKey(r.URL.Path, q)
+}
+
+func cacheKey(path, query string) string { return path + "\x00" + query }
 
 func (c *Cache) path(k string) string {
 	sum := sha256.Sum256([]byte(k))
@@ -268,7 +312,7 @@ func (c *Cache) store(k string, body []byte, ctype string, took time.Duration, s
 		e.hits = 0.5 // fetched ahead: worth little until someone asks
 	}
 	c.entries[k] = e
-	if path, query, ok := strings.Cut(k, "?"); ok {
+	if path, query, ok := strings.Cut(k, "\x00"); ok {
 		if kind := imageKind(path); kind != "" {
 			if c.variants == nil {
 				c.variants = map[string]map[string]bool{}
@@ -400,7 +444,7 @@ func (c *Cache) FetchAhead(ctx context.Context, backend http.RoundTripper) {
 		c.mu.Lock()
 		var queries []string
 		for v := range c.variants[kind] {
-			if _, cached := c.entries[path+"?"+v]; !cached {
+			if _, cached := c.entries[cacheKey(path, v)]; !cached {
 				queries = append(queries, v)
 			}
 		}
@@ -415,7 +459,7 @@ func (c *Cache) FetchAhead(ctx context.Context, backend http.RoundTripper) {
 			body, err := io.ReadAll(io.LimitReader(resp.Body, maxCached+1))
 			resp.Body.Close()
 			if err == nil && resp.StatusCode == http.StatusOK && len(body) <= maxCached {
-				c.store(path+"?"+v, body, resp.Header.Get("Content-Type"), time.Since(start), [sha256.Size]byte{})
+				c.store(cacheKey(path, v), body, resp.Header.Get("Content-Type"), time.Since(start), [sha256.Size]byte{})
 			}
 			select {
 			case <-ctx.Done():

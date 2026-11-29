@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -41,37 +42,62 @@ func (l *ProxyListener) fromProxy(a net.Addr) bool {
 	return false
 }
 
-// Accept waits for a connection; one from a proxy whose header is missing
-// or wrong is closed and skipped.
+// Accept hands out each connection at once. One from a proxy reads its
+// header in its own goroutine, when net/http first asks for its address
+// or its bytes (proxiedConn): a proxy that sends its header slowly, or
+// never, then holds up only that connection, never the next ones.
 func (l *ProxyListener) Accept() (net.Conn, error) {
-	for {
-		c, err := l.Listener.Accept()
-		if err != nil {
-			return nil, err
-		}
-		if !l.fromProxy(c.RemoteAddr()) {
-			return c, nil
-		}
-		c.SetReadDeadline(time.Now().Add(5 * time.Second))
-		src, err := readProxyHeader(c)
-		c.SetReadDeadline(time.Time{})
-		if err != nil {
-			c.Close()
-			continue
-		}
-		if src == nil { // LOCAL, or UNKNOWN: the proxy's own connection
-			return c, nil
-		}
-		return &proxiedConn{Conn: c, remote: src}, nil
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
 	}
+	if !l.fromProxy(c.RemoteAddr()) {
+		return c, nil
+	}
+	return &proxiedConn{Conn: c}, nil
 }
 
+// proxyHeaderWait is how long a proxy has to send its header.
+var proxyHeaderWait = 5 * time.Second
+
+// proxiedConn is a connection from a proxy. Its PROXY header is read once,
+// on the first RemoteAddr or Read: net/http asks for the address first, in
+// the connection's own goroutine, before it sets deadlines of its own. A
+// missing or wrong header closes the connection.
 type proxiedConn struct {
 	net.Conn
-	remote net.Addr
+	once   sync.Once
+	remote net.Addr // the visitor; nil on the proxy's own connection
+	err    error
 }
 
-func (c *proxiedConn) RemoteAddr() net.Addr { return c.remote }
+func (c *proxiedConn) header() error {
+	c.once.Do(func() {
+		c.Conn.SetReadDeadline(time.Now().Add(proxyHeaderWait))
+		c.remote, c.err = readProxyHeader(c.Conn)
+		c.Conn.SetReadDeadline(time.Time{})
+		if c.err != nil {
+			c.Conn.Close()
+		}
+	})
+	return c.err
+}
+
+// RemoteAddr is the visitor's address; the proxy's own when the header
+// names none (LOCAL, UNKNOWN) or was wrong.
+func (c *proxiedConn) RemoteAddr() net.Addr {
+	if c.header() != nil || c.remote == nil {
+		return c.Conn.RemoteAddr()
+	}
+	return c.remote
+}
+
+func (c *proxiedConn) Read(b []byte) (int, error) {
+	if err := c.header(); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(b)
+}
 
 // readProxyHeader reads the header exactly (nothing after it), and gives
 // the visitor's address; nil when the header names none.

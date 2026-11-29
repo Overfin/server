@@ -29,23 +29,6 @@ func FuzzSafeReturn(f *testing.F) {
 	})
 }
 
-// An email accepted is one plain address, nothing an email header could
-// be split with.
-func FuzzCleanEmail(f *testing.F) {
-	for _, s := range []string{"ann@example.org", " ann@example.org ", "Ann <ann@example.org>", "\"a\\\"b\"@example.org", "a@b", "a@b.c\r\nBcc: x@y.z"} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, s string) {
-		out, ok := cleanEmail(s)
-		if !ok {
-			return
-		}
-		if strings.ContainsAny(out, "\r\n\x00<>,;") || strings.Count(out, "@") < 1 || len(out) > 254 {
-			t.Fatalf("%q -> %q", s, out)
-		}
-	})
-}
-
 // Title IDs from clients never break the parser, and those it takes come
 // back the same: one title has one ID, and a TMDB ID is TMDB's number as
 // TMDB writes it.

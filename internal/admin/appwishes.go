@@ -8,6 +8,7 @@ import (
 
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/tmdb"
 	"github.com/overfin/server/internal/wishes"
 )
 
@@ -108,7 +109,7 @@ func (p *Panel) appWishes(w http.ResponseWriter, r *http.Request) {
 				read = append(read, ref.Series().Key())
 			}
 		}
-		infos, err := p.Store.TitleInfos(r.Context(), read, p.clock().UTC().Format(time.DateOnly), "")
+		infos, err := p.Store.TitleInfos(r.Context(), read, tmdb.Day(p.clock()), "")
 		if err != nil {
 			p.fail(w, "reading the wished titles", err)
 			return

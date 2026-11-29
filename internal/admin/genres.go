@@ -106,8 +106,7 @@ func (p *Panel) writeGenres(w http.ResponseWriter, out genresJSON, err error) {
 		p.Logger.Warn("TMDB's genres", "err", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"type": "upstream", "detail": "TMDB didn't list its genres; try again in a moment"})
 	case err != nil:
-		p.Logger.Error("reading the genres left out failed", "err", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal", "detail": "Overfin's log says why"})
+		p.fail(w, "reading the genres left out", err)
 	default:
 		writeJSON(w, http.StatusOK, out)
 	}
