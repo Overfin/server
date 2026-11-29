@@ -134,7 +134,10 @@ func ids(ctx context.Context, db *sql.DB, c *feature.Caller) ([]string, error) {
 }
 
 // toTitles turns a profile's entries that are library items into their
-// titles; those whose title is unknown, or already on the list, go.
+// titles; one whose title is already on the list goes. One whose title
+// isn't known now (not identified yet, a doubt waiting in Identification,
+// not indexed again yet) is kept, not listed, and tried again next time:
+// what isn't known now may be soon, and an entry deleted is lost for good.
 func toTitles(ctx context.Context, db *sql.DB, c *feature.Caller) error {
 	rows, err := db.QueryContext(ctx, `SELECT item_id FROM watchlist WHERE profile_id = ? AND item_id LIKE 'item\_%' ESCAPE '\'`, c.ProfileID)
 	if err != nil {
@@ -158,11 +161,12 @@ func toTitles(ctx context.Context, db *sql.DB, c *feature.Caller) error {
 		if err != nil {
 			return err
 		}
-		if title != "" {
-			if _, err := db.ExecContext(ctx, `UPDATE OR IGNORE watchlist SET item_id = ? WHERE profile_id = ? AND item_id = ?`,
-				title, c.ProfileID, id); err != nil {
-				return err
-			}
+		if title == "" {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE OR IGNORE watchlist SET item_id = ? WHERE profile_id = ? AND item_id = ?`,
+			title, c.ProfileID, id); err != nil {
+			return err
 		}
 		if _, err := db.ExecContext(ctx, `DELETE FROM watchlist WHERE profile_id = ? AND item_id = ?`, c.ProfileID, id); err != nil {
 			return err
