@@ -1,8 +1,8 @@
 // Package tmdb is Overfin's access to TMDB's data: titles, their details
 // and certifications, each country's scales of certifications, and
-// discovery's lists. It comes from TMDB itself, with the Overfin
-// project's own key (Client), or through Seerr (package seerr); both are
-// a Source, and the rest of Overfin doesn't know which it uses.
+// discovery's lists. It comes from TMDB itself, with the operator's own
+// token (Client), or through Seerr (package seerr); both are a Source,
+// and the rest of Overfin doesn't know which it uses.
 //
 // Everything here is checked and in plain text: IDs, image paths (rule
 // 10), names and certifications.
@@ -14,9 +14,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/overfin/server/internal/textclean"
 )
+
+// Day is t's day as TMDB's dates are written and compared: in UTC, so
+// what has aired or is out is the same everywhere in Overfin, whatever
+// the server's time zone.
+func Day(t time.Time) string { return t.UTC().Format(time.DateOnly) }
 
 // Source is where TMDB's data comes from.
 type Source interface {

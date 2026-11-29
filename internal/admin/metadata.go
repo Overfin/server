@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/store"
@@ -96,7 +95,7 @@ func (p *Panel) metadata(w http.ResponseWriter, r *http.Request, _ *session) {
 		}
 	}
 	key := kind + "/tmdb/" + id
-	today := p.clock().Format(time.DateOnly)
+	today := tmdb.Day(p.clock())
 	texts := []metadataTextJSON{}
 	artwork := []metadataArtworkJSON{{Language: store.AllLanguages, Images: map[string]metadataImageJSON{}}}
 	for _, typ := range store.ImageFields {

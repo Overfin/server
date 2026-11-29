@@ -177,7 +177,8 @@ func mergeShared(rows []episodeJSON, keys []string, shared map[string]string, ro
 	return out
 }
 
-func today() string { return time.Now().UTC().Format("2006-01-02") }
+// today is the day titles are read for (what has aired, what is out).
+func today() string { return tmdb.Day(time.Now()) }
 
 // availability is whether a library has a title: all of it, part of it
 // (a series or a season), or none. A specials season is never part there:

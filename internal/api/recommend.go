@@ -10,6 +10,7 @@ import (
 	"github.com/overfin/server/internal/library"
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/tmdb"
 )
 
 // Recommendations: the library's films and series the profile hasn't
@@ -137,7 +138,7 @@ func (l Library) recommend(ctx context.Context, p *store.Profile, recent bool, n
 	if err != nil {
 		return nil, err
 	}
-	fit := fitter{watched: watched, tastes: tastes, kids: kids, kidsProfile: p.Kind == "kids", day: now.Format(time.DateOnly)}
+	fit := fitter{watched: watched, tastes: tastes, kids: kids, kidsProfile: p.Kind == "kids", day: tmdb.Day(now)}
 	if tastes != nil {
 		fit.liked = tastes.LikedGenres()
 	}

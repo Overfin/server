@@ -415,10 +415,10 @@ func (c *Client) Discover(ctx context.Context, list, kind string, page int) (*Pa
 			// still get page views: series that started in the last five
 			// years and aired an episode in the last year instead, the
 			// most popular first.
-			now := time.Now().UTC()
+			now := time.Now()
 			path = "/discover/tv"
-			q.Set("first_air_date.gte", now.AddDate(-5, 0, 0).Format(time.DateOnly))
-			q.Set("air_date.gte", now.AddDate(-1, 0, 0).Format(time.DateOnly))
+			q.Set("first_air_date.gte", Day(now.AddDate(-5, 0, 0)))
+			q.Set("air_date.gte", Day(now.AddDate(-1, 0, 0)))
 			q.Set("sort_by", "popularity.desc")
 		}
 	case "upcoming":
@@ -427,7 +427,7 @@ func (c *Client) Discover(ctx context.Context, list, kind string, page int) (*Pa
 			// Series that start today or later, the most awaited first
 			// (TMDB's "on the air" lists series already running).
 			path = "/discover/tv"
-			q.Set("first_air_date.gte", time.Now().UTC().Format(time.DateOnly))
+			q.Set("first_air_date.gte", Day(time.Now()))
 			q.Set("sort_by", "popularity.desc")
 		}
 	default:
@@ -522,7 +522,7 @@ func (c *Client) Streaming(ctx context.Context, kind, country string, providers 
 	}
 	q := url.Values{"page": {strconv.Itoa(page)}, "watch_region": {country}, "with_watch_providers": {strings.Join(ids, "|")},
 		"with_watch_monetization_types": {"flatrate"}, "sort_by": {"popularity.desc"}}
-	day := since.UTC().Format(time.DateOnly)
+	day := Day(since)
 	if kind == "movie" {
 		q.Set("primary_release_date.gte", day)
 	} else {
@@ -539,7 +539,7 @@ func (c *Client) OutAtHome(ctx context.Context, country string, since time.Time,
 		return nil, errors.New("tmdb: invalid release query")
 	}
 	return c.page(ctx, "/discover/movie", "movie", url.Values{"page": {strconv.Itoa(page)}, "region": {country}, "with_release_type": {"4|5|6"},
-		"release_date.gte": {since.UTC().Format(time.DateOnly)}, "release_date.lte": {time.Now().UTC().Format(time.DateOnly)}, "sort_by": {"popularity.desc"}})
+		"release_date.gte": {Day(since)}, "release_date.lte": {Day(time.Now())}, "sort_by": {"popularity.desc"}})
 }
 
 // Recommendations returns the first page of TMDB's titles like a film or
