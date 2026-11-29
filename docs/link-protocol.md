@@ -370,7 +370,8 @@ The gateway works out the visitor's address and sends it in
 
 - **Directly connected:** the connection's address.
 - **Behind a TCP proxy** (`OVERFIN_PROXY_PROTOCOL_FROM`): the PROXY protocol,
-  v1 or v2, read only from those addresses, within 5 s; v1 `UNKNOWN`, v2
+  v1 or v2, read only from those addresses, within 5 s, in each
+  connection's own goroutine (a slow one holds up only itself); v1 `UNKNOWN`, v2
   `LOCAL` and other families keep the proxy's address. Exactly the header is
   read, nothing after it. v1's two addresses must be of the family it
   names (`TCP4`, `TCP6`), without a zone, with both ports; an IPv4 address
@@ -391,8 +392,11 @@ and per-email limits don't depend on them (rule 126).
   names what's behind the gateway.
 - **Rate limit:** 50 requests a second per address (an IPv6 /64 counting as one), bursts of 400, in
   memory (100,000 addresses at most); 429 with `Retry-After: 5` past it.
+- **Streams:** 32 requests to the backend at once per address and per
+  login, long answers 200 at most of the link's 250 (section 5).
 - **Servers:** 10 s to read request headers, 2 minutes idle; no limit on
-  writing (films). HSTS for two years over HTTPS.
+  writing a film that keeps being read, but 5 minutes at most without a
+  byte going out. HSTS for two years over HTTPS.
 - **The link:** 512-byte preamble line, 15 s handshake (egress included:
   4 s check, 3 s lookup, 5 s dial).
 
@@ -435,6 +439,8 @@ Each line is a property a test can check. **Tested** names the test today;
 | After a reset, the gateway counts from the backend's numbers: none missed; it tells back the hash it heard | `TestRevocationsReset` |
 | The down pages name nothing behind the gateway | `TestDownPages` |
 | Rate limits, 429 with `Retry-After` | `TestLimits`, `TestLimitAnswer` |
+| Streams held at once per address and per login; long answers leave the API its share; an answer nobody reads is cut | `TestStreamsPerAddress`, `TestStreamsPerLogin`, `TestStreamsKeepAShareForTheAPI`, `TestUnreadAnswerIsCut` |
+| A proxy's connection that never sends its PROXY header holds up only itself | `TestProxyListenerSilentConnection` |
 
 ## 15. Known gaps, and where this is going
 
