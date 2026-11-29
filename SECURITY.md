@@ -898,7 +898,8 @@ anyone. Paired servers are not trusted at all (rule 94).
      session may have it (the backend runs its usual check, rule 39, and
      answers without the bytes), and keeps the answer five minutes, in
      memory. Every answer kept is forgotten when what a profile may see
-     changes, and whenever the backend's events stream starts again.
+     changes, when a login switches profiles, and whenever the backend's
+     events stream starts again.
      - Exception: new titles' artwork is fetched ahead into the cache
        without a session; it's served only after the same check.
 129. The backend's own listener serves the control panel, the setup page,

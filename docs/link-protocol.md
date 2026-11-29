@@ -274,7 +274,9 @@ object a line (`application/x-ndjson`), on a stream the gateway keeps open.
   those during a break aren't sent again.
 - **`access`**: what a profile may see changed (its libraries, tags,
   categories, kind or ages; its account's template; a template or a
-  category changed or deleted). Database triggers note it, whatever code
+  category changed or deleted; the ratings or server country), or a login
+  switched profiles (the cache keeps its answers per login). Database
+  triggers note it, whatever code
   makes it; the backend sends the event when the last number grows. The
   gateway's cache forgets every access answer it keeps (section 10). It also
   forgets them each time the stream starts, so a change during a break
