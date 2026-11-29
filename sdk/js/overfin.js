@@ -1557,9 +1557,21 @@ export class Player {
     const startAt = (pb.positionMs || 0) / 1000;
     const Hls = this.options.Hls || globalThis.Hls;
     if (pb.stream.protocol === 'hls' && Hls && Hls.isSupported()) {
-      // Bridged, it starts where the video is (hls.js would seek to a
-      // later start), and loads from the buffer's end on.
-      const hls = this.hls = new Hls({ startPosition: bridge ? video.currentTime : startAt });
+      // Bridged, it loads from the buffer's end on, where its playback
+      // starts, and leaves the video where it is (hls.js 1.6's
+      // startLoad(position, skipSeekToStartPosition)): started where the
+      // video is, it would fetch again what the buffer holds, and Jellyfin
+      // would start its transcode over there.
+      const hls = this.hls = new Hls(bridge ? { autoStartLoad: false } : { startPosition: startAt });
+      if (bridge) {
+        const from = bridge.fromMs / 1000;
+        let started = false;
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (started) return;
+          started = true;
+          hls.startLoad(from, true);
+        });
+      }
       hls.on(Hls.Events.ERROR, (_, data) => {
         // An instance replaced, or the one whose buffer is being handed
         // on (stopped: the new one is on its way), is no longer listened to.

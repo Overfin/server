@@ -820,10 +820,11 @@ test('a direct stream cut short is not the end of the title: it starts over at t
 // without having done so, it resets the video.
 function transferringHls(video, seen) {
   return class {
-    static Events = { ERROR: 'hlsError' };
+    static Events = { ERROR: 'hlsError', MANIFEST_PARSED: 'hlsManifestParsed' };
     static isSupported() { return true; }
     constructor(config) { this.config = config; seen.push(this); }
-    on(event, fn) { this.fail = fn; }
+    on(event, fn) { if (event === 'hlsError') this.fail = fn; else this.parsed = fn; }
+    startLoad(position, skipSeek) { this.loading = [position, skipSeek]; }
     loadSource(url) { this.url = url; }
     attachMedia(media) { this.media = media; }
     stopLoad() { this.stopped = true; }
@@ -861,7 +862,9 @@ test('bridge: a playback gone with media buffered ahead plays on; the new one st
   assert.ok(old.stopped, 'the old stream loads no more');
   assert.equal(next.media, old.transferred, 'the new stream feeds the same MediaSource');
   assert.ok(old.destroyed);
-  assert.equal(next.config.startPosition, 50, 'from where the video is: no seek ahead');
+  assert.equal(next.config.autoStartLoad, false);
+  next.parsed();
+  assert.deepEqual(next.loading, [80.4, true], 'loads from the buffer\'s end, the video left where it is');
   assert.equal(video.currentTime, 50, 'never reset');
   assert.equal(player.playback.id, 'pb2');
   assert.equal(player.positionMs, 50000);
