@@ -451,3 +451,75 @@ func TestIdleAtUse(t *testing.T) {
 		t.Errorf("past its age: %+v %v", e, ok)
 	}
 }
+
+// A paused player goes on reporting, paused: its playback lives on past
+// the idle limit, until it has been paused for the pause limit; then it
+// is over, at the janitor's pass and at use time alike. A player gone
+// silent, paused or not, is over at the idle limit as before; a resume
+// starts the pause limit over.
+func TestPauseLimit(t *testing.T) {
+	tk := NewTickets(24 * time.Hour)
+	tk.IdleLimit = 2 * time.Minute
+	if tk.PauseLimit != 15*time.Minute {
+		t.Fatalf("pause limit: %v", tk.PauseLimit)
+	}
+	now := time.Now()
+	paused := &Stream{AccountID: "acct_a", ProfileID: "prof_a", SessionID: "sess_a"}
+	silent := &Stream{AccountID: "acct_b", ProfileID: "prof_b", SessionID: "sess_b"}
+	tk.Add(paused, 0, now)
+	tk.Add(silent, 0, now)
+	tk.Progress(paused, 600_000_000, false, now.Add(10*time.Second))
+	tk.Progress(silent, 600_000_000, true, now.Add(10*time.Second))
+	pausedAt := now.Add(20 * time.Second)
+	at := func(d time.Duration) time.Time { return pausedAt.Add(d) }
+	// Paused at pausedAt, reporting every minute.
+	for m := time.Duration(0); m <= 14; m++ {
+		tk.Progress(paused, 600_000_000, true, at(m*time.Minute))
+	}
+	idle := func(when time.Time) []*Stream { return tk.Idle(when, tk.IdleLimit) }
+	if got := idle(at(3 * time.Minute)); len(got) != 1 || got[0] != silent {
+		t.Errorf("at 3 min: idle %v, want the silent one only", got)
+	}
+	if got, e, _ := tk.ByID(paused.ID, "prof_a", at(14*time.Minute+30*time.Second)); got != paused || e != nil {
+		t.Errorf("paused 14.5 min: %v %+v", got, e)
+	}
+	if got := idle(at(14*time.Minute + 30*time.Second)); len(got) != 1 || got[0] != silent {
+		t.Errorf("paused 14.5 min: idle %v", got)
+	}
+	tk.Progress(paused, 600_000_000, true, at(15*time.Minute))
+	late := at(15*time.Minute + time.Second)
+	if got := idle(late); len(got) != 2 {
+		t.Errorf("paused past 15 min: idle %v, want both", got)
+	}
+	if got, e, ok := tk.ByID(paused.ID, "prof_a", late); !ok || got != nil || e == nil || e.Reason != "expired" {
+		t.Errorf("paused past 15 min, by its ID: %v %+v %v", got, e, ok)
+	}
+	if _, ok := tk.ByTicket(paused.Ticket, "sess_a", "prof_a", late); ok {
+		t.Error("paused past 15 min, its ticket worked")
+	}
+
+	// A resume before the limit starts it over.
+	again := &Stream{AccountID: "acct_c", ProfileID: "prof_c", SessionID: "sess_c"}
+	tk.Add(again, 0, now)
+	for m := time.Duration(0); m <= 10; m++ {
+		tk.Progress(again, 0, true, now.Add(m*time.Minute))
+	}
+	tk.Progress(again, 0, false, now.Add(10*time.Minute+30*time.Second))
+	for m := time.Duration(11); m <= 20; m++ {
+		tk.Progress(again, 0, true, now.Add(m*time.Minute))
+	}
+	if got, e, _ := tk.ByID(again.ID, "prof_c", now.Add(20*time.Minute+30*time.Second)); got != again || e != nil {
+		t.Errorf("paused twice, 10 min each: %v %+v", got, e)
+	}
+
+	// A paired server's viewer's playback keeps MSFP's rules: no pause
+	// limit here.
+	peer := &Stream{SessionID: PeerPrefix + "peer_a/play_x"}
+	tk.Add(peer, 0, now)
+	tk.Progress(peer, 0, true, now)
+	for _, s := range idle(now.Add(time.Hour)) {
+		if s == peer {
+			t.Error("a peer's paused playback ended by the pause limit")
+		}
+	}
+}

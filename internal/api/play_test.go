@@ -727,12 +727,16 @@ func TestTranscodesCounted(t *testing.T) {
 // The plugin's deliveries of live playbacks kept alive: each transcode
 // pinged, a file's playback (no delivery there) not; a ping failing
 // leaves the playback be; a delivery the plugin no longer has ends its
-// playback here.
+// playback here. A paused playback is live: its delivery is pinged too
+// (a paused player reads no segment, and keeps its buffer).
 func TestDeliveriesPinged(t *testing.T) {
 	var pb api.Playback
 	p := playedServer(t, options{maxStreams: 4, playback: &pb})
 	startDelivery(t, p.srv, "Laptop", `"delivery":"file"`)
 	tv := startPlayback(t, p.srv, "TV")
+	if code, body := post(t, p.srv, "/api/v1/playback/"+tv+"/progress", `{"positionMs":60000,"paused":true}`); code != 204 {
+		t.Fatalf("progress: %d %s", code, body)
+	}
 	pinged := func() []string {
 		p.maker.mu.Lock()
 		defer p.maker.mu.Unlock()

@@ -1200,17 +1200,19 @@ export function subtitleLabel(track, lang) {
  *   pictures are drawn; by default a canvas laid over the video.
  */
 
-// How often progress is reported while playing: the play answer's
+// How often progress is reported, playing or paused: the play answer's
 // progressSeconds (MSFP Media playing 3), 45 to 120 seconds, 60 when it
-// gives none or another value; at once on a pause and a resume.
+// gives none or another value; at once on a pause and a resume. A paused
+// player that goes on reporting keeps its playback (and the buffer it
+// has) until the server's pause limit; one that falls silent loses it at
+// the idle limit.
 const PROGRESS_SECONDS = 60;
 const progressEvery = (s) => (Number.isInteger(s) && s >= 45 && s <= 120 ? s : PROGRESS_SECONDS) * 1000;
-const LONG_PAUSE = 90_000;       // after this, check the stream still exists
 
 /**
- * Keeps one item playing in a <video> element: reports progress, restarts a
- * stream the server freed (after a long pause or a lost connection) at the
- * same place without a word, switches audio and subtitles, and reports a
+ * Keeps one item playing in a <video> element: reports progress, paused
+ * too, restarts a stream the server freed (after a long pause or a lost
+ * connection) at the same place without a word, switches audio and subtitles, and reports a
  * takeover by another device.
  */
 export class Player {
@@ -1238,6 +1240,10 @@ export class Player {
     this.hls = null;
     this.timer = null;
     this.pausedAt = 0;
+    // lapsed: the playback the server freed while the video was paused
+    // (past the pause limit): nothing is asked until it plays again, and
+    // then a new one starts.
+    this.lapsed = null;
     this.closed = false;
     // starts counts start() calls: one overtaken by a newer one, or by
     // close(), stops what it started and goes no further.
@@ -1251,10 +1257,14 @@ export class Player {
       // Once it has played, whether it plays on after a restart is whether
       // it was playing, not the video's autoplay (always on in the site).
       playing: () => { this.everPlayed = true; clearTimeout(this.stuck); },
+      // Resumed: told at once, and it plays on from what the video has;
+      // the playback found gone, it's renewed (gone()). One freed during
+      // the pause is renewed at once.
       play: () => {
-        if (this.pausedAt && Date.now() - this.pausedAt > LONG_PAUSE) this.check();
-        else if (this.pausedAt) this.report(); // resumed: told at once
+        const was = this.pausedAt;
         this.pausedAt = 0;
+        if (this.lapsed && this.lapsed === this.playback) this.renew();
+        else if (was) this.report();
       },
       timeupdate: () => { this.settled(); this.fillSubtitles(); this.watchTrial(); },
       waiting: () => { this.jumpHole(); this.watchStuck(); },
@@ -1364,13 +1374,14 @@ export class Player {
     this.decision = decision;
     const pb = this.view(answer, decision);
     this.playback = pb;
+    this.lapsed = null;
     this.attach(pb);
     for (const [event, fn] of Object.entries(this.handlers)) this.video.addEventListener(event, fn);
     globalThis.document?.addEventListener?.('visibilitychange', this.hidden);
     this.attachedRun = this.starts;
     this.recovered = false;
     this.sendChoices();
-    this.timer = setInterval(() => { if (!this.video.paused) this.report(); }, progressEvery(answer.progressSeconds));
+    this.timer = setInterval(() => this.report(), progressEvery(answer.progressSeconds));
     this.trial = { at: Date.now(), fromMs: pb.positionMs || 0, done: decision.level >= LEVELS.length - 1 };
     // A file whose chosen audio isn't the one it plays by itself: that
     // track turned on in the video (audioTracks), else a step down.
@@ -1751,6 +1762,12 @@ export class Player {
     return this.start(at);
   }
 
+  // renew replaces a playback the server freed, at the same place.
+  renew() {
+    this.lapsed = null;
+    return this.restart();
+  }
+
   // jumpHole: a stream that copies the picture starts each part at a
   // keyframe, which may come seconds after where the part says it starts
   // (Jellyfin cuts such streams of files other than Matroska in equal
@@ -1818,7 +1835,7 @@ export class Player {
 
   report(extra = {}, options) {
     const pb = this.playback;
-    if (!pb || this.closed) return;
+    if (!pb || this.closed || this.lapsed === pb) return;
     this.client.reportProgress(pb.id, { positionMs: this.positionMs, paused: this.video.paused, ...extra }, options)
       .catch((err) => this.gone(pb, err));
   }
@@ -1826,12 +1843,6 @@ export class Player {
   // settled: the new stream has its place, so the video says it again.
   settled() {
     if (this.video.currentTime > 0) this.held = null;
-  }
-
-  async check() {
-    const pb = this.playback;
-    if (!pb) return;
-    try { await this.client.playback(pb.id); } catch (err) { this.gone(pb, err); }
   }
 
   // cutShort says whether the video ended before its title did: a stream
@@ -1905,11 +1916,17 @@ export class Player {
   gone(pb, err) {
     // Replaced by a play under way (restart): ended by the server for it.
     if (pb !== this.playback || this.closed || this.replacing === pb.id) return;
-    // Freed after a pause or a lost connection, or no longer known at all
-    // (the server forgets why after an hour, and everything when it
-    // restarts): carry on, unnoticed.
+    // Freed after a long pause or a lost connection, or no longer known
+    // at all (the server forgets why after an hour, and everything when
+    // it restarts): carry on, unnoticed. Paused, nothing starts before
+    // it plays again (a new playback would only be paused in its turn,
+    // and freed again); a play that hasn't begun yet starts over now.
     if ((err.status === 410 && err.type === 'playback-expired') || err.status === 404) {
-      this.restart();
+      if (this.video.paused && (this.everPlayed || !this.shouldPlay())) {
+        this.lapsed = pb;
+        return;
+      }
+      this.renew();
       return;
     }
     if (err.status !== 410) return;

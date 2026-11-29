@@ -28,7 +28,7 @@ carries the behavior every client needs, so your site only handles screens:
   stream (with [hls.js](https://github.com/video-dev/hls.js), which your page
   provides, as a global `Hls` or the `Hls` option, where the browser lacks
   native HLS) and subtitles, reports progress (every `progressSeconds`
-  of the answer, and at once on a pause or a resume), restarts a stream
+  of the answer, paused too, and at once on a pause or a resume), restarts a stream
   the server freed at the same place without a word, switches audio,
   copy and quality with a new play that replaces the old one
   (`replaces`), switches subtitles, and reports a takeover by another

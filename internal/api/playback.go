@@ -71,9 +71,10 @@ const ProgressSeconds = wire.DefaultProgressSeconds
 // IdleTimeout ends a playback with neither progress reports nor stream
 // requests for this long: the idle limit of MSFP Media playing 3, twice
 // ProgressSeconds, for this server's own players as the engine ends its
-// peers'. The site's player reports while playing and when paused; a
-// longer pause frees the playback, and the player starts it again when
-// it's resumed.
+// peers': a player gone silent (a tab closed, the connection lost). The
+// site's player reports while paused too, so a pause keeps the playback
+// (and the buffer it has) until the registry's pause limit
+// (playback.DefaultPauseLimit); a resume after it starts a new one.
 var IdleTimeout = wire.IdleLimit(ProgressSeconds)
 
 // RunJanitor ends idle playbacks, and their transcodes, until ctx is done.

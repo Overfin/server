@@ -72,6 +72,9 @@ type Stream struct {
 	// report before it.
 	earliestTicks int64
 	paused        bool
+	// pausedSince is when its reports started saying paused; zero while
+	// they say playing (the pause limit, PauseLimit).
+	pausedSince time.Time
 	// title is what plays, in words, for the control panel (Describe).
 	title string
 	// starting: admitted, its delivery not yet made (Begin).
@@ -191,6 +194,12 @@ type Tickets struct {
 	// longer (rule 45); 0 for none. The janitor removes them (Idle), and
 	// until it does they are refused as ended.
 	IdleLimit time.Duration
+	// PauseLimit ends this server's own playbacks whose reports have said
+	// paused for longer: a paused player goes on reporting, so the idle
+	// limit never ends it; this frees its transcode in the end. 0 for
+	// none. Like the idle limit, the janitor removes them (Idle), and
+	// until it does they are refused as ended.
+	PauseLimit time.Duration
 	// previews are the previews tickets (previews.go).
 	previews previewTickets
 }
@@ -201,8 +210,14 @@ const endedFor = time.Hour
 // NewTickets returns an empty registry.
 func NewTickets(maxAge time.Duration) *Tickets {
 	return &Tickets{byTicket: map[[32]byte]*Stream{}, byID: map[string]*Stream{}, ended: map[string]Ended{},
-		devices: map[string]bool{}, MaxAge: maxAge, IdleLimit: DefaultIdleLimit}
+		devices: map[string]bool{}, MaxAge: maxAge, IdleLimit: DefaultIdleLimit, PauseLimit: DefaultPauseLimit}
 }
+
+// DefaultPauseLimit is how long this server's own players may stay paused
+// and keep their playback (and its transcode, its buffer with it): a
+// resume within it plays on from what the player has; after it, the
+// player starts a new playback.
+const DefaultPauseLimit = 15 * time.Minute
 
 // DefaultIdleLimit is MSFP Media's idle limit (playing 3) for players
 // reporting at the language's default interval: twice that interval.
@@ -394,7 +409,16 @@ func (t *Tickets) expired(s *Stream, now time.Time) bool {
 	if !t.live(s, now) {
 		return true
 	}
-	return t.IdleLimit > 0 && !strings.HasPrefix(s.SessionID, PeerPrefix) && now.Sub(s.lastSeen) > t.IdleLimit
+	if strings.HasPrefix(s.SessionID, PeerPrefix) {
+		return false
+	}
+	return (t.IdleLimit > 0 && now.Sub(s.lastSeen) > t.IdleLimit) || t.pausedTooLong(s, now)
+}
+
+// pausedTooLong says whether a playback's reports have said paused for
+// longer than the pause limit. The registry's lock is held.
+func (t *Tickets) pausedTooLong(s *Stream, now time.Time) bool {
+	return t.PauseLimit > 0 && !s.pausedSince.IsZero() && now.Sub(s.pausedSince) > t.PauseLimit
 }
 
 // ByTicket finds a live stream by its ticket, for the session and profile
@@ -503,6 +527,12 @@ func (t *Tickets) Progress(s *Stream, positionTicks int64, paused bool, now time
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s.positionTicks, s.paused, s.lastSeen = positionTicks, paused, now
+	switch {
+	case !paused:
+		s.pausedSince = time.Time{}
+	case s.pausedSince.IsZero():
+		s.pausedSince = now
+	}
 	s.earliestTicks = min(s.earliestTicks, positionTicks)
 }
 
@@ -672,7 +702,8 @@ func (t *Tickets) Latest(sessionID, profileID string, now time.Time) (*Stream, b
 }
 
 // Idle lists this server's own playbacks with no activity for longer than
-// idle, and those past their maximum age. A paired server's viewer's are
+// idle, those paused past the pause limit, and those past their maximum
+// age. A paired server's viewer's are
 // never listed: the MSFP engine ends them as MSFP says (MSFP playback
 // section 6.3: a download never idles, a scan has a life of its own), and
 // stops them here (PeerHost.Stop).
@@ -684,7 +715,7 @@ func (t *Tickets) Idle(now time.Time, idle time.Duration) []*Stream {
 		if strings.HasPrefix(s.SessionID, PeerPrefix) {
 			continue
 		}
-		if now.Sub(s.lastSeen) > idle || !t.live(s, now) {
+		if now.Sub(s.lastSeen) > idle || t.pausedTooLong(s, now) || !t.live(s, now) {
 			out = append(out, s)
 		}
 	}

@@ -243,15 +243,69 @@ test('after a night on pause, a playback the server forgot restarts too', async 
   video.currentTime = 1200;
   video.emit('pause');
   await settle();
-  player.pausedAt = Date.now() - 8 * 3600_000;
   state.gone = [404, { type: 'not-found', status: 404 }];
   video.paused = false;
-  video.emit('play'); // a long pause: checks the playback, which is unknown
+  video.emit('play'); // resumed: told at once, and the playback is unknown
   await settle();
 
   assert.equal(player.playback.id, 'pb2');
   const restart = calls.filter((c) => c.method === 'POST' && c.url === '/api/v1/playback')[1];
   assert.equal(restart.body.startPositionMs, 1200000);
+  assert.equal(video.autoplay, true);
+  assert.deepEqual(errors, []);
+  await player.close();
+});
+
+test('paused, the player goes on reporting, paused; resumed, it says so at once and plays on', async (t) => {
+  const { calls } = playbackServer();
+  const video = fakeVideo();
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env: chrome() });
+  const reports = () => calls.filter((c) => c.url === '/api/v1/playback/pb1/progress').map((c) => c.body);
+  video.currentTime = 500;
+  video.pause();
+  video.emit('pause');
+  for (let i = 0; i < 3; i++) t.mock.timers.tick(60_000); // the answer gives no progressSeconds: 60
+  video.paused = false;
+  video.emit('play');
+  t.mock.timers.reset();
+  await settle();
+  assert.deepEqual(reports(), [
+    { positionMs: 500000, paused: true }, { positionMs: 500000, paused: true },
+    { positionMs: 500000, paused: true }, { positionMs: 500000, paused: true },
+    { positionMs: 500000, paused: false },
+  ]);
+  assert.equal(calls.filter((c) => c.method === 'POST' && c.url === '/api/v1/playback').length, 1, 'never restarted');
+  await player.close();
+});
+
+test('a playback freed during a pause: nothing more is asked while paused; resumed, a new one starts there', async (t) => {
+  const { calls, state } = playbackServer();
+  const video = fakeVideo();
+  const errors = [];
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env: chrome(), onError: (e) => errors.push(e) });
+  player.everPlayed = true;
+  video.currentTime = 800;
+  video.pause();
+  video.emit('pause');
+  await settle();
+  state.gone = [410, { type: 'playback-expired', status: 410 }]; // past the pause limit
+  t.mock.timers.tick(60_000);
+  await settle();
+  t.mock.timers.tick(60_000);
+  t.mock.timers.tick(60_000);
+  await settle();
+  const plays = () => calls.filter((c) => c.method === 'POST' && c.url === '/api/v1/playback');
+  assert.equal(plays().length, 1, 'no new playback while paused');
+  assert.equal(calls.filter((c) => c.url === '/api/v1/playback/pb1/progress').length, 2, 'no reports once it was found gone');
+  video.paused = false;
+  video.emit('play');
+  t.mock.timers.reset();
+  await settle();
+  assert.equal(player.playback.id, 'pb2');
+  assert.equal(plays()[1].body.startPositionMs, 800000);
+  assert.equal(plays()[1].body.replaces, 'pb1');
   assert.equal(video.autoplay, true);
   assert.deepEqual(errors, []);
   await player.close();
