@@ -128,6 +128,12 @@ func run(logger *slog.Logger) error {
 	// Beside the backend, online (a domain, or a proxy in front): the LAN
 	// keeps a plain-http site of its own; local, :8080 is that site.
 	online := domain != "" || len(proxyFrom) > 0 || len(gateway.HTTPProxies) > 0
+	if domain != "" && len(gateway.HTTPProxies) > 0 {
+		// An HTTP proxy in front sends plain http to :8080, which then
+		// only sends visitors to HTTPS: back to the proxy, in a loop.
+		logger.Warn("OVERFIN_DOMAIN is for the gateway's own HTTPS: behind your own HTTP proxy (OVERFIN_TRUSTED_PROXIES), " +
+			"leave it empty and give the site's address as site.url, or :8080 sends every request back to HTTPS")
+	}
 	if socket != "" {
 		linkAddr = ""
 		if !online {

@@ -74,8 +74,11 @@ With an identity provider or forward auth, there are no codes for now.
 ## The control panel
 
 The control panel is the backend's, on its own port (8081), whatever sign-in
-the site uses, and answers only private addresses (your LAN, a VPN): never
-the internet, and never through the gateway. It has its own login, a
+the site uses, and answers only private addresses (your LAN, a VPN), never
+through the gateway. That check reads the connection's address, which
+Docker doesn't always keep (IPv6 through its userland proxy, rootless
+Docker), so the compose file publishes 8081 on the LAN address only
+(`OVERFIN_LAN_ADDRESS`): keep it there, never on every interface. It has its own login, a
 username and a password made in the setup wizard, apart from the site's
 accounts: an admin on the site, or a stolen site account, doesn't open it.
 A forgotten password:

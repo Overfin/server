@@ -61,6 +61,18 @@ func TestLoadValid(t *testing.T) {
 	}
 }
 
+// The example file starts as it is, copied only to set the site's
+// address: no secret it needs, nothing refused, no feature section read.
+func TestExampleFileLoads(t *testing.T) {
+	cfg, err := Load("../../overfin.example.toml", env(goodEnv()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Identity.Mode != "managed" || cfg.FeaturesInFile {
+		t.Errorf("mode %q, feature sections read: %v", cfg.Identity.Mode, cfg.FeaturesInFile)
+	}
+}
+
 // Wishes that went to Overswell, Overtide's adding while it was a separate
 // app, go to Overtide: from the file and from the panel's settings.
 func TestWishesToOverswellIsOvertide(t *testing.T) {

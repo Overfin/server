@@ -5,7 +5,9 @@
   what's wrong, changing nothing.
 - **`SIGHUP`** reloads the configuration without dropping playbacks. Changing
   a setting that needs a restart refuses the whole reload: what's running
-  stays.
+  stays. With compose, the file is read through a mount of its folder
+  (`./overfin:/etc/overfin:ro`): a mount of the file alone keeps the old
+  file after an editor saves a new one, and the reload then reads that.
 - **Slow requests**: API requests that take over 300 ms (streams aside) are
   logged (`a slow request`, with the route's pattern, the time and, for
   images, how each was made, never who asked or for what), to see where speed is lost.
