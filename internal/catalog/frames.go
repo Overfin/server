@@ -10,6 +10,7 @@ import (
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/tmdb"
 )
 
 // EpisodeFrames gives library episodes TMDB has no picture for a frame of
@@ -71,7 +72,7 @@ func (f *EpisodeFrames) Once(ctx context.Context) (made int, err error) {
 		for i, c := range batch {
 			keys[i] = c.TitleKey
 		}
-		infos, err := f.Store.TitleInfos(ctx, keys, time.Now().Format(time.DateOnly), "")
+		infos, err := f.Store.TitleInfos(ctx, keys, tmdb.Day(time.Now()), "")
 		if err != nil {
 			return made, err
 		}

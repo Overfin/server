@@ -7,6 +7,7 @@ import (
 
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/tmdb"
 )
 
 // LibraryArtwork keeps the library titles' artwork on disk, ahead of time
@@ -67,7 +68,7 @@ func (k *LibraryArtwork) wanted(ctx context.Context) ([]images.TMDBRef, error) {
 	keys = append(keys, listed...)
 	var wanted []images.TMDBRef
 	for start := 0; start < len(keys); start += 500 {
-		infos, err := k.Store.TitleInfos(ctx, keys[start:min(start+500, len(keys))], time.Now().Format(time.DateOnly), "")
+		infos, err := k.Store.TitleInfos(ctx, keys[start:min(start+500, len(keys))], tmdb.Day(time.Now()), "")
 		if err != nil {
 			return nil, err
 		}
