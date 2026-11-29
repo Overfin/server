@@ -158,27 +158,53 @@ func (s *Store) migrate(ctx context.Context) error {
 // foreignKeysOff marks a migration that rebuilds a table: it runs with
 // foreign keys off (dropping the old table would otherwise delete or
 // unlink every row pointing at it), and they're checked before it commits.
+// It goes on the first line (TestRebuildsOfReferencedTablesTurnForeignKeysOff
+// fails a rebuild of a referenced table without it).
 const foreignKeysOff = "-- overfin: foreign keys off\n"
+
+// foreignKeysAreOff says whether the migration body carries the
+// foreignKeysOff marker on its first line, whatever its byte-order mark,
+// blank lines before it, trailing spaces or line endings.
+func foreignKeysAreOff(body string) bool {
+	body = strings.TrimLeft(strings.TrimPrefix(body, "\ufeff"), " \t\r\n")
+	first, _, _ := strings.Cut(body, "\n")
+	return strings.TrimSpace(first) == strings.TrimSpace(foreignKeysOff)
+}
 
 // apply runs one migration in its own transaction.
 func (s *Store) apply(ctx context.Context, name, body string, version int) (err error) {
-	// The pragma works only outside a transaction; the store has one
-	// connection, so it holds for the transaction below.
-	if strings.HasPrefix(body, foreignKeysOff) {
-		if _, err := s.db.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+	fkOff := foreignKeysAreOff(body)
+	// The pragma works only outside a transaction: it's set on the very
+	// connection the transaction then runs on, and checked inside it.
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if fkOff {
+		if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
 			return err
 		}
 		defer func() {
-			if _, ferr := s.db.ExecContext(ctx, "PRAGMA foreign_keys = ON"); ferr != nil && err == nil {
+			if _, ferr := conn.ExecContext(context.Background(), "PRAGMA foreign_keys = ON"); ferr != nil && err == nil {
 				err = ferr
 			}
 		}()
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if fkOff {
+		var on bool
+		if err := tx.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&on); err != nil {
+			return err
+		}
+		if on {
+			return fmt.Errorf("store: applying %s: foreign keys are still on", name)
+		}
+	}
 	if _, err := tx.ExecContext(ctx, body); err != nil {
 		return fmt.Errorf("store: applying %s: %w", name, err)
 	}
@@ -187,7 +213,7 @@ func (s *Store) apply(ctx context.Context, name, body string, version int) (err 
 			return fmt.Errorf("store: applying %s: %w", name, err)
 		}
 	}
-	if strings.HasPrefix(body, foreignKeysOff) {
+	if fkOff {
 		rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
 		if err != nil {
 			return err
