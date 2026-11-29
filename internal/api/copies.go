@@ -134,10 +134,7 @@ func (l Library) copiesPage(ctx context.Context, p *store.Profile, t *store.Titl
 	if e := l.Delivery; e != nil && e.OriginalFile != nil {
 		out.Limits.OriginalFile = e.OriginalFile()
 	}
-	key := t.Ref.Key()
-	if t.Ref.Kind == "episode" {
-		key = t.Ref.Series().Key()
-	}
+	key := tracksKey(t.Ref)
 	if t.Ref.Kind == "item" {
 		if key, err = l.trackKey(ctx, first(t.Items)); err != nil {
 			return err

@@ -332,7 +332,8 @@ anyone. Paired servers are not trusted at all (rule 94).
     kept (120 a minute per account), the apps API (120 calls a minute per
     key). Wishes go to Seerr at most `wishes.per_day` a day.
 49. When an account reaches its stream limit, its oldest stream stops and
-    that device is told why; the operator can choose to refuse the new
+    that device is told why, once the new one has started (refused, the
+    new one stops nothing); the operator can choose to refuse the new
     stream instead. With a stream reserved for each profile (a template's
     setting), only the profile's own oldest stream stops. A new playback
     never stops another account's stream: with every transcode taken, one
