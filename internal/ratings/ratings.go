@@ -3,8 +3,8 @@
 // title in the library or in discovery, in Overfin's database, refreshed
 // in the background. Kids profiles are held to them (SECURITY.md rule 41).
 //
-// TMDB's data comes from TMDB itself, with the Overfin project's own key
-// (operators never need one of their own), or through Seerr.
+// TMDB's data comes from TMDB itself, with the operator's own token (no
+// key is shipped: SECURITY.md rule 80), or through Seerr.
 package ratings
 
 import (

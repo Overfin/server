@@ -29,8 +29,6 @@ type Source interface {
 	// Discover returns one page (from 1) of a list (Lists), for films
 	// ("movie") or series ("series").
 	Discover(ctx context.Context, list, kind string, page int) (*Page, error)
-	// Details returns a title's page.
-	Details(ctx context.Context, kind string, tmdbID int) (*Details, error)
 	// Certifications returns the scales for films or series, by country.
 	Certifications(ctx context.Context, kind string) (map[string][]Certification, error)
 	// Release returns a title's certifications, by country, and when it

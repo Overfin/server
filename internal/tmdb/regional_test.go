@@ -62,10 +62,6 @@ func TestRegionalFallsBackToLanguage(t *testing.T) {
 		t.Errorf("the Canadian translation is kept: %q, %q", got.Name, got.Overview)
 	}
 
-	d, err := c.Details(ctx, "movie", 1283515)
-	if err != nil || d.Overview != "Une autrice." {
-		t.Errorf("details: %+v, %v", d, err)
-	}
 	full, err := c.Title(ctx, "movie", 1283515)
 	if err != nil || full.Overview != "Une autrice." || full.Tagline != "Lisez." {
 		t.Errorf("title: %+v, %v", full, err)

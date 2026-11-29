@@ -632,62 +632,6 @@ type rawDetails struct {
 	} `json:"content_ratings"`
 }
 
-func (c *Client) details(ctx context.Context, kind string, tmdbID int) (*rawDetails, error) {
-	k := tv(kind)
-	if k == "" || !ValidID(tmdbID) {
-		return nil, ErrNotFound
-	}
-	extra := "credits,release_dates"
-	if kind == "series" {
-		extra = "credits,content_ratings"
-	}
-	var raw rawDetails
-	path := "/" + k + "/" + strconv.Itoa(tmdbID)
-	if err := c.get(ctx, path, c.withLanguage(url.Values{"append_to_response": {extra}}), &raw); err != nil {
-		return nil, err
-	}
-	if raw.ID != tmdbID {
-		return nil, ErrNotFound
-	}
-	if base := c.baseLanguage(); base != "" && raw.lacks(base) {
-		var b rawTitle
-		if c.get(ctx, path, c.inBase(nil), &b) == nil && b.ID == tmdbID {
-			raw.fill(b)
-		}
-	}
-	if en := c.inEnglish(nil); en != nil && raw.unreadable() {
-		var e rawTitle
-		if c.get(ctx, path, en, &e) == nil && e.ID == tmdbID {
-			raw.english(e)
-		}
-	}
-	return &raw, nil
-}
-
-func (c *Client) Details(ctx context.Context, kind string, tmdbID int) (*Details, error) {
-	raw, err := c.details(ctx, kind, tmdbID)
-	if err != nil {
-		return nil, err
-	}
-	t, ok := raw.title(kind)
-	if !ok {
-		return nil, ErrNotFound
-	}
-	var genres []string
-	for _, g := range raw.Genres {
-		genres = append(genres, g.Name)
-	}
-	var cast []Person
-	for _, p := range raw.Credits.Cast {
-		cast = append(cast, Person{Name: p.Name, Character: p.Character, Profile: p.ProfilePath})
-	}
-	var seasons []Season
-	for _, s := range raw.Seasons {
-		seasons = append(seasons, Season{Number: s.SeasonNumber, Name: s.Name, EpisodeCount: s.EpisodeCount, AirDate: date(s.AirDate)})
-	}
-	return MakeDetails(t, genres, cast, seasons), nil
-}
-
 func (c *Client) Release(ctx context.Context, kind string, tmdbID int) (*Release, error) {
 	k := tv(kind)
 	if k == "" || !ValidID(tmdbID) {
