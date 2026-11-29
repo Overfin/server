@@ -12,13 +12,16 @@ import (
 
 // retire handles a library title TMDB no longer has (kind/tmdb old): two
 // entries for one film or series merged into the other. It finds the one
-// that took over, by the title's IMDb ID (one request), or else by
-// matching its files again without the old ID; moves the library's items
-// to it, an admin's choice too when the IMDb ID names exactly one title
-// (a merge doesn't change which film it is); then moves what people did
-// and asked under the old ID (Store.MoveGone), history included. Nobody is
-// told: the log says it. Without a sure new ID, the old one is kept as
-// gone, and the Identification page says so.
+// that took over by the old title's own IMDb ID, as its page last gave it
+// (one request), never the files' (Jellyfin's or an .nfo's, which may be
+// the very title an admin fixed); or else by matching each file again
+// without the old ID. It moves the library's items to it: an admin's
+// choice only when the old title's IMDb ID names exactly one title (a
+// merge doesn't change which film it is), the others each by its own
+// match (its doubts kept). Then it moves what people did and asked under
+// the old ID (Store.MoveGone), history included. Nobody is told: the log
+// says it. Without a sure new ID, the old one is kept as gone, and the
+// Identification page says so.
 func (a *Titles) retire(ctx context.Context, src TitleSource, kind, old string) error {
 	items, err := a.Store.GoneItems(ctx, kind, old)
 	if err != nil || len(items) == 0 {
@@ -31,11 +34,12 @@ func (a *Titles) retire(ctx context.Context, src TitleSource, kind, old string) 
 	}
 	gone[kind+"/"+old] = "" // the folder's tag is the old ID: not to be taken
 	now, byIMDb := "", false
-	for _, it := range items {
-		if it.IMDb == "" {
-			continue
-		}
-		named, err := a.FindByID(ctx, "imdb", it.IMDb, nil)
+	imdb, err := a.Store.TitleIMDb(ctx, kind, old)
+	if err != nil {
+		return err
+	}
+	if imdb != "" {
+		named, err := a.FindByID(ctx, "imdb", imdb, nil)
 		if err != nil {
 			return err
 		}
@@ -47,13 +51,13 @@ func (a *Titles) retire(ctx context.Context, src TitleSource, kind, old string) 
 		}
 		if len(ids) == 1 && ids[0] != old {
 			now, byIMDb = ids[0], true
-			break
 		}
 	}
 	at := a.clock()
-	if now == "" {
-		// Matched again by the files, the old ID set aside; an admin's
-		// choice isn't: it usually exists because the names misled.
+	// Without it, each file matched again, the old ID set aside; an
+	// admin's choice isn't: it usually exists because the names misled.
+	matched := map[string]store.Match{}
+	if !byIMDb {
 		for _, it := range items {
 			if it.Overridden {
 				continue
@@ -63,9 +67,9 @@ func (a *Titles) retire(ctx context.Context, src TitleSource, kind, old string) 
 			if err != nil {
 				return err
 			}
-			if r.Sure && r.TMDB != "" && r.TMDB != old {
+			matched[it.ItemID] = matchOf(r)
+			if now == "" && r.Sure && r.TMDB != "" && r.TMDB != old {
 				now = r.TMDB
-				break
 			}
 		}
 	}
@@ -74,13 +78,27 @@ func (a *Titles) retire(ctx context.Context, src TitleSource, kind, old string) 
 		return a.Store.SetGone(ctx, kind, old, "", at)
 	}
 	for _, it := range items {
-		if it.Overridden {
-			if !byIMDb {
-				continue
-			}
+		switch {
+		case it.Overridden && byIMDb:
 			err = a.Store.SetOverride(ctx, it.ItemID, now, at)
-		} else {
-			err = a.Store.SetMatch(ctx, it.ItemID, store.Match{TMDB: now, Sure: true}, it.FolderName, it.FileName, at)
+		case it.Overridden:
+			continue
+		case byIMDb:
+			// The same film under its new ID: as sure, or as doubtful, as
+			// its match was.
+			m, ok, merr := a.Store.MatchOf(ctx, it.ItemID)
+			if merr != nil {
+				return merr
+			}
+			if !ok || m.TMDB != old {
+				m = store.Match{Sure: true}
+			}
+			m.TMDB = now
+			err = a.Store.SetMatch(ctx, it.ItemID, m, it.FolderName, it.FileName, at)
+		default:
+			// Its own match: another title, or the old one's successor
+			// but unsure, says so (to check).
+			err = a.Store.SetMatch(ctx, it.ItemID, matched[it.ItemID], it.FolderName, it.FileName, at)
 		}
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err

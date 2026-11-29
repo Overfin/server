@@ -683,15 +683,7 @@ func (a *Titles) match(ctx context.Context, src TitleSource) error {
 			// TMDB unreachable, or failing: tried again next pass.
 			return err
 		}
-		m := store.Match{TMDB: r.TMDB, Sure: r.Sure}
-		for _, x := range r.Reasons {
-			m.Reasons = append(m.Reasons, store.MatchReason{Code: x.Code, Text: x.Text})
-		}
-		for _, c := range r.Candidates {
-			m.Candidates = append(m.Candidates, store.MatchCandidate{TMDB: c.TMDB, Name: c.Name, Year: c.Year,
-				OriginalName: c.OriginalName, Language: c.Language, Score: c.Score})
-		}
-		if err := a.Store.SetMatch(ctx, t.ItemID, m, t.FolderName, t.FileName, a.clock()); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err := a.Store.SetMatch(ctx, t.ItemID, matchOf(r), t.FolderName, t.FileName, a.clock()); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		matched++
@@ -706,6 +698,19 @@ func (a *Titles) match(ctx context.Context, src TitleSource) error {
 		a.Logger.Info("catalog: films and series matched to TMDB titles", "titles", matched, "to check", unsure)
 	}
 	return nil
+}
+
+// matchOf is what identify found, as the store keeps it.
+func matchOf(r identify.Result) store.Match {
+	m := store.Match{TMDB: r.TMDB, Sure: r.Sure}
+	for _, x := range r.Reasons {
+		m.Reasons = append(m.Reasons, store.MatchReason{Code: x.Code, Text: x.Text})
+	}
+	for _, c := range r.Candidates {
+		m.Candidates = append(m.Candidates, store.MatchCandidate{TMDB: c.TMDB, Name: c.Name, Year: c.Year,
+			OriginalName: c.OriginalName, Language: c.Language, Score: c.Score})
+	}
+	return m
 }
 
 func (a *Titles) pause(ctx context.Context) error {

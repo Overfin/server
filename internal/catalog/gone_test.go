@@ -72,6 +72,10 @@ func TestTitlesRetireMerged(t *testing.T) {
 		{ID: id(3), Kind: "movie", Name: "Lost", SortName: "lost", TMDB: "300", FolderName: "Lost (2020)"},
 	}, 1)
 	at := time.Unix(1_700_000_000, 0)
+	// Its page, kept long ago, gave its IMDb ID.
+	if err := st.SetTitleDetails(ctx, store.Title{Kind: "movie", TMDB: "100", Name: "Maa", IMDb: "tt0000001"}, []byte(`{}`), at); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.SetOverride(ctx, id(2), "100", at); err != nil {
 		t.Fatal(err)
 	}

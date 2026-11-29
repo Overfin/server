@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -69,12 +70,24 @@ func (s *Store) ClearOverride(ctx context.Context, itemID string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM title_overrides WHERE item_id = ?`, itemID); err != nil {
 		return err
 	}
-	// Overfin's own match, if it made one, says Jellyfin's title from now
-	// on: kept otherwise, the next pass would put the item back on it
-	// (foundTMDB reads matches before Jellyfin's), leaving what profiles
-	// did on Jellyfin's title, which no item would be any more.
-	if _, err := tx.ExecContext(ctx, `UPDATE title_matches SET tmdb = ?, sure = 1, reasons = '[]', source = 'jellyfin'
-		WHERE item_id = ?`, nullString(jellyfinTMDB.String), itemID); err != nil {
+	// The item goes back to Jellyfin's title, to check: Jellyfin's ID is
+	// often the very title the admin fixed, so it's never taken as sure.
+	// Overfin's match says that title from now on (kept as it was, the
+	// next pass would put the item back on it, foundTMDB reading matches
+	// before Jellyfin's, leaving what profiles did on a title no item
+	// would be), with the doubts and candidates it had, else one saying
+	// the fix was undone; for the same names, it isn't matched again.
+	undone, err := json.Marshal([]MatchReason{{Code: "undone",
+		Text: "The title chosen by hand was undone: check which title this is."}})
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO title_matches (item_id, tmdb, sure, reasons, candidates, folder_name,
+			file_name, source, matched_at)
+		SELECT id, jellyfin_tmdb, 0, ?, '[]', folder_name, file_name, 'overfin', ? FROM catalog_items WHERE id = ?
+		ON CONFLICT (item_id) DO UPDATE SET tmdb = excluded.tmdb, sure = 0, source = 'overfin',
+			reasons = CASE WHEN title_matches.reasons IN ('', '[]') THEN excluded.reasons ELSE title_matches.reasons END`,
+		string(undone), s.now().Unix(), itemID); err != nil {
 		return err
 	}
 	if err := s.retitle(ctx, tx, itemID, kind, jellyfinTMDB.String, oldKey.String); err != nil {

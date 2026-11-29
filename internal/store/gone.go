@@ -76,6 +76,13 @@ func (s *Store) MoveGone(ctx context.Context, kind, old, now string, at time.Tim
 	if err := moveIn(ctx, tx, titleTables, oldKey, newKey); err != nil {
 		return err
 	}
+	// An admin's edit of the same text or image under both IDs: the later
+	// one is kept.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM title_edits AS n WHERE n.kind = ? AND n.tmdb = ? AND EXISTS (
+			SELECT 1 FROM title_edits o WHERE o.kind = n.kind AND o.tmdb = ? AND o.field = n.field
+				AND o.language = n.language AND o.set_at > n.set_at)`, kind, now, old); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE title_edits SET tmdb = ? WHERE kind = ? AND tmdb = ?`, now, kind, old); err != nil {
 		return err
 	}
@@ -94,6 +101,17 @@ func (s *Store) MoveGone(ctx context.Context, kind, old, now string, at time.Tim
 	}
 	s.dropGone()
 	return nil
+}
+
+// TitleIMDb is the IMDb ID TMDB gave a film or a series, as its page was
+// last kept; "" when none was.
+func (s *Store) TitleIMDb(ctx context.Context, kind, tmdb string) (string, error) {
+	var imdb sql.NullString
+	err := s.read.QueryRowContext(ctx, `SELECT imdb FROM catalog_titles WHERE kind = ? AND tmdb = ?`, kind, tmdb).Scan(&imdb)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return imdb.String, err
 }
 
 func (s *Store) dropGone() {
