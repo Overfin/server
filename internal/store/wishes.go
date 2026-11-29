@@ -45,6 +45,12 @@ func (s *Store) AllWishes(ctx context.Context) ([]Wish, error) {
 	return s.wishes(ctx, `WHERE w.profile_id NOT IN (SELECT profile_id FROM wish_off)`)
 }
 
+// EveryWish lists every profile's wishes, those whose wishing is off
+// too: what the valuation counts.
+func (s *Store) EveryWish(ctx context.Context) ([]Wish, error) {
+	return s.wishes(ctx, ``)
+}
+
 func (s *Store) wishes(ctx context.Context, where string, args ...any) ([]Wish, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT p.account_id, w.profile_id, w.title, w.position, w.added_at
 		FROM wishes w JOIN profiles p ON p.id = w.profile_id `+where+` ORDER BY w.profile_id, w.position`, args...)

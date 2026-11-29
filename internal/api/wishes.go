@@ -107,8 +107,10 @@ func (wl Wishes) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	keys := make([]string, len(wishes))
+	added := make(map[string]time.Time, len(wishes))
 	for i, wi := range wishes {
 		keys[i] = wi.Title
+		added[wi.Title] = wi.Added
 	}
 	// What the profile may no longer see (its age changed) is kept, not
 	// shown.
@@ -126,6 +128,12 @@ func (wl Wishes) list(w http.ResponseWriter, r *http.Request) {
 	for _, t := range titles {
 		key, _ := keyOfTitleID(t.ID)
 		s, ok := states[key]
+		// A title's state is one for everyone who wished it: a profile
+		// sees only one the fetcher gave since its own wish, so its
+		// wishlist never shows what someone else's wish did (rule 72).
+		if at, wished := added[key]; ok && (!wished || s.Updated.Before(at)) {
+			ok = false
+		}
 		item := stateOfWish(s, ok)
 		item.Title = t
 		out.Items = append(out.Items, item)
@@ -140,6 +148,65 @@ func (wl Wishes) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeOK(w, out)
+}
+
+// VisibleWishes keeps, of wishes (any profiles'), those their profile may
+// see now, in their order: a wish its profile can no longer see (made a
+// kids profile, limited to some libraries, a genre left out since) is kept
+// on its wishlist, in its place, but waits, as if its wishing were off:
+// never handed to a fetcher nor counted, until it's visible again.
+func (l Library) VisibleWishes(ctx context.Context, wishes []store.Wish) ([]store.Wish, error) {
+	st := l.Provisioner.Store
+	byProfile := map[string][]int{}
+	var profiles []string
+	for i, w := range wishes {
+		if _, seen := byProfile[w.ProfileID]; !seen {
+			profiles = append(profiles, w.ProfileID)
+		}
+		byProfile[w.ProfileID] = append(byProfile[w.ProfileID], i)
+	}
+	keep := make([]bool, len(wishes))
+	day := today()
+	for _, id := range profiles {
+		idx := byProfile[id]
+		p, err := st.Profile(ctx, wishes[idx[0]].AccountID, id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue // deleted meanwhile: its wishes went with it
+		}
+		if err != nil {
+			return nil, err
+		}
+		keys := make([]string, len(idx))
+		for j, i := range idx {
+			keys[j] = wishes[i].Title
+		}
+		infos, err := st.TitleInfos(ctx, keys, day, "")
+		if err != nil {
+			return nil, err
+		}
+		var known []*store.TitleInfo
+		var at []int
+		for j, k := range keys {
+			if t := infos[k]; t != nil {
+				known = append(known, t)
+				at = append(at, idx[j])
+			}
+		}
+		visible, err := l.visibleTitles(ctx, p, known)
+		if err != nil {
+			return nil, err
+		}
+		for j, ok := range visible {
+			keep[at[j]] = ok
+		}
+	}
+	out := make([]store.Wish, 0, len(wishes))
+	for i, w := range wishes {
+		if keep[i] {
+			out = append(out, w)
+		}
+	}
+	return out, nil
 }
 
 // keyOfTitleID is a title's key from its API ID.

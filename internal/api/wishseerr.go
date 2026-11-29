@@ -26,8 +26,11 @@ type WishesToSeerr struct {
 	Store *store.Store
 	// Setup says, as things are now, where wishes go, how many a day, and
 	// the Seerr connected (nil when none).
-	Setup  func() (to string, perDay int, client *seerr.Client)
-	Logger *slog.Logger
+	Setup func() (to string, perDay int, client *seerr.Client)
+	// Visible, when set, keeps the wishes their profiles may see now
+	// (Library.VisibleWishes): the others wait.
+	Visible func(ctx context.Context, wishes []store.Wish) ([]store.Wish, error)
+	Logger  *slog.Logger
 	// now replaces time.Now in tests.
 	now func() time.Time
 }
@@ -91,6 +94,11 @@ func (s *WishesToSeerr) Pass(ctx context.Context) error {
 	all, err := s.Store.AllWishes(ctx)
 	if err != nil {
 		return err
+	}
+	if s.Visible != nil {
+		if all, err = s.Visible(ctx, all); err != nil {
+			return err
+		}
 	}
 	states, err := s.Store.WishStates(ctx)
 	if err != nil {

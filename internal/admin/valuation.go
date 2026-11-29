@@ -55,11 +55,56 @@ func (p *Panel) measuredFacts(ctx context.Context) (*valuation.Measured, *store.
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := p.uncountHiddenWishes(ctx, f); err != nil {
+		return nil, nil, err
+	}
 	if p.IMDb != nil {
 		withIMDb(f, p.IMDb.Data())
 	}
 	p.valued.m, p.valued.f, p.valued.at = valuation.Measure(f, now), f, now
 	return p.valued.m, f, nil
+}
+
+// uncountHiddenWishes takes out of the facts' requests the wishes their
+// profiles can no longer see (made kids or limited since): kept on their
+// wishlists, they wait, and count for nothing meanwhile.
+func (p *Panel) uncountHiddenWishes(ctx context.Context, f *store.ValuationFacts) error {
+	if p.VisibleWishes == nil {
+		return nil
+	}
+	every, err := p.Store.EveryWish(ctx)
+	if err != nil {
+		return err
+	}
+	visible, err := p.VisibleWishes(ctx, every)
+	if err != nil {
+		return err
+	}
+	type wish struct{ profile, title string }
+	seen := make(map[wish]bool, len(visible))
+	for _, w := range visible {
+		seen[wish{w.ProfileID, w.Title}] = true
+	}
+	// Each wish is one request of its account's: one goes per hidden wish.
+	hidden := map[store.AccountTitle]int{}
+	for _, w := range every {
+		if !seen[wish{w.ProfileID, w.Title}] {
+			hidden[store.AccountTitle{AccountID: w.AccountID, Title: w.Title}]++
+		}
+	}
+	if len(hidden) == 0 {
+		return nil
+	}
+	kept := f.Requests[:0]
+	for _, r := range f.Requests {
+		if hidden[r] > 0 {
+			hidden[r]--
+			continue
+		}
+		kept = append(kept, r)
+	}
+	f.Requests = kept
+	return nil
 }
 
 // withIMDb gives the valued titles IMDb's ratings, from d (none when nil),
