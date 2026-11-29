@@ -912,6 +912,41 @@ test('bridge: a stream hls.js gave up on (the network) with the playback alive i
   await player.close();
 });
 
+test('bridge: the server out of reach with media buffered ahead, the video plays on (no "reconnecting" until it runs out); the answer bridges from the buffer\'s end', async () => {
+  const reconnecting = [];
+  const { state, video, seen, player } = await bridged({ onReconnecting: (on) => reconnecting.push(on) });
+  player.trial.done = true;
+  let down = true;
+  const api = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if (down && url.startsWith('/api/v1/playback/pb1') && (init.method || 'GET') === 'GET') {
+      throw new TypeError('NetworkError when attempting to fetch resource.');
+    }
+    return api(url, init);
+  };
+  video.currentTime = 60;
+  video.buffered = ranges([[0, 180]]);
+  seen[0].fail(null, { fatal: true, type: 'networkError', details: 'fragLoadError' });
+  await new Promise((r) => setTimeout(r, 3500)); // a try while still down
+  assert.equal(video.paused, false, 'plays on what it has');
+  assert.deepEqual(reconnecting, [], 'nothing said while the buffer lasts');
+  assert.deepEqual(state.started, [0]);
+  // The buffer runs out: now it says so.
+  video.emit('waiting');
+  assert.deepEqual(reconnecting, [true]);
+  // Back before the end of the buffer (here: the video moved on meanwhile).
+  video.emit('playing');
+  video.currentTime = 120;
+  down = false;
+  await new Promise((r) => setTimeout(r, 3500));
+  assert.deepEqual(reconnecting, [true, false]);
+  assert.deepEqual(state.started, [0, 180000], 'bridged from the buffer\'s end');
+  assert.equal(seen[1].media, seen[0].transferred);
+  assert.equal(video.currentTime, 120);
+  globalThis.fetch = api;
+  await player.close();
+});
+
 test('no bridge without enough buffered ahead, with the title buffered to its end, or for a track or quality change', async () => {
   const { state, video, seen, player } = await bridged();
   video.currentTime = 50;

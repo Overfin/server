@@ -1997,16 +1997,32 @@ export class Player {
 
   // waitForServer holds the place while the server can't be reached (the
   // connection lost, its gateway saying it's out of reach or being
-  // updated), asks again every few seconds, and starts over at the same
-  // place once it answers. onReconnecting says when it starts and stops.
+  // updated), asks again every few seconds, and goes on once it answers.
+  // With media buffered ahead (a stream a bridge can hand on), the video
+  // plays on what it has meanwhile: onReconnecting says so only once it
+  // runs out (the video waits at the buffer's end), and the answer
+  // bridges from there (renew). Without, the video holds its place,
+  // paused, and starts over there. onReconnecting says when it starts and
+  // stops.
   async waitForServer() {
     const pb = this.playback;
     if (!pb || this.waiting || this.closed) return;
     this.waiting = true;
-    this.held = this.positionMs;
     const wasPlaying = !this.video.paused || (!this.everPlayed && this.video.autoplay);
-    this.video.pause();
-    this.options.onReconnecting?.(true);
+    const playOn = this.bridgeFrom() !== null;
+    let shown = false;
+    const show = () => {
+      if (shown || !this.waiting) return;
+      shown = true;
+      this.options.onReconnecting?.(true);
+    };
+    if (playOn) {
+      this.video.addEventListener('waiting', show);
+    } else {
+      this.held = this.positionMs;
+      this.video.pause();
+      show();
+    }
     while (!this.closed && pb === this.playback) {
       await new Promise((r) => setTimeout(r, RECONNECT_EVERY));
       try {
@@ -2016,10 +2032,11 @@ export class Player {
         if (!unreachable(err)) break; // answered: restart() sorts out a playback it forgot
       }
     }
+    this.video.removeEventListener('waiting', show);
     this.waiting = false;
-    this.options.onReconnecting?.(false);
+    if (shown) this.options.onReconnecting?.(false);
     if (this.closed || pb !== this.playback) return;
-    this.renew(wasPlaying);
+    this.renew(playOn ? !this.video.paused : wasPlaying);
   }
 
   // gone handles a playback the server no longer has.
