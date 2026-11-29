@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/overfin/server/internal/store"
 )
 
 type groupState struct {
@@ -69,7 +71,7 @@ func waitFor(t *testing.T, b *browser, what string, ok func(groupState) bool) gr
 // A names B admin, changes the settings and what it offers the group;
 // B leaves, keeping its pairing with A.
 func TestFederationGroupsPanel(t *testing.T) {
-	a, _, _ := fedPanel(t, "A")
+	a, _, dbA := fedPanel(t, "A")
 	b, _, _ := fedPanel(t, "B")
 	if rec := a.do("POST", "/admin/api/federation/groups", `{"name":"  ","waitDays":3,"capPerDay":5}`, nil); rec.Code != 400 {
 		t.Fatalf("no name: %d %s", rec.Code, rec.Body)
@@ -136,9 +138,11 @@ func TestFederationGroupsPanel(t *testing.T) {
 		return len(s.Groups) == 1 && s.Groups[0].Role == "admin" && s.Groups[0].Name == "Friends" && s.Groups[0].CapPerDay == 10
 	})
 
-	// What A offers the group, and its pool.
+	// What A offers the group, and its pool; its libraries with their
+	// kinds, as for a pairing.
+	dbA.SetLibraries(context.Background(), []store.Library{{ID: "films", Item: json.RawMessage(`{"Name":"Films","CollectionType":"movies"}`)}})
 	rec = a.do("GET", "/admin/api/federation/groups/"+g.ID+"/sharing", "", nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"ours":[`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"ours":[{"id":"films","name":"Films","kind":"movies","picked":false}]`) {
 		t.Fatalf("sharing: %d %s", rec.Code, rec.Body)
 	}
 	if rec := a.do("PUT", "/admin/api/federation/groups/"+g.ID+"/sharing", `{"offer":[],"limits":{"streams":4,"transcodes":2,"bitrateKbps":0}}`, nil); rec.Code != 204 {
