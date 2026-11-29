@@ -42,8 +42,8 @@ type Sessions struct {
 	// it counts; without one, actions that need a fresh login are refused.
 	StepUpURL string
 	FreshFor  time.Duration
-	// SignIn is Overfin's own sign-in, nil when someone else signs people
-	// in (forward auth) or no one does (anonymous).
+	// SignIn is Overfin's own sign-in, nil when no one signs people in
+	// (anonymous).
 	SignIn SignIn
 }
 
@@ -189,7 +189,7 @@ func (s *Sessions) CurrentAccount(w http.ResponseWriter, r *http.Request) *Calle
 }
 
 // noteLogin keeps which login a session came from, so that ending it ends
-// the login too (Store.DeleteSession); none with forward auth.
+// the login too (Store.DeleteSession).
 func (s *Sessions) noteLogin(r *http.Request, sess *store.Session) {
 	c, err := cookie.Get(r, LoginCookie)
 	if err != nil || len(c.Value) > 64 {

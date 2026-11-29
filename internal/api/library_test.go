@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
-	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -35,6 +34,7 @@ import (
 	"github.com/overfin/server/internal/emails"
 	"github.com/overfin/server/internal/feature"
 	"github.com/overfin/server/internal/identity"
+	"github.com/overfin/server/internal/identity/identitytest"
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/migration"
@@ -413,8 +413,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 	service := &provision.Service{Provisioner: func() *provision.Provisioner { return prov }}
 	sessions := &api.Sessions{Provisioner: prov, Store: st, Logger: logger, Lifetime: time.Hour}
 	extra := []plugin.Plugin{}
-	ids := identity.NewForwardAuth([]netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, "Remote-User", "Remote-Groups", "|")
-	identify := ids.Middleware
+	identify := identitytest.Middleware
 	if o.provider != nil {
 		auth := &api.Auth{Sessions: sessions, Store: st, Provisioner: prov, Provider: o.provider,
 			FreshFor: 5 * time.Minute, Login: o.login, LoginLifetime: time.Hour, Logger: logger}
@@ -422,8 +421,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 		extra = append(extra, auth)
 		if o.login {
 			sessions.SignIn = auth
-			ids = identity.NewHeaderless([]netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")})
-			identify = func(h http.Handler) http.Handler { return ids.Middleware(auth.Middleware(h)) }
+			identify = func(h http.Handler) http.Handler { return identity.NewHeaderless().Middleware(auth.Middleware(h)) }
 		}
 	}
 	// checker2 is the pages' check against scripts; tests solve it with solve().
@@ -439,8 +437,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 		prov.AdminGroup = api.ManagedAdminGroup
 		sessions.StepUpURL, sessions.FreshFor, sessions.SignIn = api.StepUpPath, managed.FreshFor, managed
 		extra = append(extra, managed)
-		ids = identity.NewHeaderless([]netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")})
-		identify = func(h http.Handler) http.Handler { return ids.Middleware(managed.Middleware(h)) }
+		identify = func(h http.Handler) http.Handler { return identity.NewHeaderless().Middleware(managed.Middleware(h)) }
 		if o.signIn != nil {
 			*o.signIn = managed
 		}
@@ -565,7 +562,8 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 	if fed != nil {
 		plugins = append(plugins, fedCalls{fed})
 	}
-	h, err := server.New(logger, identify, siteHandler, plugins...)
+	// Tests come from any address they name (the gateway gives it).
+	h, err := server.New(logger, func(h http.Handler) http.Handler { return identitytest.ClientAddr(identify(h)) }, siteHandler, plugins...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -162,24 +162,25 @@ anyone. Paired servers are not trusted at all (rule 94).
 ### Identity and sessions
 
 19. Identity comes from one of: Overfin's own sign-in (an email and a
-    password, rules 101 to 109; the default), an OpenID Connect provider
-    through Overfin's login, or forward-auth headers set by a trusted
-    proxy. Anonymous mode has no identity at all. With Overfin's own
-    sign-in or login, identity headers are ignored, whoever sends them, and
-    a login's answer completes only in the browser that started it.
-20. Forward-auth headers are believed only from the configured proxy
-    addresses, and a header that appears twice is not believed at all.
+    password, rules 101 to 109; the default), or an OpenID Connect provider
+    through Overfin's login. Anonymous mode has no identity at all. A
+    login's answer completes only in the browser that started it.
+20. Identity headers are never believed, whoever sends them: visitors reach
+    the backend through its gateway, their headers with them, so no proxy's
+    word for who signs in can be told from a visitor's (forward auth went
+    with the one-program Overfin).
 21. Routes need an identity unless they're registered as public (rule 55);
     outside anonymous mode, a request without one is refused.
-22. The client's address is taken only from a trusted proxy: the last
-    address it adds to `X-Forwarded-For`. Forwarded headers from anyone
-    else are ignored.
+22. The client's address is the one the gateway gives the backend with
+    each request (`Overfin-Client-Addr`, over the link or the socket; the
+    gateway works it out, behind a trusted proxy too: docs/link-protocol.md
+    section 12). The backend reads no forwarded header for it.
     - Exception, stricter only: `X-Forwarded-Proto` is believed from
       anyone, as it can only make that client's cookies stricter.
     - Exception, stricter only: the backend listener's private-address check (rule 129)
       reads forwarded headers from anyone, and refuses if any of them names
       a public address.
-23. With an identity provider or forward auth, only identities in the
+23. With an identity provider, only identities in the
     required group get an account, at a limited rate. With Overfin's own
     sign-in, an invitation or an admin decides (rules 90 to 92, 107).
 24. With Overfin's own sign-in, every request checks the person behind the
@@ -1143,12 +1144,10 @@ keeps the promises above meaningful.
   in clear: keep that to a LAN or a test.
 - With Overfin's own sign-in or login, the simplest is for the proxy to
   forward everything to Overfin. A proxy serving the site's pages itself
-  can protect them by asking `/api/v1/gate` first. With forward auth from
-  another provider, every route except the public ones (rule 55) must pass
-  the proxy's authentication.
-- On every route, the proxy must remove client-sent forwarded headers, and
-  with forward auth identity headers too, before adding its own (rules 20
-  and 22), and must add the client's address to `X-Forwarded-For`.
+  can protect them by asking `/api/v1/gate` first.
+- On every route, the proxy must remove client-sent forwarded headers
+  before adding its own, and must add the client's address to
+  `X-Forwarded-For` (rule 22).
 
 ## Reporting a vulnerability
 

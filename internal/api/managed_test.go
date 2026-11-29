@@ -61,14 +61,14 @@ func signinPost(t *testing.T, b *http.Client, srv *httptest.Server, path string,
 	return signinPostFrom(t, b, srv, path, body, "")
 }
 
-// signinPostFrom is signinPost from a client address, as the (trusted)
-// proxy in front says; "" for the test's own.
+// signinPostFrom is signinPost from a client address, as the gateway
+// gives it; "" for the test's own.
 func signinPostFrom(t *testing.T, b *http.Client, srv *httptest.Server, path string, body map[string]any, client string) (int, map[string]any) {
 	t.Helper()
 	raw, _ := json.Marshal(body)
 	req, _ := http.NewRequest("POST", srv.URL+path, bytes.NewReader(raw))
 	if client != "" {
-		req.Header.Set("X-Forwarded-For", client)
+		req.Header.Set("Test-Client-Addr", client)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")

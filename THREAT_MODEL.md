@@ -96,8 +96,8 @@ Nothing is enforced by the UI.
   for their age (Overfin's own, from TMDB's ratings), and titles without one are hidden [40, 41].
 - **Exhausting resources:** stream, transcode and rate limits, fixed image
   sizes [47, 48]. Limits fail gently and never cut off another user [49]. Faking
-  `X-Forwarded-For` doesn't dodge rate limits, because the client IP comes only
-  from the trusted proxy [22].
+  `X-Forwarded-For` doesn't dodge rate limits, because the client IP is the
+  one the gateway gives, never a forwarded header [22].
 - **Injecting upstream:** strict IDs, allowed values and length caps [2, 3].
 - **Smuggling through cursors or counts:** cursors are signed and bound to
   their query [56], and counts never include hidden items, so they can't
@@ -158,11 +158,9 @@ server the operator doesn't fully trust. Suppose an attacker controls it.
 
 ## Identity edge cases
 
-- **Spoofed identity headers:** accepted only from the proxy, which must strip
-  any the client sent. If a client-sent header slips through next to the
-  proxy's, the duplicate makes the identity invalid rather than letting the
-  first one win. A protected route with no identity is refused, and every
-  route is protected unless explicitly public [20, 21].
+- **Spoofed identity headers:** never believed, whoever sends them: identity
+  comes only from Overfin's own login. A protected route with no identity is
+  refused, and every route is protected unless explicitly public [20, 21].
 - **Open sign-up at the identity provider:** only identities in the configured
   group or claim get accounts, at a limited rate [23].
 - **Offboarding:** sessions are revalidated, and disabling an identity ends

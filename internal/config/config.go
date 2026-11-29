@@ -69,30 +69,17 @@ type Jellyfin struct {
 
 type Identity struct {
 	// Mode is "managed" (the default: Overfin signs people in itself, with
-	// their email and a password), "oidc" (Overfin logs
-	// users in with the [oidc] provider), "forwardauth" (a reverse proxy
-	// does, and sends identity headers) or "anonymous".
+	// their email and a password), "oidc" (Overfin logs users in with the
+	// [oidc] provider) or "anonymous". Visitors come through the gateway,
+	// which gives their address: no identity header and no forwarded
+	// address is ever read.
 	Mode string `toml:"mode"`
-	// TrustedProxies are the reverse proxies in front of Overfin: they may
-	// send identity headers in forwardauth mode, and the client address in
-	// every mode.
-	TrustedProxies []string `toml:"trusted_proxies"`
-	// UserHeader carries the stable user ID set by the proxy.
-	UserHeader string `toml:"user_header"`
-	// GroupsHeader carries the user's groups, separated by GroupsSeparator.
-	GroupsHeader string `toml:"groups_header"`
-	// GroupsSeparator separates groups: "|" (Authentik, the default) or ","
-	// (Authelia).
-	GroupsSeparator string `toml:"groups_separator"`
 	// RequiredGroup, when set, is the group a user must be in to be
 	// provisioned.
 	RequiredGroup string `toml:"required_group"`
 	// LogoutURL is where users go to also leave the identity provider,
 	// for example "/outpost.goauthentik.io/sign_out" with Authentik.
 	LogoutURL string `toml:"logout_url"`
-
-	// Parsed form of TrustedProxies, filled in by Load.
-	Proxies []netip.Prefix `toml:"-"`
 }
 
 // OIDC is Overfin's client registration at the identity provider. It logs
@@ -259,7 +246,6 @@ func DefaultFeatures() Features {
 func (c *Config) WithFeatures(f Features) (*Config, error) {
 	n := *c
 	n.Limits, n.Plugins, n.Wishes, n.Modules = f.Limits, f.Plugins, f.Wishes, f.Modules
-	n.Identity.Proxies = nil // filled again by validate
 	if err := n.validate(); err != nil {
 		return nil, err
 	}
@@ -501,7 +487,7 @@ func defaults() Config {
 		Storage: Storage{Path: "/data/overfin.db"},
 		// No default identity headers: they depend on the proxy, and naming
 		// them explicitly avoids trusting the wrong one by accident.
-		Identity: Identity{Mode: "managed", GroupsSeparator: "|"},
+		Identity: Identity{Mode: "managed"},
 		Limits: Limits{
 			MaxTranscodesTotal:   4,
 			PeerTranscodeReserve: 1,
@@ -554,12 +540,6 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 			keys[i] = k.String()
 		}
 		return nil, fmt.Errorf("config: unknown keys: %s", strings.Join(keys, ", "))
-	}
-
-	// Before managed sign-in, forwardauth was the default: a file written
-	// for it must now say so, rather than quietly sign people in otherwise.
-	if !meta.IsDefined("identity", "mode") && cfg.Identity.UserHeader != "" {
-		return nil, errors.New("config: identity.mode is \"managed\" by default now: add mode = \"forwardauth\" to [identity]")
 	}
 
 	for _, section := range []string{"limits", "plugins", "wishes", "modules"} {
@@ -731,9 +711,6 @@ func (c *Config) validate() error {
 		if c.OIDC.Enabled() {
 			add("[oidc] is for identity.mode = \"oidc\": with managed sign-in, Overfin confirms logins itself")
 		}
-		if c.Identity.UserHeader != "" || c.Identity.GroupsHeader != "" {
-			add("identity.user_header and groups_header are for forwardauth; managed sign-in reads no identity headers")
-		}
 		if c.Identity.RequiredGroup != "" {
 			add("identity.required_group needs groups from an identity provider; managed sign-in has none")
 		}
@@ -741,33 +718,12 @@ func (c *Config) validate() error {
 		if !c.OIDC.Enabled() {
 			add("identity.mode = \"oidc\" needs the [oidc] section")
 		}
-		if c.Identity.UserHeader != "" || c.Identity.GroupsHeader != "" {
-			add("identity.user_header and groups_header are for forwardauth; oidc mode reads no identity headers")
-		}
-	case "forwardauth":
-		if len(c.Identity.TrustedProxies) == 0 {
-			add("identity.trusted_proxies is required in forwardauth mode")
-		}
-		if c.Identity.UserHeader == "" {
-			add("identity.user_header is required in forwardauth mode")
-		}
-		if c.Identity.RequiredGroup != "" && c.Identity.GroupsHeader == "" {
-			add("identity.groups_header is required when identity.required_group is set")
-		}
 	case "anonymous":
+	case "forwardauth":
+		add("identity.mode = \"forwardauth\" is gone: visitors reach Overfin through its gateway, headers and all, " +
+			"so a proxy's identity headers can't be believed; use \"managed\" (the default) or \"oidc\"")
 	default:
-		add("identity.mode must be \"managed\", \"oidc\", \"forwardauth\" or \"anonymous\", got %q", c.Identity.Mode)
-	}
-	if c.Identity.GroupsSeparator != "|" && c.Identity.GroupsSeparator != "," {
-		add("identity.groups_separator must be \"|\" or \",\"")
-	}
-	for _, p := range c.Identity.TrustedProxies {
-		prefix, err := parsePrefix(p)
-		if err != nil {
-			add("identity.trusted_proxies: %q is not an address or CIDR range", p)
-			continue
-		}
-		c.Identity.Proxies = append(c.Identity.Proxies, prefix)
+		add("identity.mode must be \"managed\", \"oidc\" or \"anonymous\", got %q", c.Identity.Mode)
 	}
 
 	known := slices.Sorted(maps.Keys(KnownPlugins))
@@ -950,19 +906,6 @@ func CheckJellyfinURL(raw string) error {
 	return nil
 }
 
-// parsePrefix accepts "192.0.2.1" as well as "192.0.2.0/24".
-func parsePrefix(s string) (netip.Prefix, error) {
-	if strings.Contains(s, "/") {
-		p, err := netip.ParsePrefix(s)
-		return p.Masked(), err
-	}
-	addr, err := netip.ParseAddr(s)
-	if err != nil {
-		return netip.Prefix{}, err
-	}
-	return netip.PrefixFrom(addr, addr.BitLen()), nil
-}
-
 // settleModules checks the modules' settings and fills in the defaults, so
 // every compiled-in module has all of its settings. Those of modules this
 // build doesn't have are kept as they are, for a build that does.
@@ -997,17 +940,4 @@ func (c *Config) settleModules(add func(string, ...any)) {
 		}
 	}
 	c.Modules = settled
-}
-
-// WideProxies are the trusted proxy ranges wider than a /8 (IPv4) or a /32
-// (IPv6): with forward-auth, anyone in them may say who they are, so a
-// range that wide (0.0.0.0/0, say) is most likely a mistake.
-func (i Identity) WideProxies() []string {
-	var wide []string
-	for _, p := range i.Proxies {
-		if (p.Addr().Is4() && p.Bits() < 8) || (!p.Addr().Is4() && p.Bits() < 32) {
-			wide = append(wide, p.String())
-		}
-	}
-	return wide
 }

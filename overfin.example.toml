@@ -70,45 +70,26 @@ spa_fallback = false
 #   "oidc"         Overfin logs them in with the identity provider in [oidc]
 #                  (recommended: one client registration for login and
 #                  step-up, no identity headers to trust).
-#   "forwardauth"  a reverse proxy authenticates users and passes identity
-#                  headers (user_header, groups_header below). Not for the
-#                  backend behind its gateway, which refuses it at start:
-#                  only for Overfin run as one program (docs/development.md).
 #   "anonymous"    no login at all.
 # Left out, the default: managed.
 # mode = "oidc"
-# forwardauth mode only: the reverse proxies whose identity headers are
-# trusted. (Visitors' addresses come from the gateway, which is told about
-# a proxy in front of it in its own settings.)
-# trusted_proxies = ["198.51.100.7"]
-# oidc and forwardauth modes only: only members of this group get an
+# Visitors' addresses come from the gateway, which is told about a proxy in
+# front of it in its own settings (OVERFIN_TRUSTED_PROXIES).
+# oidc mode only: only members of this group get an
 # account. Left out, everyone who can log in gets one.
 # required_group = "media-users"
 # Where users go to also leave the identity provider when they log out. In
 # oidc mode, leave empty to use the provider's own end-session address.
 logout_url = ""
 
-# forwardauth mode only: headers the proxy sets with the user's stable ID and
-# groups. They depend on the proxy, for example:
-#   Authentik:  X-Authentik-Uid   and  X-Authentik-Groups
-#   Authelia:   Remote-User       and  Remote-Groups
-# user_header = "Remote-User"
-# groups_header = "Remote-Groups"
-# What separates groups in that header: "|" for Authentik, "," for Authelia.
-# groups_separator = ","
-
-# oidc mode (or forwardauth, for step-up) only: uncomment [oidc] and its
+# oidc mode only: uncomment [oidc] and its
 # keys, with mode = "oidc" above. With managed sign-in it must stay out.
 # [oidc]
 # Overfin's registration at the identity provider: a confidential
-# OAuth2/OpenID client with the redirect URL below, and in forwardauth mode a
-# subject equal to the user ID the proxy sends. Recommended: allow refresh
-# tokens (usually the offline_access scope), so logins are re-checked every
-# few minutes; without them a login simply lasts 12 hours. Set
-# OVERFIN_OIDC_CLIENT_SECRET. In forwardauth mode this section is optional
-# and only enables step-up: without it, destructive actions (deleting a
-# profile, changing or removing a PIN) are refused, and a locked PIN unlocks
-# by itself after 15 minutes.
+# OAuth2/OpenID client with the redirect URL below. Recommended: allow
+# refresh tokens (usually the offline_access scope), so logins are re-checked
+# every few minutes; without them a login simply lasts 12 hours. Set
+# OVERFIN_OIDC_CLIENT_SECRET.
 # issuer = "https://auth.example.org/application/o/site/"
 # client_id = "overfin"
 # redirect_url = "https://media.example.org/api/v1/auth/callback"
@@ -216,7 +197,7 @@ burn_in = false
 # peer_transcode_reserve = 1
 # Wrong PINs in a row before a profile's PIN locks (3 to 10). The lock lifts
 # when the account owner logs in again (with step-up); only where there's no
-# step-up (forwardauth without [oidc], anonymous), after 15 minutes instead.
+# step-up (anonymous mode), after 15 minutes instead.
 # pin_attempts = 5
 # When an account starts one stream too many: "replace-oldest" stops its
 # oldest stream (that device is told why; with a stream reserved for each

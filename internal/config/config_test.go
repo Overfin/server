@@ -26,10 +26,11 @@ const goodFile = `
 url = "http://192.0.2.10:8096"
 
 [identity]
-mode = "forwardauth"
-trusted_proxies = ["198.51.100.7", "198.51.100.0/28"]
-user_header = "Remote-User"
+mode = "anonymous"
 `
+
+// oidcFile is goodFile in oidc mode, for an [oidc] section to follow.
+var oidcFile = strings.Replace(goodFile, `mode = "anonymous"`, `mode = "oidc"`, 1)
 
 func writeFile(t *testing.T, content string) string {
 	t.Helper()
@@ -50,9 +51,6 @@ func TestLoadValid(t *testing.T) {
 	}
 	if cfg.Storage.Path != "/data/overfin.db" {
 		t.Errorf("default storage path not applied: %q", cfg.Storage.Path)
-	}
-	if len(cfg.Identity.Proxies) != 2 {
-		t.Errorf("parsed %d proxies, want 2", len(cfg.Identity.Proxies))
 	}
 	if cfg.Limits.OriginalFile != "on" {
 		t.Errorf("players may get the original file by default: %q", cfg.Limits.OriginalFile)
@@ -122,14 +120,19 @@ func TestLoadRejects(t *testing.T) {
 			wantErr: "must start with http",
 		},
 		{
-			name:    "bad proxy",
-			file:    strings.Replace(goodFile, `"198.51.100.7"`, `"not-an-ip"`, 1),
-			wantErr: "is not an address or CIDR range",
+			name:    "unknown mode",
+			file:    strings.Replace(goodFile, `"anonymous"`, `"magic"`, 1),
+			wantErr: "identity.mode",
 		},
 		{
-			name:    "unknown mode",
-			file:    strings.Replace(goodFile, `"forwardauth"`, `"magic"`, 1),
-			wantErr: "identity.mode",
+			name:    "forward auth",
+			file:    strings.Replace(goodFile, `"anonymous"`, `"forwardauth"`, 1),
+			wantErr: "is gone",
+		},
+		{
+			name:    "a proxy's identity headers",
+			file:    goodFile + "trusted_proxies = [\"198.51.100.7\"]\nuser_header = \"Remote-User\"\n",
+			wantErr: "unknown keys",
 		},
 		{
 			name: "short secret key",
@@ -272,15 +275,14 @@ client_id = "overfin"
 redirect_url = "https://example.org/api/v1/auth/callback"
 dial = "198.51.100.7:443"
 `
-	oidcMode := strings.Replace(goodFile, `user_header = "Remote-User"`, "", 1)
-	oidcMode = strings.Replace(oidcMode, `mode = "forwardauth"`, `mode = "oidc"`, 1)
+	oidcMode := oidcFile
 
 	vars := goodEnv()
-	if _, err := Load(writeFile(t, goodFile+section), env(vars)); err == nil {
+	if _, err := Load(writeFile(t, oidcMode+section), env(vars)); err == nil {
 		t.Error("[oidc] without its client secret was accepted")
 	}
 	vars["OVERFIN_OIDC_CLIENT_SECRET"] = "secret"
-	cfg, err := Load(writeFile(t, goodFile+section), env(vars))
+	cfg, err := Load(writeFile(t, oidcMode+section), env(vars))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,17 +293,17 @@ dial = "198.51.100.7:443"
 		t.Errorf("oidc mode: %v", err)
 	}
 	for _, bad := range []string{
-		goodFile + strings.Replace(section, "https://auth", "http://auth", 1),
-		goodFile + strings.Replace(section, "/api/v1/auth/callback", "/elsewhere", 1),
-		goodFile + strings.Replace(section, `client_id = "overfin"`, `client_id = ""`, 1),
-		goodFile + strings.Replace(section, `dial = "198.51.100.7:443"`, `dial = "nowhere"`, 1),
+		oidcMode + strings.Replace(section, "https://auth", "http://auth", 1),
+		oidcMode + strings.Replace(section, "/api/v1/auth/callback", "/elsewhere", 1),
+		oidcMode + strings.Replace(section, `client_id = "overfin"`, `client_id = ""`, 1),
+		oidcMode + strings.Replace(section, `dial = "198.51.100.7:443"`, `dial = "nowhere"`, 1),
 		oidcMode, // oidc mode without [oidc]
 	} {
 		if _, err := Load(writeFile(t, bad), env(vars)); err == nil {
 			t.Errorf("accepted:%s", bad)
 		}
 	}
-	withHeader := strings.Replace(goodFile, `mode = "forwardauth"`, `mode = "oidc"`, 1) + section
+	withHeader := strings.Replace(goodFile, `mode = "anonymous"`, "mode = \"oidc\"\nuser_header = \"Remote-User\"", 1) + section
 	if _, err := Load(writeFile(t, withHeader), env(vars)); err == nil {
 		t.Error("oidc mode accepted an identity header")
 	}
@@ -321,13 +323,13 @@ redirect_url = "https://example.org/api/v1/auth/callback"
 listen = ":8081"
 group = "overfin-admins"
 `
-	if _, err := Load(writeFile(t, goodFile+oidc+ok), env(vars)); err != nil {
+	if _, err := Load(writeFile(t, oidcFile+oidc+ok), env(vars)); err != nil {
 		t.Fatalf("valid admin: %v", err)
 	}
 	for name, bad := range map[string]string{
-		"public address":   goodFile + oidc + strings.Replace(ok, `":8081"`, `"203.0.113.5:8081"`, 1),
-		"cert without key": goodFile + oidc + ok + "tls_cert = \"/a.crt\"\n",
-		"the panel's OIDC": goodFile + oidc + ok + "redirect_url = \"http://localhost:8081/admin/auth/callback\"\n",
+		"public address":   oidcFile + oidc + strings.Replace(ok, `":8081"`, `"203.0.113.5:8081"`, 1),
+		"cert without key": oidcFile + oidc + ok + "tls_cert = \"/a.crt\"\n",
+		"the panel's OIDC": oidcFile + oidc + ok + "redirect_url = \"http://localhost:8081/admin/auth/callback\"\n",
 	} {
 		if _, err := Load(writeFile(t, bad), env(vars)); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -335,7 +337,7 @@ group = "overfin-admins"
 	}
 	// A private address and https are fine.
 	lan := strings.Replace(ok, `":8081"`, `"192.168.1.5:8081"`, 1) + "tls_cert = \"/a.crt\"\ntls_key = \"/a.key\"\n"
-	if _, err := Load(writeFile(t, goodFile+oidc+lan), env(vars)); err != nil {
+	if _, err := Load(writeFile(t, oidcFile+oidc+lan), env(vars)); err != nil {
 		t.Errorf("LAN admin: %v", err)
 	}
 }
@@ -346,7 +348,7 @@ func TestFirstAdmin(t *testing.T) {
 	vars := goodEnv()
 	vars["OVERFIN_OIDC_CLIENT_SECRET"] = "s"
 	vars["OVERFIN_CONNECTOR_TOKEN"] = "t"
-	base := goodFile + `
+	base := oidcFile + `
 [oidc]
 issuer = "https://auth.example.org"
 client_id = "overfin"
@@ -475,8 +477,6 @@ username = "media@example.org"
 	}
 
 	for file, want := range map[string]string{
-		// Written when forwardauth was the default.
-		"[identity]\ntrusted_proxies = [\"198.51.100.7\"]\nuser_header = \"Remote-User\"\n":                 `add mode = "forwardauth"`,
 		"[identity]\nrequired_group = \"media\"\n":                                                          "required_group",
 		"[mail]\nhost = \"smtp.example.org\"\nfrom = \"not an address\"\n":                                  "mail.from",
 		"[mail]\nhost = \"smtp.example.org\"\nfrom = \"a@example.org\"\ntls = \"none\"\nusername = \"a\"\n": "needs TLS",
@@ -544,20 +544,5 @@ func TestManagedPanelListener(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", file, err, want)
 		}
-	}
-}
-
-// Trusted proxy ranges wider than a /8 or a /32 are pointed out.
-func TestWideProxies(t *testing.T) {
-	var i Identity
-	for _, p := range []string{"192.0.2.10", "10.0.0.0/8", "0.0.0.0/0", "2001:db8::/32", "::/0", "2001:db8::/16"} {
-		pr, err := parsePrefix(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		i.Proxies = append(i.Proxies, pr)
-	}
-	if got := strings.Join(i.WideProxies(), " "); got != "0.0.0.0/0 ::/0 2001::/16" {
-		t.Errorf("wide: %s", got)
 	}
 }

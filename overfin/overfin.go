@@ -240,9 +240,6 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if err := backendIdentity(cfg); err != nil {
-		return err
-	}
 	// Addresses paired servers give: this machine's own only when the
 	// operator allows it (SECURITY.md rule 136). On a gateway, its egress
 	// for the backend follows the same.
@@ -286,10 +283,6 @@ func run(logger *slog.Logger) error {
 	// Requests are gone: those still open become wishes, once.
 	if err := api.CopyRequests(context.Background(), db); err != nil {
 		return fmt.Errorf("copying requests onto wishlists: %w", err)
-	}
-	if wide := cfg.Identity.WideProxies(); cfg.Identity.Mode == "forwardauth" && len(wide) > 0 {
-		logger.Warn("identity.trusted_proxies is very wide: anyone in it may say who they are; give your reverse proxy's own address",
-			"ranges", strings.Join(wide, ", "))
 	}
 	// Titles' ages from their ratings (the table of ages comes with
 	// Overfin), and kids profiles' ceilings from before ages, as ages.
@@ -1114,18 +1107,6 @@ func setUpPocketID(ctx context.Context, cfg *config.Config, logger *slog.Logger)
 		case <-time.After(wait):
 		}
 	}
-}
-
-// backendIdentity refuses the sign-in a proxy in front of
-// Overfin vouches for (forwardauth): visitors reach the backend through
-// its gateway, which passes their headers on and tells the backend their
-// own address, so a proxy trusted by address would be any visitor from
-// it, naming whom they like in the user header.
-func backendIdentity(cfg *config.Config) error {
-	if cfg.Identity.Mode == "forwardauth" {
-		return errors.New(`identity.mode "forwardauth" isn't for a backend behind its gateway: visitors' headers come through the gateway; use "managed" (the default) or "oidc"`)
-	}
-	return nil
 }
 
 // listenSocket listens on a unix socket at path, for the gateway beside the

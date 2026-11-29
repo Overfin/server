@@ -169,10 +169,6 @@ type built struct {
 }
 
 func build(cfg *config.Config, sh *shared) (*built, error) {
-	// Checked at every build, a reload's too, not only at start.
-	if err := backendIdentity(cfg); err != nil {
-		return nil, err
-	}
 	logger, db, k := sh.logger, sh.db, sh.keys
 	if cfg.Mail.Enabled() {
 		sh.mail.Store(senderFor(cfg.Mail, cfg.Secrets.MailPassword, sh.db))
@@ -180,12 +176,10 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	}
 	var ids *identity.Resolver
 	switch cfg.Identity.Mode {
-	case "forwardauth":
-		ids = identity.NewForwardAuth(cfg.Identity.Proxies, cfg.Identity.UserHeader, cfg.Identity.GroupsHeader, cfg.Identity.GroupsSeparator)
 	case "anonymous":
-		ids = identity.NewAnonymous(cfg.Identity.Proxies)
+		ids = identity.NewAnonymous()
 	case "oidc", "managed":
-		ids = identity.NewHeaderless(cfg.Identity.Proxies)
+		ids = identity.NewHeaderless()
 	default:
 		return nil, fmt.Errorf("identity mode %q is not supported", cfg.Identity.Mode)
 	}

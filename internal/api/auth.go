@@ -228,9 +228,8 @@ func (a *Auth) admit(w http.ResponseWriter, r *http.Request, ret string) bool {
 }
 
 // SiteGate is who may get the site's pages: with Overfin's own sign-in,
-// the signed-in and allowed (SignIn.Admit); otherwise (forward auth,
-// anonymous) whoever has an identity the reverse proxy vouched for, if
-// allowed.
+// the signed-in and allowed (SignIn.Admit); otherwise (anonymous) whoever
+// has an identity, if allowed.
 func SiteGate(in SignIn, prov *provision.Provisioner) func(http.ResponseWriter, *http.Request) bool {
 	if in != nil {
 		return in.Admit

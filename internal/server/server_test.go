@@ -6,17 +6,16 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"strings"
 	"testing"
 
 	"github.com/overfin/server/internal/identity"
+	"github.com/overfin/server/internal/identity/identitytest"
 	"github.com/overfin/server/internal/plugin"
 )
 
 // The test server's client connects from 127.0.0.1, which these tests treat
 // as the trusted proxy.
-var loopback = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
 
 type whoami struct{}
 
@@ -30,12 +29,12 @@ func (whoami) Register(r *plugin.Registrar) error {
 }
 
 func newTestServer(t *testing.T) *httptest.Server {
-	return newServerWith(t, identity.NewForwardAuth(loopback, "Remote-User", "", "|"))
+	return newServerWith(t, identitytest.Middleware)
 }
 
-func newServerWith(t *testing.T, ids *identity.Resolver) *httptest.Server {
+func newServerWith(t *testing.T, ids func(http.Handler) http.Handler) *httptest.Server {
 	t.Helper()
-	h, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)), ids.Middleware, nil, whoami{})
+	h, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)), ids, nil, whoami{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,26 +130,8 @@ func TestProtectedRouteNeedsIdentity(t *testing.T) {
 	}
 }
 
-// When the peer isn't a trusted proxy, identity headers mean nothing.
-func TestUntrustedPeerCannotClaimIdentity(t *testing.T) {
-	other := []netip.Prefix{netip.MustParsePrefix("198.51.100.7/32")}
-	srv := newServerWith(t, identity.NewForwardAuth(other, "Remote-User", "", "|"))
-
-	req, _ := http.NewRequest("GET", srv.URL+"/api/v1/whoami", nil)
-	req.Header.Set("Remote-User", "admin")
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode != http.StatusUnauthorized {
-		t.Errorf("status = %d, want 401", res.StatusCode)
-	}
-}
-
 func TestHealthIsPublic(t *testing.T) {
-	other := []netip.Prefix{netip.MustParsePrefix("198.51.100.7/32")}
-	srv := newServerWith(t, identity.NewForwardAuth(other, "Remote-User", "", "|"))
+	srv := newServerWith(t, identity.NewHeaderless().Middleware)
 	res, err := http.Get(srv.URL + "/api/v1/health")
 	if err != nil {
 		t.Fatal(err)
@@ -262,9 +243,8 @@ func TestStreamMethodsAre404(t *testing.T) {
 // The control panel's and the apps' paths reaching the site (the panel on
 // a listener of its own) are a plain 404, never the site's page.
 func TestPanelPathsNotTheSite(t *testing.T) {
-	ids := identity.NewForwardAuth(loopback, "Remote-User", "", "|")
 	site := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "the site") })
-	h, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)), ids.Middleware, site, whoami{})
+	h, err := New(slog.New(slog.NewTextHandler(io.Discard, nil)), identitytest.Middleware, site, whoami{})
 	if err != nil {
 		t.Fatal(err)
 	}

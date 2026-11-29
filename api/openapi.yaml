@@ -4566,8 +4566,7 @@ components:
       in: cookie
       name: __Host-overfin
       description: Session cookie set by Overfin. With Overfin's own login,
-        a second cookie (`__Host-overfin-login`) holds the login; with
-        forward-auth, the reverse proxy authenticates every request instead.
+        a second cookie (`__Host-overfin-login`) holds the login.
   parameters:
     Limit:
       name: limit
