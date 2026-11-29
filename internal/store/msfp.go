@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -575,6 +576,84 @@ func (t *msfpTx) EndReading(peer string, reading int64) error {
 	return t.exec(`DELETE FROM peer_titles WHERE peer_id = ? AND seen < ?`, peer, reading)
 }
 
+// StagePeerTitles keeps a page of a whole-list reading apart, by the
+// paired server's keys (msfp.ReadingTx): peer_titles stays as it is until
+// CommitReading.
+func (t *msfpTx) StagePeerTitles(peer string, reading int64, titles []msfp.Title) error {
+	stmt, err := t.tx.PrepareContext(t.ctx, `INSERT INTO peer_titles_staged (peer_id, title_key, reading, title) VALUES (?, ?, ?, ?)
+		ON CONFLICT (peer_id, title_key) DO UPDATE SET reading = excluded.reading, title = excluded.title`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, title := range titles {
+		b, err := msfp.MarshalTitle(title)
+		if err != nil {
+			return err
+		}
+		if _, err := stmt.ExecContext(t.ctx, peer, title.Common().Key, reading, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stagedPage is how many staged titles CommitReading reads at once.
+const stagedPage = 500
+
+// CommitReading ends a whole-list reading: its staged titles are kept as
+// PutPeerTitles keeps any (Overfin's keys, when each arrived, the
+// libraries' kinds), then EndReading drops the rest, and nothing stays
+// staged.
+func (t *msfpTx) CommitReading(peer string, reading int64) error {
+	for after := ""; ; {
+		rows, err := t.tx.QueryContext(t.ctx, `SELECT title_key, title FROM peer_titles_staged
+			WHERE peer_id = ? AND reading = ? AND title_key > ? ORDER BY title_key LIMIT ?`, peer, reading, after, stagedPage)
+		if err != nil {
+			return err
+		}
+		var page []msfp.Title
+		for rows.Next() {
+			var b []byte
+			if err := rows.Scan(&after, &b); err != nil {
+				rows.Close()
+				return err
+			}
+			title, err := msfp.UnmarshalTitle(b)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			page = append(page, title)
+		}
+		if err := cmp.Or(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		if len(page) == 0 {
+			break
+		}
+		if err := t.PutPeerTitles(peer, reading, page); err != nil {
+			return err
+		}
+	}
+	if err := t.EndReading(peer, reading); err != nil {
+		return err
+	}
+	return t.DropStaged(peer)
+}
+
+// DropStaged drops what is staged of a paired server, of any reading.
+func (t *msfpTx) DropStaged(peer string) error {
+	return t.exec(`DELETE FROM peer_titles_staged WHERE peer_id = ?`, peer)
+}
+
+// CountPeerTitles is how many titles are kept of a paired server.
+func (t *msfpTx) CountPeerTitles(peer string) (int, error) {
+	var n int
+	err := t.tx.QueryRowContext(t.ctx, `SELECT count(*) FROM peer_titles WHERE peer_id = ?`, peer).Scan(&n)
+	return n, err
+}
+
 // DropPeerTitles drops titles by the paired server's keys.
 func (t *msfpTx) DropPeerTitles(peer string, keys []string) error {
 	if len(keys) == 0 {
@@ -675,6 +754,7 @@ func (t *msfpTx) PeerTitle(peer, key string) (msfp.Title, error) {
 // ---- Downloads (msfp.DownloadsTx) ---------------------------------------------
 
 var _ msfp.DownloadsTx = (*msfpTx)(nil)
+var _ msfp.ReadingTx = (*msfpTx)(nil)
 
 func (t *msfpTx) Downloads() ([]msfp.DownloadRecord, error) {
 	var out []msfp.DownloadRecord
