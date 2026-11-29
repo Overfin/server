@@ -577,3 +577,51 @@ func TestPictures(t *testing.T) {
 		t.Errorf("a new picture: %+v %v", changes, err)
 	}
 }
+
+// A forgotten key comes back as it was kept: revoked and blocked too. A
+// block (MSFP core section 7.4) keeps the server out of every group; one
+// lost here let a blocked server pair again through a group.
+func TestForgottenKeyRoundTrip(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	at := time.Unix(1800000000, 0)
+	keys := []msfp.ForgottenKey{
+		{KeyHash: bytes.Repeat([]byte{1}, 32), At: at},
+		{KeyHash: bytes.Repeat([]byte{2}, 32), At: at, Revoked: true},
+		{KeyHash: bytes.Repeat([]byte{3}, 32), At: at, Blocked: true},
+	}
+	if err := s.MSFP().Update(ctx, func(tx msfp.Tx) error {
+		for _, k := range keys {
+			if err := tx.Forget(k); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range keys {
+		var got *msfp.ForgottenKey
+		if err := s.MSFP().Read(ctx, func(tx msfp.Tx) error {
+			var err error
+			got, err = tx.Forgotten(want.KeyHash)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got == nil || got.Revoked != want.Revoked || got.Blocked != want.Blocked || !got.At.Equal(want.At) {
+			t.Errorf("kept %+v, read back %+v", want, got)
+		}
+	}
+	// Blocked again later, or unblocked: the latest write holds.
+	k := keys[2]
+	k.Blocked = false
+	if err := s.MSFP().Update(ctx, func(tx msfp.Tx) error { return tx.Forget(k) }); err != nil {
+		t.Fatal(err)
+	}
+	s.MSFP().Read(ctx, func(tx msfp.Tx) error {
+		if got, _ := tx.Forgotten(k.KeyHash); got == nil || got.Blocked {
+			t.Errorf("after unblocking: %+v", got)
+		}
+		return nil
+	})
+}

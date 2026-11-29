@@ -335,21 +335,22 @@ func (t *msfpTx) DeleteCode(id string) error {
 
 func (t *msfpTx) Forgotten(hash []byte) (*msfp.ForgottenKey, error) {
 	var at int64
-	var revoked bool
-	err := t.tx.QueryRowContext(t.ctx, `SELECT forgotten_at, revoked FROM forgotten_peers WHERE key_hash = ?`, hash).Scan(&at, &revoked)
+	var revoked, blocked bool
+	err := t.tx.QueryRowContext(t.ctx, `SELECT forgotten_at, revoked, blocked FROM forgotten_peers WHERE key_hash = ?`, hash).Scan(&at, &revoked, &blocked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &msfp.ForgottenKey{KeyHash: slices.Clone(hash), At: fromNanos(at), Revoked: revoked}, nil
+	return &msfp.ForgottenKey{KeyHash: slices.Clone(hash), At: fromNanos(at), Revoked: revoked, Blocked: blocked}, nil
 }
 
 func (t *msfpTx) Forget(f msfp.ForgottenKey) error {
-	return t.exec(`INSERT INTO forgotten_peers (key_hash, forgotten_at, revoked) VALUES (?, ?, ?)
-		ON CONFLICT (key_hash) DO UPDATE SET forgotten_at = excluded.forgotten_at, revoked = excluded.revoked`,
-		f.KeyHash, nanos(f.At), f.Revoked)
+	return t.exec(`INSERT INTO forgotten_peers (key_hash, forgotten_at, revoked, blocked) VALUES (?, ?, ?, ?)
+		ON CONFLICT (key_hash) DO UPDATE SET forgotten_at = excluded.forgotten_at, revoked = excluded.revoked,
+			blocked = excluded.blocked`,
+		f.KeyHash, nanos(f.At), f.Revoked, f.Blocked)
 }
 
 func (t *msfpTx) Unforget(hash []byte) error {
