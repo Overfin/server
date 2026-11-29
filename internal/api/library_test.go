@@ -276,8 +276,10 @@ type options struct {
 	fileSize int
 	// maxTranscodes caps transcodes in total (none: no cap).
 	maxTranscodes int
-	// provider, when set, enables step-up; with login, also Overfin's own
-	// login (identity mode "oidc"), re-checked on every request.
+	// provider, when set, is the identity provider (identity mode "oidc"):
+	// logins and step-up. With login, the login cookie alone says who's
+	// there; without, tests also are who the test headers name
+	// (identitytest), to step up without logging in first.
 	provider *oidc.Provider
 	login    bool
 	// modules are extra modules to mount, as an operator's build would.
@@ -416,7 +418,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 	identify := identitytest.Middleware
 	if o.provider != nil {
 		auth := &api.Auth{Sessions: sessions, Store: st, Provisioner: prov, Provider: o.provider,
-			FreshFor: 5 * time.Minute, Login: o.login, LoginLifetime: time.Hour, Logger: logger}
+			FreshFor: 5 * time.Minute, LoginLifetime: time.Hour, Logger: logger}
 		sessions.StepUpURL, sessions.FreshFor = api.StepUpPath, auth.FreshFor
 		extra = append(extra, auth)
 		if o.login {

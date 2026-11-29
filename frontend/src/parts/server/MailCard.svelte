@@ -1,5 +1,6 @@
 <!-- Email: for invitations, address confirmations and forgotten
-     passwords; a test email goes to the admin before it's saved. -->
+     passwords; a test email goes to the sender's address (From) before it's
+     saved. -->
 <script lang="ts">
   import { Card, Badge, Field, Status, Busy, ask, toast } from '@overfin/ui';
   import { api } from '../../lib/api';
@@ -33,7 +34,7 @@
       toast('Nothing to save.');
       return;
     }
-    st = { text: body.host ? 'Sending you a test email…' : 'Turning email off…', kind: '' };
+    st = { text: body.host ? 'Sending a test email to the sender address…' : 'Turning email off…', kind: '' };
     const out = await api<{ summary: string }>('PUT', '/admin/api/mail', body);
     st = { text: out.summary, kind: 'ok' };
     toast(body.host ? 'Email saved.' : 'Email turned off.');
@@ -49,7 +50,7 @@
   }
 </script>
 
-<Card title="Email" description="For invitations, address confirmations and forgotten passwords. Your email provider gives these settings; a test email goes to you before they're saved.">
+<Card title="Email" description="For invitations, address confirmations and forgotten passwords. Your email provider gives these settings; a test email goes to the sender address (From) before they're saved.">
   {#snippet badge()}{#if on}<Badge kind="ok">On</Badge>{:else}<Badge>Off</Badge>{/if}{/snippet}
   <div class="fields">
     <Field label="SMTP server" wide><input bind:value={host} autocomplete="off" spellcheck="false" placeholder="smtp.example.org" /></Field>

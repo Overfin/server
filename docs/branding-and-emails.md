@@ -47,7 +47,7 @@ Overfin's are the place to start, at the release you run:
   for Overfin's sentences in the reader's language (`{{t "reset.intro"}}`).
 - They're read for every email: no restart. One that fails is reported in
   the log, and Overfin's is used instead. The panel's Emails card says
-  whose each one is, and sends you a sample.
+  whose each one is, and sends a sample to the sender address (From).
 
 
 ---

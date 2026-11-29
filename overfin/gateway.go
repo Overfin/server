@@ -191,14 +191,14 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	// Overfin's own sign-in, and step-up, when it has them.
 	var signIn []plugin.Plugin
 	if o := cfg.OIDC; o.Enabled() {
-		needGroups := cfg.Identity.Mode == "oidc" && cfg.Identity.RequiredGroup != ""
+		// Only in oidc mode: the others refuse [oidc].
+		needGroups := cfg.Identity.RequiredGroup != ""
 		groupsClaim := ""
 		if needGroups || adminGroup(cfg) != "" {
 			groupsClaim = o.GroupsClaim
 		}
 		auth := &api.Auth{Sessions: sessions, Store: db, Provisioner: prov, Logger: logger,
 			FreshFor:      time.Duration(o.FreshForMinutes) * time.Minute,
-			Login:         cfg.Identity.Mode == "oidc",
 			LoginLifetime: 30 * 24 * time.Hour,
 			Recheck:       time.Duration(o.RecheckMinutes) * time.Minute,
 			NeedGroups:    needGroups,
@@ -207,12 +207,10 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 				RedirectURL: o.RedirectURL, GroupsClaim: groupsClaim, HTTP: oidc.NewClient(o.Dial)}}
 		sessions.StepUpURL, sessions.FreshFor = api.StepUpPath, auth.FreshFor
 		signIn = append(signIn, auth)
-		if auth.Login {
-			sessions.SignIn = auth
-			// The login cookie sets the identity; the headerless resolver
-			// only finds the client address.
-			identityMiddleware = func(h http.Handler) http.Handler { return ids.Middleware(auth.Middleware(h)) }
-		}
+		sessions.SignIn = auth
+		// The login cookie sets the identity; the headerless resolver only
+		// finds the client address.
+		identityMiddleware = func(h http.Handler) http.Handler { return ids.Middleware(auth.Middleware(h)) }
 	}
 	var managed *api.Managed
 	if cfg.Identity.Mode == "managed" {

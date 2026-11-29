@@ -38,11 +38,11 @@ const (
 	pendingCookie = "overfin-auth"
 )
 
-// Auth talks to the identity provider over OpenID Connect. It always offers
-// step-up: confirming a fresh login before destructive actions (SECURITY.md
-// rule 31). With Login set (identity mode "oidc"), it also logs users in,
-// re-checks their logins with the provider, and serves the gate a reverse
-// proxy consults before serving the site's pages.
+// Auth talks to the identity provider over OpenID Connect, in identity mode
+// "oidc": it logs users in, re-checks their logins with the provider,
+// offers step-up (confirming a fresh login before destructive actions,
+// SECURITY.md rule 31), and serves the gate a reverse proxy consults before
+// serving the site's pages.
 //
 // The provider returns the browser to /auth/callback, which only bounces it,
 // by a same-origin navigation, to /auth/finish: that hop makes the browser
@@ -54,8 +54,6 @@ type Auth struct {
 	Provider    *oidc.Provider
 	// FreshFor is how long a confirmed login counts as fresh for step-up.
 	FreshFor time.Duration
-	// Login turns on Overfin's own login.
-	Login bool
 	// LoginLifetime is how long a login lasts without activity.
 	LoginLifetime time.Duration
 	// Recheck is how often a login is confirmed again with the provider; a
@@ -117,9 +115,6 @@ func (a *Auth) Register(r *plugin.Registrar) error {
 	}
 	if err := r.HandlePublic("GET "+finishPath, http.HandlerFunc(a.finish)); err != nil {
 		return err
-	}
-	if !a.Login {
-		return nil
 	}
 	// Login is reached from the gate's redirect, so possibly from another
 	// site; it starts a login for this browser and nothing else.

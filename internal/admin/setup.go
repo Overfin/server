@@ -211,14 +211,8 @@ func (s *Setup) step(next func(w http.ResponseWriter, r *http.Request, body json
 	}
 }
 
-// decodeStep reads a step's fields; a "code" is allowed alongside (the
-// page still sends an empty one, from when the wizard asked for a code).
+// decodeStep reads a step's fields, refusing any other.
 func decodeStep(w http.ResponseWriter, body json.RawMessage, v any) bool {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(body, &fields) == nil {
-		delete(fields, "code")
-		body, _ = json.Marshal(fields)
-	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {

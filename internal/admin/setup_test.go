@@ -82,32 +82,36 @@ func TestSetup(t *testing.T) {
 			t.Errorf("GET /admin/ from %s: %d", peer, rec.Code)
 		}
 	}
-	if rec := post(h, "203.0.113.5:4000", "jellyfin", `{"code":"K7QM-2XRP","url":"http://fresh:8096"}`); rec.Code != http.StatusNotFound {
+	if rec := post(h, "203.0.113.5:4000", "jellyfin", `{"url":"http://fresh:8096"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("from the internet: %d", rec.Code)
 	}
 	if got := get(h, local); !strings.Contains(got, `"steps":[{"id":"jellyfin","done":false},{"id":"done","done":false}]`) {
 		t.Errorf("steps: %s", got)
 	}
+	// A field the step doesn't take (the setup code there was) is refused.
+	if rec := post(h, local, "jellyfin", `{"code":"K7QM-2XRP","url":"http://fresh:8096"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("with a code: %d", rec.Code)
+	}
 
 	// A server that doesn't answer, one that fails: nothing is saved, and
 	// only plain problems are shown as they are.
-	rec := post(h, local, "jellyfin", `{"code":"K7QM-2XRP","url":"http://down:8096"}`)
+	rec := post(h, local, "jellyfin", `{"url":"http://down:8096"}`)
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "can't be reached") {
 		t.Errorf("down: %d %s", rec.Code, rec.Body)
 	}
-	rec = post(h, local, "jellyfin", `{"code":"K7QM-2XRP","url":"http://broken:8096"}`)
+	rec = post(h, local, "jellyfin", `{"url":"http://broken:8096"}`)
 	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "disk") {
 		t.Errorf("broken: %d %s", rec.Code, rec.Body)
 	}
 	// Not finished before Jellyfin is.
-	if rec := post(h, local, "finish", `{"code":"K7QM-2XRP"}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"step":"jellyfin"`) || done != 0 {
+	if rec := post(h, local, "finish", `{}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"step":"jellyfin"`) || done != 0 {
 		t.Errorf("finished early: %d %s", rec.Code, rec.Body)
 	}
 	if len(*saved) != 0 {
 		t.Fatalf("saved too early: %v", *saved)
 	}
 
-	rec = post(h, local, "jellyfin", `{"code":"K7QM-2XRP","url":"http://fresh:8096"}`)
+	rec = post(h, local, "jellyfin", `{"url":"http://fresh:8096"}`)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Jellyfin 12.2.0") {
 		t.Fatalf("good Jellyfin: %d %s", rec.Code, rec.Body)
 	}
@@ -118,10 +122,10 @@ func TestSetup(t *testing.T) {
 	if got := get(h, local); !strings.Contains(got, `{"id":"jellyfin","done":true}`) {
 		t.Errorf("steps after Jellyfin: %s", got)
 	}
-	if rec := post(h, local, "jellyfin", `{"code":"K7QM-2XRP","url":"http://fresh2:8096"}`); rec.Code != http.StatusConflict || len(*saved) != 1 {
+	if rec := post(h, local, "jellyfin", `{"url":"http://fresh2:8096"}`); rec.Code != http.StatusConflict || len(*saved) != 1 {
 		t.Errorf("twice: %d, saved %v", rec.Code, *saved)
 	}
-	if rec := post(h, local, "finish", `{"code":"K7QM-2XRP"}`); rec.Code != http.StatusNoContent || done != 1 {
+	if rec := post(h, local, "finish", `{}`); rec.Code != http.StatusNoContent || done != 1 {
 		t.Fatalf("finish: %d %s", rec.Code, rec.Body)
 	}
 	// Once set up, the page saves nothing more.
@@ -136,7 +140,7 @@ func TestSetup(t *testing.T) {
 func TestSetupHandOver(t *testing.T) {
 	s, saved := newSetup()
 	h := s.Handler()
-	const other = `{"code":"K7QM-2XRP","url":"http://other:8096"`
+	const other = `{"url":"http://other:8096"`
 	for _, st := range []struct {
 		body, want string
 		status     int
@@ -177,15 +181,15 @@ func TestSetupFirstAdmin(t *testing.T) {
 		t.Errorf("what it asks: %s", got)
 	}
 	for body, want := range map[string]string{
-		`{"code":"K7QM-2XRP","email":"not an email","password":"long enough pw"}`:    "isn't an email",
-		`{"code":"K7QM-2XRP","email":"ann@example.org","password":"long enough pw"}`: "digit",
-		`{"code":"K7QM-2XRP","email":"ann@example.org","password":"short"}`:          "10 to 256",
+		`{"email":"not an email","password":"long enough pw"}`:    "isn't an email",
+		`{"email":"ann@example.org","password":"long enough pw"}`: "digit",
+		`{"email":"ann@example.org","password":"short"}`:          "10 to 256",
 	} {
 		if rec := post(h, local, "admin", body); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
 		}
 	}
-	good := `{"code":"K7QM-2XRP","email":"ann@example.org","password":"long enough pw 1"}`
+	good := `{"email":"ann@example.org","password":"long enough pw 1"}`
 	if rec := post(h, local, "admin", good); rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "disk") {
 		t.Fatalf("admin failing: %d %s", rec.Code, rec.Body)
 	}
@@ -210,10 +214,10 @@ func TestSetupLanguage(t *testing.T) {
 	if got := get(h, local); !strings.Contains(got, `"tag":"fr-CA"`) || !strings.Contains(got, `{"id":"language","done":false}`) {
 		t.Errorf("what it asks: %s", got)
 	}
-	if rec := post(h, local, "language", `{"code":"K7QM-2XRP","language":"xx-YY"}`); rec.Code != 422 || language != "" {
+	if rec := post(h, local, "language", `{"language":"xx-YY"}`); rec.Code != 422 || language != "" {
 		t.Errorf("no language: %d, language %q", rec.Code, language)
 	}
-	if rec := post(h, local, "language", `{"code":"K7QM-2XRP","language":"fr-CA"}`); rec.Code != 204 || language != "fr-CA" {
+	if rec := post(h, local, "language", `{"language":"fr-CA"}`); rec.Code != 204 || language != "fr-CA" {
 		t.Errorf("with one: %d %s, language %q", rec.Code, rec.Body, language)
 	}
 }
@@ -235,17 +239,17 @@ func TestSetupTMDB(t *testing.T) {
 	if got := get(h, local); !strings.Contains(got, `{"id":"tmdb","done":false,"optional":true}`) {
 		t.Errorf("what it asks: %s", got)
 	}
-	for body, want := range map[string]string{`{"code":"K7QM-2XRP","token":" "}`: "Paste", `{"code":"K7QM-2XRP","token":"bad"}`: "refuses"} {
+	for body, want := range map[string]string{`{"token":" "}`: "Paste", `{"token":"bad"}`: "refuses"} {
 		if rec := post(h, local, "tmdb", body); rec.Code != 422 || !strings.Contains(rec.Body.String(), want) || key != "" {
 			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
 		}
 	}
-	if rec := post(h, local, "tmdb", `{"code":"K7QM-2XRP","token":"good"}`); rec.Code != 200 || key != "good" {
+	if rec := post(h, local, "tmdb", `{"token":"good"}`); rec.Code != 200 || key != "good" {
 		t.Errorf("good: %d %s", rec.Code, rec.Body)
 	}
 	// Skipped or not, it doesn't hold the wizard back.
-	post(h, local, "jellyfin", `{"code":"K7QM-2XRP","url":"http://fresh:8096"}`)
-	if rec := post(h, local, "finish", `{"code":"K7QM-2XRP"}`); rec.Code != 204 || done != 1 {
+	post(h, local, "jellyfin", `{"url":"http://fresh:8096"}`)
+	if rec := post(h, local, "finish", `{}`); rec.Code != 204 || done != 1 {
 		t.Errorf("finish: %d %s", rec.Code, rec.Body)
 	}
 }
@@ -259,10 +263,10 @@ func TestSetupIntroSkipper(t *testing.T) {
 	if got := get(h, local); !strings.Contains(got, `{"id":"introskipper","done":false,"optional":true}`) {
 		t.Errorf("what it asks: %s", got)
 	}
-	if rec := post(h, local, "introskipper", `{"code":"K7QM-2XRP","start":true}`); rec.Code != 422 || !strings.Contains(rec.Body.String(), "no Jellyfin") {
+	if rec := post(h, local, "introskipper", `{"start":true}`); rec.Code != 422 || !strings.Contains(rec.Body.String(), "no Jellyfin") {
 		t.Errorf("without Jellyfin: %d %s", rec.Code, rec.Body)
 	}
-	if rec := post(h, local, "introskipper", `{"code":"K7QM-2XRP"}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"running":false`) {
+	if rec := post(h, local, "introskipper", `{}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"running":false`) {
 		t.Errorf("where it stands: %d %s", rec.Code, rec.Body)
 	}
 }
@@ -283,14 +287,14 @@ func TestSetupSeerr(t *testing.T) {
 		t.Errorf("what it asks: %s", body)
 	}
 	for body, want := range map[string]string{
-		`{"code":"K7QM-2XRP","url":"http://seerr:5055","key":""}`:    "Give Seerr's address",
-		`{"code":"K7QM-2XRP","url":"http://seerr:5055","key":"bad"}`: "refuses",
+		`{"url":"http://seerr:5055","key":""}`:    "Give Seerr's address",
+		`{"url":"http://seerr:5055","key":"bad"}`: "refuses",
 	} {
 		if rec := post(h, local, "seerr", body); rec.Code != 422 || !strings.Contains(rec.Body.String(), want) || got != "" {
 			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
 		}
 	}
-	rec := post(h, local, "seerr", `{"code":"K7QM-2XRP","url":"http://seerr:5055","key":"good"}`)
+	rec := post(h, local, "seerr", `{"url":"http://seerr:5055","key":"good"}`)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "No default Sonarr") || got != "http://seerr:5055" {
 		t.Errorf("good: %d %s", rec.Code, rec.Body)
 	}

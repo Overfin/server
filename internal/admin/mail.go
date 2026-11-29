@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/mail"
 
 	"github.com/overfin/server/internal/config"
 )
@@ -44,16 +45,30 @@ func (p *Panel) mailTemplates(w http.ResponseWriter, r *http.Request, _ *session
 	writeJSON(w, http.StatusOK, map[string]any{"emails": list, "dir": dir})
 }
 
-// sendSample sends one email to the admin asking, as people get it.
-func (p *Panel) sendSample(w http.ResponseWriter, r *http.Request, s *session) {
+// senderAddress is the address of an email setting's sender ("Name
+// <address>" or "address"): where test emails go, the panel's own login
+// having no email of its own. "" when there's none.
+func senderAddress(from string) string {
+	a, err := mail.ParseAddress(from)
+	if err != nil {
+		return ""
+	}
+	return a.Address
+}
+
+// sendSample sends one email, as people get it, to the sender's own
+// address.
+func (p *Panel) sendSample(w http.ResponseWriter, r *http.Request, _ *session) {
 	if !decode(w, r, &struct{}{}) {
 		return
 	}
-	if err := p.Mail.SendSample(r.Context(), r.PathValue("name"), s.name); err != nil {
+	m, _, _ := p.Mail.Mail()
+	to := senderAddress(m.From)
+	if err := p.Mail.SendSample(r.Context(), r.PathValue("name"), to); err != nil {
 		invalid(w, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"summary": "Sent to " + s.name + "."})
+	writeJSON(w, http.StatusOK, map[string]string{"summary": "Sent to " + to + ", the sender's address."})
 }
 
 func (p *Panel) mail(w http.ResponseWriter, r *http.Request, _ *session) {
@@ -61,9 +76,8 @@ func (p *Panel) mail(w http.ResponseWriter, r *http.Request, _ *session) {
 	writeJSON(w, http.StatusOK, mailJSON{Mail: m, HasPassword: hasPassword, InFile: inFile})
 }
 
-// setMail sends the test email to the admin making the change: their
-// email is their name with managed sign-in.
-func (p *Panel) setMail(w http.ResponseWriter, r *http.Request, s *session) {
+// setMail sends the test email to the new settings' sender address.
+func (p *Panel) setMail(w http.ResponseWriter, r *http.Request, _ *session) {
 	var req struct {
 		config.Mail
 		Password string `json:"password"`
@@ -74,7 +88,7 @@ func (p *Panel) setMail(w http.ResponseWriter, r *http.Request, s *session) {
 		invalid(w, "not valid settings")
 		return
 	}
-	summary, err := p.Mail.SetMail(r.Context(), req.Mail, req.Password, s.name)
+	summary, err := p.Mail.SetMail(r.Context(), req.Mail, req.Password, senderAddress(req.From))
 	if err != nil {
 		invalid(w, err.Error())
 		return

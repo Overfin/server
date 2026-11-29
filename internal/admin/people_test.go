@@ -173,15 +173,9 @@ func TestPeople(t *testing.T) {
 		out["rules"].(map[string]any)["minLength"] != float64(12) || out["mail"] != true {
 		t.Errorf("new rules: %d %v", code, out)
 	}
-	// Admins keep themselves: no stepping down, no removing themselves.
-	if code, _ := do("PATCH", "/admin/api/people/"+me.Subject, map[string]any{"admin": false}); code != 400 {
-		t.Errorf("stepping down: %d", code)
-	}
-	if code, _ := do("DELETE", "/admin/api/people/"+me.Subject, nil); code != 400 {
-		t.Errorf("removing myself: %d", code)
-	}
+	// The panel's own login is nobody among the site's people.
 	code, list = do("GET", "/admin/api/people", nil)
-	if items := list["items"].([]any); code != 200 || len(items) != 2 || items[1].(map[string]any)["you"] != true {
+	if items := list["items"].([]any); code != 200 || len(items) != 2 || items[1].(map[string]any)["you"] != nil {
 		t.Errorf("people: %d %v", code, list)
 	}
 	if code, _ := do("DELETE", "/admin/api/people/"+id, nil); code != 204 {

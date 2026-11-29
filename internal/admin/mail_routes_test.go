@@ -46,10 +46,10 @@ func (f *fakeMail) SendSample(_ context.Context, name, to string) error {
 }
 
 // The SMTP server from the panel: its settings and whether it has a
-// password, never the password; new settings tested with an email to the
-// admin making the change; settings it refuses said in its words; an
+// password, never the password; new settings tested with an email to
+// their sender's address; settings it refuses said in its words; an
 // unknown field refused before; Overfin's emails listed, one sent as a
-// sample to the admin asking.
+// sample to the sender's address.
 func TestMailRoutes(t *testing.T) {
 	p, b, _, _ := signedInPanel(t)
 	f := &fakeMail{}
@@ -57,7 +57,7 @@ func TestMailRoutes(t *testing.T) {
 	b.h = p.Handler()
 
 	rec := b.do("PUT", "/admin/api/mail", `{"host":"smtp.example.org","port":587,"tls":"starttls","from":"Overfin <o@example.org>","username":"o","password":"hunter2"}`, nil)
-	if rec.Code != 200 || f.password != "hunter2" || f.testedTo == "" || strings.Contains(rec.Body.String(), "hunter2") {
+	if rec.Code != 200 || f.password != "hunter2" || f.testedTo != "o@example.org" || strings.Contains(rec.Body.String(), "hunter2") {
 		t.Fatalf("set: %d %s (tested to %q)", rec.Code, rec.Body, f.testedTo)
 	}
 	var out struct {

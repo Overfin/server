@@ -1,5 +1,5 @@
 <!-- Overfin's emails: whose templates write each, and a sample of each
-     sent to the admin. -->
+     sent to the sender's address (From). -->
 <script lang="ts">
   import { Card, Badge, Setting, Status, Busy } from '@overfin/ui';
   import { api } from '../../lib/api';
@@ -28,7 +28,7 @@
       {#snippet children()}
         <div class="row">
           {#if yours.length}<Badge kind="info">Yours</Badge>{:else}<Badge kind="plain">Overfin's</Badge>{/if}
-          <Busy disabled={!on} action={() => send(e.name)} fail={(err) => (st = { text: message(err), kind: 'error' })}>Send me this one</Busy>
+          <Busy disabled={!on} action={() => send(e.name)} fail={(err) => (st = { text: message(err), kind: 'error' })}>Send it to the sender address</Busy>
         </div>
       {/snippet}
     </Setting>

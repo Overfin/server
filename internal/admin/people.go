@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	ofmail "github.com/overfin/server/internal/mail"
@@ -55,8 +54,6 @@ type personJSON struct {
 	Registered bool `json:"registered"`
 	// AccountID is their account, once they signed in and made one.
 	AccountID string `json:"accountId,omitempty"`
-	// You: the admin asking.
-	You       bool   `json:"you,omitempty"`
 	CreatedAt string `json:"createdAt"`
 }
 
@@ -69,7 +66,6 @@ func (p *Panel) people(w http.ResponseWriter, r *http.Request, s *session) {
 	out := []personJSON{}
 	for _, u := range all {
 		pj := personOf(&u)
-		pj.You = strings.EqualFold(u.Email, s.name)
 		if at, err := p.Store.SetupLinkExpires(r.Context(), u.Subject); err != nil {
 			p.fail(w, "listing people", err)
 			return
@@ -215,10 +211,6 @@ func (p *Panel) changePerson(w http.ResponseWriter, r *http.Request, s *session)
 	if !ok {
 		return
 	}
-	if strings.EqualFold(u.Email, s.name) && !*req.Admin {
-		invalid(w, "You can't stop being an admin yourself; another admin can.")
-		return
-	}
 	if err := p.Store.SetUserAdmin(r.Context(), u.Subject, *req.Admin); err != nil {
 		p.fail(w, "changing someone", err)
 		return
@@ -231,10 +223,6 @@ func (p *Panel) changePerson(w http.ResponseWriter, r *http.Request, s *session)
 func (p *Panel) removePerson(w http.ResponseWriter, r *http.Request, s *session) {
 	u, ok := p.person(w, r)
 	if !ok {
-		return
-	}
-	if strings.EqualFold(u.Email, s.name) {
-		invalid(w, "You can't remove yourself.")
 		return
 	}
 	if _, err := p.Store.AccountBySubject(r.Context(), u.Subject); err == nil {

@@ -37,7 +37,6 @@ export interface Person {
   email: string;
   accountId?: string;
   admin?: boolean;
-  you?: boolean;
   disabled?: boolean;
   confirmed?: boolean;
   mustChange?: boolean;

@@ -3,8 +3,7 @@
      with something to ask, in order. A Jellyfin someone else set up takes
      two more rounds on its step: its administrator's login, then a
      confirmation once the page shows what it holds. The server remembers
-     the steps done: reloaded, the page asks for the code again, then goes
-     on from the first step not done. -->
+     the steps done: reloaded, the page shows them as saved. -->
 <script lang="ts">
   import { tick } from 'svelte';
   import { Progress, Status } from '@overfin/ui';
@@ -25,20 +24,17 @@
     survey?: Survey;
   }
 
-  const command = `docker logs overfin | grep -o '"code":"[^"]*' | tail -1 | cut -d'"' -f4`;
   const skippedNames: Record<string, string> = { tmdb: 'TMDB', introskipper: 'Intro Skipper', seerr: 'Seerr' };
 
-  let setup = $state<{ steps: Step[]; fixedUrl: string; site: boolean; languages?: { tag: string; name: string }[] }>({ steps: [], fixedUrl: '', site: false });
+  let setup = $state<{ steps: Step[]; languages?: { tag: string; name: string }[] }>({ steps: [] });
   let at = $state(0);
   let busy = $state(false);
   let skipped = $state<string[]>([]);
   let status = $state<{ text: string; kind: '' | 'error' }>({ text: '', kind: '' });
   let finished = $state(false);
-  let copied = $state(false);
   let section = $state<HTMLElement>();
 
   // The steps' fields and what they said once saved.
-  let code = $state('');
   let language = $state('');
   let url = $state('');
   let jfUsername = $state('');
@@ -113,7 +109,7 @@
     say(text, 'error');
   }
 
-  // post sends a step's answer with the code; it returns the answer, or
+  // post sends a step's answer; it returns the answer, or
   // null once it said what's wrong.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async function post(id: string, fields: Record<string, unknown> = {}): Promise<any> {
@@ -122,7 +118,7 @@
       res = await fetch(`/admin/api/setup/${id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, ...fields }),
+        body: JSON.stringify(fields),
       });
     } catch {
       fail("Overfin didn't answer. Is it still running?");
@@ -130,10 +126,7 @@
     }
     const body = res.status === 204 ? {} : await res.json().catch(() => ({}));
     if (res.ok) return body;
-    if (res.status === 403 && id !== 'code') {
-      // Overfin restarted, so its code changed: back to the first step.
-      show(0);
-    } else if (res.status === 409 && body.step) {
+    if (res.status === 409 && body.step) {
       const i = setup.steps.findIndex((s) => s.id === body.step);
       if (i >= 0) show(i);
     }
@@ -144,14 +137,6 @@
   // The steps' Next: what each saves. It returns true to move on, 'stay'
   // when its answer is worth reading first.
   const actions: Record<string, () => Promise<boolean | 'stay'>> = {
-    code: async () => {
-      // Jellyfin's address, when the configuration fixes it, comes with
-      // the right code.
-      const ans: { fixedUrl?: string } | null = await post('code');
-      if (ans === null) return false;
-      setup.fixedUrl = ans.fixedUrl || '';
-      return true;
-    },
     language: async () => (await post('language', { language })) !== null,
     jellyfin: async () => {
       const ans: JellyfinAnswer | null = await post('jellyfin', {
@@ -250,14 +235,11 @@
     try {
       const result = await actions[s.id]();
       if (result) {
-        s.done = s.id !== 'code' && s.id !== 'done';
+        s.done = s.id !== 'done';
         skipped = skipped.filter((id) => id !== s.id);
         if (result === 'stay') {
           // Its answer is worth reading: Next moves on.
           show(at);
-        } else if (s.id === 'code') {
-          // On from the first step not done: after a reload, where it was.
-          show(setup.steps.findIndex((st, i) => i > 0 && !st.done));
         } else {
           show(at + 1);
         }
@@ -273,25 +255,12 @@
     show(at + 1);
   }
 
-  async function copy(input: HTMLInputElement) {
-    try {
-      await navigator.clipboard.writeText(command);
-    } catch {
-      // Not over HTTPS, the clipboard API isn't there: copy the selection.
-      input.select();
-      document.execCommand('copy');
-    }
-    copied = true;
-    setTimeout(() => (copied = false), 2000);
-  }
-
   // Enter in a field is Next.
   function enter(e: KeyboardEvent) {
     const el = e.target as HTMLInputElement;
     if (e.key === 'Enter' && el.tagName === 'INPUT' && el.type !== 'checkbox' && !el.readOnly) next();
   }
 
-  let commandInput = $state<HTMLInputElement>();
   load();
 </script>
 
@@ -305,21 +274,7 @@
 
   {#if step}
     <section bind:this={section}>
-      {#if step.id === 'code'}
-        <div class="card-head"><div>
-          <h2>Your setup code</h2>
-          <p>Until it's set up, anyone who reaches this page could set Overfin up for themselves. So it asks for a code only Overfin's log shows: whoever can read that log runs this server.</p>
-        </div></div>
-        <p>With Docker, this command prints it:</p>
-        <div class="copyable">
-          <input bind:this={commandInput} value={command} readonly spellcheck="false" aria-label="Command" />
-          <button type="button" onclick={() => copy(commandInput!)}>{copied ? 'Copied' : 'Copy'}</button>
-        </div>
-        <p class="hint">If your container isn't named <code>overfin</code>, change that word. "Permission denied": put <code>sudo</code> in front. The code changes each time Overfin restarts: use the latest.</p>
-        <div class="fields">
-          <label class="field full"><span>Setup code</span><input bind:value={code} autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX" /></label>
-        </div>
-      {:else if step.id === 'language'}
+      {#if step.id === 'language'}
         <div class="card-head"><div>
           <h2>Default language</h2>
           <p>Of the site, titles and emails, for new accounts and before anyone signs in. You can offer more languages later in the control panel, under Server: each account then picks its own.</p>
@@ -337,14 +292,10 @@
           <p>Overfin needs a Jellyfin of its own, on your media: it reads your files and streams them through it. A fresh one, Overfin sets up itself. One already set up, Overfin takes only if you hand it over.</p>
         </div></div>
         <div class="fields">
-          {#if setup.fixedUrl}
-            <p class="field full">At {setup.fixedUrl}, as Overfin's configuration says.</p>
-          {:else}
-            <label class="field full"><span>Jellyfin's address, as Overfin reaches it</span>
-              <input bind:value={url} oninput={resetJellyfin} disabled={locked} autocomplete="off" spellcheck="false" placeholder="http://jellyfin:8096" />
-              <span class="hint">Not localhost: in a container, that's Overfin itself.</span>
-            </label>
-          {/if}
+          <label class="field full"><span>Jellyfin's address, as Overfin reaches it</span>
+            <input bind:value={url} oninput={resetJellyfin} disabled={locked} autocomplete="off" spellcheck="false" placeholder="http://jellyfin:8096" />
+            <span class="hint">Not localhost: in a container, that's Overfin itself.</span>
+          </label>
         </div>
         {#if found && !locked}
           <p class="notice">{found.server.name ? `${found.server.name} (Jellyfin ${found.server.version})` : `This Jellyfin (${found.server.version})`} is already set up. To hand it over to Overfin, sign in as one of its administrators: Overfin uses this login once, to make a key of its own, and doesn't keep it.</p>
@@ -415,7 +366,7 @@
       {:else if step.id === 'admin'}
         <div class="card-head"><div>
           <h2>You, the first admin</h2>
-          <p>{setup.steps.some((s) => s.id === 'panel') ? 'The account you sign in with on the site, as its first admin.' : 'The account you sign in with, to the site and to the control panel.'}</p>
+          <p>The account you sign in with on the site, as its first admin.</p>
         </div></div>
         <div class="fields">
           <label class="field"><span>Your email</span><input type="email" bind:value={email} disabled={locked} autocomplete="username" spellcheck="false" /><span class="hint">You sign in with it.</span></label>
@@ -435,11 +386,7 @@
           </ul>
         {/if}
         {#if finished}
-          {#if setup.site}
-            <p>Overfin is starting. In a few seconds, <a href="/">sign in</a>.</p>
-          {:else}
-            <p>Overfin is starting. In a few seconds, <a href="/admin/">reload this page</a> to sign in to the control panel.</p>
-          {/if}
+          <p>Overfin is starting. In a few seconds, <a href="/admin/">reload this page</a> to sign in to the control panel.</p>
         {/if}
       {/if}
     </section>

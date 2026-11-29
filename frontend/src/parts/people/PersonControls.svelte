@@ -44,7 +44,6 @@
 <div class="name">
   {x.email}
   {#if x.admin}{' '}<Badge kind="info">Admin</Badge>{/if}
-  {#if x.you}{' '}<Badge kind="plain">You</Badge>{/if}
   {#if x.disabled}{' '}<Badge kind="err">Disabled</Badge>{/if}
 </div>
 {#if standing}<div class="hint">{standing}</div>{/if}
@@ -52,8 +51,8 @@
 <div class="actions-row">
   <button type="button" class="small" onclick={() => (linkOpen = true)}>{x.waitingSetup ? 'Send a setup link' : 'A new password: setup link'}</button>
   {#if x.setupExpires}<Busy small action={cancel}>Cancel the link</Busy>{/if}
-  {#if !x.you}<Busy small action={toggleAdmin}>{x.admin ? 'Remove admin' : 'Make admin'}</Busy>{/if}
-  {#if !x.accountId && !x.you}<Busy small kind="danger" action={remove}>Remove</Busy>{/if}
+  <Busy small action={toggleAdmin}>{x.admin ? 'Remove admin' : 'Make admin'}</Busy>
+  {#if !x.accountId}<Busy small kind="danger" action={remove}>Remove</Busy>{/if}
 </div>
 
 {#if linkOpen}
