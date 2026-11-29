@@ -1,12 +1,11 @@
-// Package overfin is Overfin: the server between its apps and Jellyfin,
-// with every feature built in. The official build (cmd/overfin) runs it
-// with overfin-web, Overfin's own web client, as the site it serves.
+// Package overfin is Overfin's backend: the server between its apps and
+// Jellyfin, with every feature built in. cmd/overfin-backend runs it with
+// overfin-web, Overfin's own web client, as the site it serves to its
+// gateway (cmd/overfin-gateway).
 package overfin
 
 import (
-	"cmp"
 	"context"
-	"crypto/tls"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -58,7 +57,6 @@ import (
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/tmdb"
 	"github.com/overfin/server/internal/watchlist"
-	"golang.org/x/crypto/acme/autocert"
 )
 
 // builtinSite is the web client this build includes, if any.
@@ -68,10 +66,13 @@ var builtinSite fs.FS
 // -ldflags "-X github.com/overfin/server/overfin.Version=…" (Dockerfile).
 var Version = "dev"
 
-// Run runs Overfin, serving site as its web client when the configuration
-// leaves [site] serve at "builtin" (nil for none), and exits when it stops.
-// Command-line flags are parsed here.
-func Run(site fs.FS) {
+// RunBackend runs Overfin as its backend, in the overfin-backend image:
+// with its Jellyfin beside it, serving the site to its gateway over the
+// link, the control panel on its own listener for private addresses only.
+// site is its web client when the configuration leaves [site] serve at
+// "builtin" (nil for none). It exits when Overfin stops. Command-line
+// flags are parsed here.
+func RunBackend(site fs.FS) {
 	builtinSite = site
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(logger); errors.Is(err, errCheckFailed) {
@@ -80,18 +81,6 @@ func Run(site fs.FS) {
 		logger.Error("fatal", "err", err)
 		os.Exit(1)
 	}
-}
-
-// backendMode is set by RunBackend: Overfin runs as the backend (see
-// run).
-var backendMode bool
-
-// RunBackend runs Overfin as its backend, in the overfin-backend image:
-// with its Jellyfin beside it, serving the site to its gateway over the
-// link, the control panel on its own listener for private addresses only.
-func RunBackend(site fs.FS) {
-	backendMode = true
-	Run(site)
 }
 
 // pairBackend starts pairing the backend with its gateway, and prints the
@@ -180,21 +169,6 @@ func autoPair(lb *link.Backend, logger *slog.Logger) error {
 	return os.WriteFile(file, []byte(code+"\n"), 0o600)
 }
 
-// pairingCode is the code the operator gave the gateway to pair with its
-// backend: OVERFIN_PAIRING, or the file OVERFIN_PAIRING_FILE names (the
-// one-machine compose file's shared volume, written by the backend).
-func pairingCode() string {
-	if c := strings.TrimSpace(os.Getenv("OVERFIN_PAIRING")); c != "" {
-		return c
-	}
-	if f := os.Getenv("OVERFIN_PAIRING_FILE"); f != "" {
-		if b, err := os.ReadFile(f); err == nil {
-			return strings.TrimSpace(string(b))
-		}
-	}
-	return ""
-}
-
 // firstKey generates the secret key when none was given and none was
 // generated yet, for a database that doesn't exist yet only. An existing
 // database without its key is a lost key, not a first start: a new key
@@ -237,29 +211,21 @@ func run(logger *slog.Logger) error {
 	importProbesFrom := flag.String("import-probes", "",
 		"import a header read (JSON lines, gzipped or not) into the copy index, beside the running Overfin, then exit; run it again to resume")
 	importRoot := flag.String("import-root", "/media", "with -import-probes: the folder the header read's paths are relative to")
-	var pair, serverName *string
-	unpair := new(bool)
-	panelPassword := new(bool)
-	if backendMode {
-		panelPassword = flag.Bool("set-panel-password", false,
-			"make or change the control panel's own login (a username and a password, read from the terminal), then exit")
-		pair = flag.String("pair", "", "pair with the gateway at this host:port: prints a one-time code to set on the gateway (OVERFIN_PAIRING), then exits")
-		serverName = flag.String("server-name", "", "with -pair: the name sent to the gateway in TLS, when a proxy in front of it routes on names (default: the address's host)")
-		unpair = flag.Bool("unpair", false, "forget the remote gateway (the one paired with -pair), then exit; the gateway beside the backend stays")
-	}
+	panelPassword := flag.Bool("set-panel-password", false,
+		"make or change the control panel's own login (a username and a password, read from the terminal), then exit")
+	pair := flag.String("pair", "", "pair with the gateway at this host:port: prints a one-time code to set on the gateway (OVERFIN_PAIRING), then exits")
+	serverName := flag.String("server-name", "", "with -pair: the name sent to the gateway in TLS, when a proxy in front of it routes on names (default: the address's host)")
+	unpair := flag.Bool("unpair", false, "forget the remote gateway (the one paired with -pair), then exit; the gateway beside the backend stays")
 	flag.Parse()
 
-	// The backend: its Jellyfin is in the same container, reached on
-	// 127.0.0.1 (internal/backend).
-	getenv := os.Getenv
+	// Its Jellyfin is in the same container, reached on 127.0.0.1
+	// (internal/backend).
 	jf := backend.FromEnv(os.Getenv)
-	if backendMode {
-		getenv = func(k string) string {
-			if v := os.Getenv(k); v != "" || k != "OVERFIN_JELLYFIN_URL" {
-				return v
-			}
-			return jf.LocalURL()
+	getenv := func(k string) string {
+		if v := os.Getenv(k); v != "" || k != "OVERFIN_JELLYFIN_URL" {
+			return v
 		}
+		return jf.LocalURL()
 	}
 
 	// Without a file at the default place, the defaults: a start needs no
@@ -274,10 +240,8 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if backendMode {
-		if err := backendIdentity(cfg); err != nil {
-			return err
-		}
+	if err := backendIdentity(cfg); err != nil {
+		return err
 	}
 	// Addresses paired servers give: this machine's own only when the
 	// operator allows it (SECURITY.md rule 136). On a gateway, its egress
@@ -289,20 +253,12 @@ func run(logger *slog.Logger) error {
 	if cfg.Federation.TestPlainHTTP {
 		logger.Warn("federation: test_plain_http is on: plain http pairings are accepted, for testing only; turn it off on a server in use")
 	}
-	addr := cfg.Listen
 	linkDir := filepath.Join(filepath.Dir(cfg.Storage.Path), "link")
-	if backendMode {
-		// The panel and the setup wizard are on the backend's own
-		// listener, for private addresses only, never on the site.
-		if cfg.Admin.Listen == "" {
-			cfg.Admin.Listen = ":8081"
-		}
-		if *pair != "" {
-			return pairBackend(linkDir, *pair, *serverName)
-		}
-		if *unpair {
-			return unpairBackend(linkDir)
-		}
+	if *pair != "" {
+		return pairBackend(linkDir, *pair, *serverName)
+	}
+	if *unpair {
+		return unpairBackend(linkDir)
 	}
 	if cfg.Secrets.Key == nil {
 		if err := firstKey(cfg, *recoverTokens, logger); err != nil {
@@ -350,14 +306,12 @@ func run(logger *slog.Logger) error {
 	// own, with memory and time limits: a picture made to harm takes a
 	// worker down, not Overfin. From here on, before the branding files
 	// below are.
-	if backendMode {
-		pool, err := images.Workers(images.DecodeSlots, logger)
-		if err != nil {
-			return err
-		}
-		images.SetTransformer(pool.Transform)
-		defer pool.Close()
+	pool, err := images.Workers(images.DecodeSlots, logger)
+	if err != nil {
+		return err
 	}
+	images.SetTransformer(pool.Transform)
+	defer pool.Close()
 	// Branding files kept as they were uploaded, made Overfin's like every
 	// image.
 	if err := admin.PrepareBranding(context.Background(), db, logger); err != nil {
@@ -400,8 +354,9 @@ func run(logger *slog.Logger) error {
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 
-	// The listeners start now, before Overfin is ready, so the setup page can
-	// come first: until then, the site says it's being set up.
+	// The site and the panel are served now, before Overfin is ready, so
+	// the setup page can come first: until then, the site says it's being
+	// set up.
 	site, panel := newSwap(settingUp), newSwap(http.NotFoundHandler())
 	var siteHandler http.Handler = site
 	if strings.HasPrefix(cfg.Site.URL, "https://") {
@@ -410,173 +365,102 @@ func run(logger *slog.Logger) error {
 		// HTTPS only (they heed that only when it came over HTTPS).
 		siteHandler = hsts(cookie.AlwaysSecure(site))
 	}
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           siteHandler,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		// No WriteTimeout: video streams can legitimately run for hours.
-	}
 	errc := make(chan error, 4)
 	linkCtx, stopLink := context.WithCancel(context.Background())
 	defer stopLink()
-	var tlsSrv *http.Server
-	var gwLink *link.Gateway
-	var jellyfinDone chan struct{}
-	if backendMode {
-		// The backend: the site is served to its gateway over the link
-		// (internal/link), never on a listener of its own; its Jellyfin
-		// runs beside it, with Overfin's plugin, on 127.0.0.1 only.
-		lb, err := link.NewBackend(linkDir, Version, siteHandler, logger)
+	// The site is served to its gateway over the link (internal/link),
+	// never on a listener of its own; its Jellyfin runs beside it, with
+	// Overfin's plugin, on 127.0.0.1 only.
+	lb, err := link.NewBackend(linkDir, Version, siteHandler, logger)
+	if err != nil {
+		return err
+	}
+	if err := autoPair(lb, logger); err != nil {
+		return err
+	}
+	if err := dropOldLocalPairing(lb, logger); err != nil {
+		return err
+	}
+	edgeSigner = lb.SignEdge
+	lb.Handle("GET "+eventsPath, eventsHandler(db))
+	lb.Handle("GET /link/v1/artwork/{id}", http.HandlerFunc(prefetchHandler))
+	// Paired servers are reached through the remote gateway, when there's
+	// one: peers then see it, never this machine (internal/outbound).
+	// Without one, straight from here: the gateway beside it is on this
+	// machine anyway.
+	outbound.Through(func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if paired, _, err := lb.State(); err == nil && paired {
+			return lb.DialEgress(ctx, network, addr)
+		}
+		return outbound.Direct(ctx, network, addr)
+	})
+	// The gateway beside it (every backend has one): the site on a socket
+	// in the volume they share, plain http for the LAN, so without HTTPS's
+	// cookies (internal/gateway, Socket).
+	if path := os.Getenv("OVERFIN_LOCAL_SOCKET"); path != "" {
+		ln, err := listenSocket(path)
 		if err != nil {
 			return err
 		}
-		if err := autoPair(lb, logger); err != nil {
-			return err
-		}
-		if err := dropOldLocalPairing(lb, logger); err != nil {
-			return err
-		}
-		edgeSigner = lb.SignEdge
-		lb.Handle("GET "+eventsPath, eventsHandler(db))
-		lb.Handle("GET /link/v1/artwork/{id}", http.HandlerFunc(prefetchHandler))
-		// Paired servers are reached through the remote gateway, when
-		// there's one: peers then see it, never this machine
-		// (internal/outbound). Without one, straight from here: the
-		// gateway beside it is on this machine anyway.
-		outbound.Through(func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if paired, _, err := lb.State(); err == nil && paired {
-				return lb.DialEgress(ctx, network, addr)
-			}
-			return outbound.Direct(ctx, network, addr)
-		})
-		// The gateway beside it (every backend has one): the site on a
-		// socket in the volume they share, plain http for the LAN, so
-		// without HTTPS's cookies (internal/gateway, Socket).
-		if path := os.Getenv("OVERFIN_LOCAL_SOCKET"); path != "" {
-			ln, err := listenSocket(path)
-			if err != nil {
-				return err
-			}
-			local := &http.Server{Handler: link.Local(Version, site), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
-			go func() {
-				logger.Info("serving the gateway beside it", "socket", path)
-				errc <- local.Serve(ln)
-			}()
-			defer local.Close()
-		} else {
-			logger.Warn("no gateway beside the backend (OVERFIN_LOCAL_SOCKET): the LAN has no site while the internet is down")
-		}
-		version, err := jf.InstallPlugin()
-		if err != nil {
-			return err
-		}
-		logger.Info("Overfin's plugin is in place for Jellyfin", "version", version)
-		if err := jf.LoopbackOnly(); err != nil {
-			return err
-		}
-		jfCtx, stopJellyfin := context.WithCancel(context.Background())
-		jellyfinDone = make(chan struct{})
+		local := &http.Server{Handler: link.Local(Version, site), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 		go func() {
-			defer close(jellyfinDone)
-			jf.Supervise(jfCtx, logger)
+			logger.Info("serving the gateway beside it", "socket", path)
+			errc <- local.Serve(ln)
 		}()
-		// Jellyfin stops after Overfin, cleanly.
-		defer func() {
-			stopJellyfin()
-			<-jellyfinDone
-		}()
-		go lb.Run(linkCtx)
+		defer local.Close()
 	} else {
-		// The link: the backend connects out to this gateway and answers its
-		// requests (internal/link). It shares the HTTPS listener below, told
-		// apart by its ALPN name, and/or takes a listener of its own
-		// (OVERFIN_LINK_LISTEN), for a gateway whose HTTPS a proxy handles.
-		gwLink, err = link.NewGateway(linkDir, Version, pairingCode, logger)
-		if err != nil {
-			return err
-		}
-		if a := os.Getenv("OVERFIN_LINK_LISTEN"); a != "" {
-			go func() {
-				logger.Info("listening for the backend", "addr", a)
-				errc <- gwLink.Listen(linkCtx, a)
-			}()
-		}
-		// HTTPS by Overfin itself: the site on its own listener, with a
-		// certificate from Let's Encrypt; the main one answers Let's Encrypt's
-		// checks and sends everyone else to HTTPS.
-		if h := cfg.HTTPS; h.Enabled() {
-			certs := &autocert.Manager{Prompt: autocert.AcceptTOS, HostPolicy: autocert.HostWhitelist(h.Domain),
-				Cache: autocert.DirCache(filepath.Join(filepath.Dir(cfg.Storage.Path), "certificates")), Email: h.Email}
-			tlsSrv = &http.Server{Addr: h.Listen, Handler: hsts(siteHandler), TLSConfig: certs.TLSConfig(),
-				ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
-			tlsSrv.TLSConfig.MinVersion = tls.VersionTLS12
-			// Failed handshakes, Let's Encrypt's refusals among them, in the
-			// log like everything else.
-			tlsSrv.ErrorLog = slog.NewLogLogger(logger.Handler(), slog.LevelWarn)
-			gwLink.Share(tlsSrv)
-			srv.Handler = certs.HTTPHandler(nil)
-			go func() {
-				logger.Info("listening, HTTPS", "addr", h.Listen, "domain", h.Domain)
-				errc <- tlsSrv.ListenAndServeTLS("", "")
-			}()
-		}
-		go func() {
-			logger.Info("listening", "addr", addr, "https", tlsSrv != nil)
-			errc <- srv.ListenAndServe()
-		}()
+		logger.Warn("no gateway beside the backend (OVERFIN_LOCAL_SOCKET): the LAN has no site while the internet is down")
+	}
+	version, err := jf.InstallPlugin()
+	if err != nil {
+		return err
+	}
+	logger.Info("Overfin's plugin is in place for Jellyfin", "version", version)
+	if err := jf.LoopbackOnly(); err != nil {
+		return err
+	}
+	jfCtx, stopJellyfin := context.WithCancel(context.Background())
+	jellyfinDone := make(chan struct{})
+	go func() {
+		defer close(jellyfinDone)
+		jf.Supervise(jfCtx, logger)
+	}()
+	// Jellyfin stops after Overfin, cleanly.
+	defer func() {
+		stopJellyfin()
+		<-jellyfinDone
+	}()
+	go lb.Run(linkCtx)
 
-	}
-	// The control panel, on its own listener (rules 82 and 129).
-	var adminSrv *http.Server
-	if a := cfg.Admin; a.Enabled() {
-		var h http.Handler = panel
-		if backendMode {
-			h = admin.PrivateOnly(panel) // never the internet (rule 129)
+	// The control panel and the setup wizard, on its own listener, for
+	// private addresses only, never on the site (rules 82 and 129).
+	a := cfg.Admin
+	adminSrv := &http.Server{Addr: a.Listen, Handler: admin.PrivateOnly(panel),
+		ReadHeaderTimeout: 10 * time.Second, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute}
+	go func() {
+		logger.Info("control panel listening", "addr", a.Listen, "https", a.TLSCert != "")
+		if a.TLSCert != "" {
+			errc <- adminSrv.ListenAndServeTLS(a.TLSCert, a.TLSKey)
+		} else {
+			errc <- adminSrv.ListenAndServe()
 		}
-		adminSrv = &http.Server{Addr: a.Listen, Handler: h,
-			ReadHeaderTimeout: 10 * time.Second, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute}
-		go func() {
-			logger.Info("control panel listening", "addr", a.Listen, "https", a.TLSCert != "")
-			if a.TLSCert != "" {
-				errc <- adminSrv.ListenAndServeTLS(a.TLSCert, a.TLSKey)
-			} else {
-				errc <- adminSrv.ListenAndServe()
-			}
-		}()
-	}
+	}()
 	shutdown := func() error {
 		logger.Info("shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if adminSrv != nil {
-			_ = adminSrv.Shutdown(shutdownCtx)
-		}
+		_ = adminSrv.Shutdown(shutdownCtx)
 		stopLink()
-		if gwLink != nil {
-			gwLink.Close()
-		}
-		if tlsSrv != nil {
-			_ = tlsSrv.Shutdown(shutdownCtx)
-		}
-		if backendMode {
-			return nil
-		}
-		if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
 		return nil
 	}
 
 	// Jellyfin: Overfin's own (rule 110), at the address the configuration
 	// sets or the setup page saved. A fresh one is set up at once; any
 	// other waits to be handed over on the setup page, which with managed
-	// sign-in asks for the first admin too.
-	if backendMode {
-		// Its own Jellyfin, just started beside it: ready first.
-		if err := backend.WaitHealthy(ctx, cfg.Jellyfin.URL, logger); err != nil {
-			return shutdown()
-		}
+	// sign-in asks for the first admin too. Its own Jellyfin, just started
+	// beside it: ready first.
+	if err := backend.WaitHealthy(ctx, cfg.Jellyfin.URL, logger); err != nil {
+		return shutdown()
 	}
 	jellyfinSaved := cfg.Jellyfin.URL == ""
 	url, key, haveJellyfin, err := ownJellyfin(ctx, cfg, db, logger)
@@ -598,13 +482,11 @@ func run(logger *slog.Logger) error {
 			return err
 		}
 	}
-	// On the backend, the control panel has its own login, made by the
-	// setup wizard (or -set-panel-password).
-	havePanelLogin := true
-	if backendMode {
-		if _, _, havePanelLogin, err = db.PanelAccount(ctx); err != nil {
-			return err
-		}
+	// The control panel has its own login, made by the setup wizard (or
+	// -set-panel-password).
+	_, _, havePanelLogin, err := db.PanelAccount(ctx)
+	if err != nil {
+		return err
 	}
 	// Intro Skipper's installs: on the Jellyfin the setup wizard has, then
 	// on the gateway's.
@@ -616,21 +498,13 @@ func run(logger *slog.Logger) error {
 		return jf, jellyfin.Auth{Token: cfg.Secrets.JellyfinAdminKey, DeviceID: "overfin-admin"}, err == nil
 	}}
 	if !haveJellyfin || !haveAdmin {
-		if !managed && adminSrv == nil {
-			return errors.New("no Jellyfin of Overfin's own yet: switch on the control panel ([admin]), " +
-				"and set it up or hand it over on its setup page")
-		}
 		done := make(chan struct{})
-		setup := &admin.Setup{Code: admin.NewSetupCode(), Logger: logger, Done: func() { close(done) }}
-		if backendMode {
-			// Private addresses only (the panel's listener): no code.
-			setup.Code, setup.NoCode = "", true
-			if !havePanelLogin {
-				setup.PanelLogin = db.SetPanelAccount
-			}
+		// Private addresses only (the panel's listener): no code.
+		setup := &admin.Setup{Logger: logger, Done: func() { close(done) }}
+		if !havePanelLogin {
+			setup.PanelLogin = db.SetPanelAccount
 		}
 		if !haveJellyfin {
-			setup.FixedURL = fixedURL
 			setup.Jellyfin = func(ctx context.Context, req admin.JellyfinRequest) (admin.JellyfinAnswer, error) {
 				url, key, ans, err := takeOver(ctx, db, fixedURL, req, logger)
 				if ans.Done {
@@ -693,28 +567,9 @@ func run(logger *slog.Logger) error {
 				return db.SetPassword(ctx, u.Subject, hash)
 			}
 		}
-		where := []any{"code", setup.Code}
-		if backendMode {
-			where = []any{"panel", cfg.Admin.Listen}
-			logger.Warn("Overfin isn't set up yet: open the control panel's address from your LAN or VPN (port 8081 by default) and finish setting it up", where...)
-		}
-		if adminSrv != nil {
-			panel.set(setup.Handler())
-			where = append(where, "panel", cfg.Admin.Listen)
-		}
-		if managed && adminSrv == nil {
-			// admin.private keeps the setup page to private addresses too,
-			// like the panel it comes before.
-			if cfg.Admin.Private {
-				site.set(setup.PrivateSiteHandler())
-			} else {
-				site.set(setup.PublicHandler())
-			}
-			where = append(where, "site", cmp.Or(cfg.Site.URL, addr))
-		}
-		if !backendMode {
-			logger.Warn("Overfin isn't set up yet: open its address (/admin/) and finish setting it up with this one-time code", where...)
-		}
+		logger.Warn("Overfin isn't set up yet: open the control panel's address from your LAN or VPN (port 8081 by default) and finish setting it up",
+			"panel", cfg.Admin.Listen)
+		panel.set(setup.Handler())
 		select {
 		case <-done:
 		case err := <-errc:
@@ -986,9 +841,10 @@ func run(logger *slog.Logger) error {
 		}}).Run(ctx)
 	go sh.notices.Run(ctx)
 
-	if a := cfg.Admin; a.Enabled() || managed {
-		o := cfg.OIDC
-		p := &admin.Panel{Version: Version, Features: gw, Modules: gw, Jellyfin: gw, Libraries: newLibraries(gw), Transcoding: gw, Seerr: gw, Catalog: cat, Group: a.Group, Logger: logger,
+	// The control panel: its own login, on its own listener, private
+	// addresses only; the site's accounts never open it.
+	{
+		p := &admin.Panel{Version: Version, Features: gw, Modules: gw, Jellyfin: gw, Libraries: newLibraries(gw), Transcoding: gw, Seerr: gw, Catalog: cat, Logger: logger,
 			TMDB: func() bool { return gw.tmdbSource() != nil }, TMDBTokens: gw, IntroSkipper: skipper,
 			Engine:     sh.fed.current,
 			Uncallable: gw,
@@ -996,12 +852,11 @@ func run(logger *slog.Logger) error {
 			OnLanguage: func() { sh.titles.Wake(); sh.lists.Wake() },
 			Store:      db, Provisioner: gw.Provisioner, Interests: gw.Interests, VisibleWishes: gw.VisibleWishes, Playing: gw, Notices: sh.notices, IMDb: imdbData,
 			// Pairing codes by email, whenever the SMTP server is set.
-			CodeMail:   gw,
-			FedChanges: &sh.fedChanges,
-			Provider: &oidc.Provider{Issuer: o.Issuer, ClientID: o.ClientID, ClientSecret: cfg.Secrets.OIDCClientSecret,
-				RedirectURL: a.RedirectURL, GroupsClaim: o.GroupsClaim, HTTP: oidc.NewClient(o.Dial)}}
-		if sh.directory != nil {
-			p.Directory = sh.directory
+			CodeMail:     gw,
+			FedChanges:   &sh.fedChanges,
+			PanelAccount: db.PanelAccount, Directory: admin.Users{Store: db}, JellyfinBeside: true}
+		if managed {
+			p.People, p.Mail = gw, gw
 		}
 		p.OwnPreviews = sh.previews != nil
 		// Each film's and series' rank on the server, by its value, for
@@ -1045,34 +900,14 @@ func run(logger *slog.Logger) error {
 			}
 			return c.TitleImages(ctx, kind, tmdbID)
 		}
-		switch {
-		case backendMode:
-			// The backend: the panel's own login, on its own listener,
-			// private addresses only; the site's accounts never open it.
-			p.Provider, p.PanelAccount, p.Directory, p.JellyfinBeside = nil, db.PanelAccount, admin.Users{Store: db}, true
-			go jellyfinWindow(ctx, gw.JellyfinAccess, cfg.Jellyfin.URL, logger)
-			if managed {
-				p.People, p.Mail = gw, gw
-			}
-			panel.set(p.Handler())
-			// Made by the wizard meanwhile, perhaps: asked again.
-			if _, _, havePanelLogin, err = db.PanelAccount(ctx); err != nil {
-				return err
-			}
-			if !havePanelLogin {
-				logger.Warn("the control panel has no login yet: make one with overfin-backend -set-panel-password (docker exec -it <backend> /overfin-backend -set-panel-password)")
-			}
-		case managed && a.Enabled():
-			// Only on its own listener, private, which serves the site's
-			// sign-in too: admins sign in there, on that address.
-			p.Provider, p.SiteAdmin, p.SiteOwner, p.Directory, p.People, p.Mail = nil, gw.SiteAdmin, gw.SiteOwner, admin.Users{Store: db}, gw, gw
-			panel.set(admin.PrivateOnly(withPanel(gw, p.SiteHandler(false))))
-		case managed:
-			// At /admin/ on the site, for its admins.
-			p.Provider, p.SiteAdmin, p.SiteOwner, p.Directory, p.People, p.Mail = nil, gw.SiteAdmin, gw.SiteOwnerOnSite, admin.Users{Store: db}, gw, gw
-			site.set(withPanel(gw, p.SiteHandler(a.Private)))
-		default:
-			panel.set(p.Handler())
+		go jellyfinWindow(ctx, gw.JellyfinAccess, cfg.Jellyfin.URL, logger)
+		panel.set(p.Handler())
+		// Made by the wizard meanwhile, perhaps: asked again.
+		if _, _, havePanelLogin, err = db.PanelAccount(ctx); err != nil {
+			return err
+		}
+		if !havePanelLogin {
+			logger.Warn("the control panel has no login yet: make one with overfin-backend -set-panel-password (docker exec -it <backend> /overfin-backend -set-panel-password)")
 		}
 	}
 
@@ -1142,23 +977,13 @@ func runRecovery(cfg *config.Config, db *store.Store, k *keys.Keys, logger *slog
 }
 
 // hsts tells browsers to come back over HTTPS only, for a year: on a site
-// served over HTTPS, by Overfin itself or by a proxy in front (site.url
-// says https://). Its other subdomains are the operator's business.
+// served over HTTPS, by its gateway or by a proxy in front (site.url says
+// https://). Its other subdomains are the operator's business.
 func hsts(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 		next.ServeHTTP(w, r)
 	})
-}
-
-// withPanel serves the control panel at /admin/ (and what apps read, at
-// /apps/) beside the site.
-func withPanel(site, panel http.Handler) http.Handler {
-	mux := http.NewServeMux()
-	mux.Handle("/admin/", panel)
-	mux.Handle("/apps/", panel)
-	mux.Handle("/", site)
-	return mux
 }
 
 // settingUp is what the site answers until Overfin is set up.
@@ -1250,16 +1075,14 @@ func forgetOldKey(ctx context.Context, logger *slog.Logger, db *store.Store, che
 }
 
 // setUpPocketID makes sure Pocket ID has Overfin's client (its ID, secret
-// and return addresses: the site's and the control panel's) and the groups
+// and the site's return address) and the groups
 // the configuration names, trying again until Pocket ID answers.
 func setUpPocketID(ctx context.Context, cfg *config.Config, logger *slog.Logger) {
 	cn, o := cfg.Connector, cfg.OIDC
 	p := &connector.PocketID{BaseURL: cn.URL, Key: cfg.Secrets.ConnectorToken, HTTP: oidc.NewClient(cn.Dial)}
 	client := connector.Client{ID: o.ClientID, Name: "Overfin", Secret: cfg.Secrets.OIDCClientSecret, LaunchURL: siteURL(cfg)}
-	for _, u := range []string{o.RedirectURL, cfg.Admin.RedirectURL} {
-		if u != "" {
-			client.CallbackURLs = append(client.CallbackURLs, u)
-		}
+	if o.RedirectURL != "" {
+		client.CallbackURLs = append(client.CallbackURLs, o.RedirectURL)
 	}
 	var groups []string
 	for _, g := range []string{cfg.Admin.Group, cfg.Identity.RequiredGroup} {
@@ -1293,7 +1116,7 @@ func setUpPocketID(ctx context.Context, cfg *config.Config, logger *slog.Logger)
 	}
 }
 
-// backendIdentity refuses, on a backend, the sign-in a proxy in front of
+// backendIdentity refuses the sign-in a proxy in front of
 // Overfin vouches for (forwardauth): visitors reach the backend through
 // its gateway, which passes their headers on and tells the backend their
 // own address, so a proxy trusted by address would be any visitor from

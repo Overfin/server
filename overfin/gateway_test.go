@@ -1,7 +1,6 @@
 package overfin
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -30,13 +29,10 @@ import (
 )
 
 const baseConfig = `
-listen = ":8080"
 [jellyfin]
 url = "http://192.0.2.10:8096"
 [identity]
-mode = "forwardauth"
-trusted_proxies = ["127.0.0.1"]
-user_header = "Remote-User"
+mode = "managed"
 [storage]
 path = "%DB%"
 `
@@ -137,11 +133,8 @@ func TestReload(t *testing.T) {
 
 	// What can't change live, or can't load, is refused as a whole.
 	refused := map[string]func(){
-		"broken file": func() { write("[plugins\n") },
-		"new listen address": func() {
-			write("")
-			os.WriteFile(cfgPath, bytes.Replace(must(os.ReadFile(cfgPath)), []byte(`":8080"`), []byte(`":9090"`), 1), 0o600)
-		},
+		"broken file":       func() { write("[plugins\n") },
+		"new panel address": func() { write("[admin]\nlisten = \":9090\"\n") },
 	}
 	for name, change := range refused {
 		change()
@@ -182,13 +175,6 @@ func TestFeaturesImportedOnce(t *testing.T) {
 	if got, _ := effective(context.Background(), cfg, db, logger); !got.Plugins.Enabled("library") {
 		t.Error("the file overrode the database")
 	}
-}
-
-func must(b []byte, err error) []byte {
-	if err != nil {
-		panic(err)
-	}
-	return b
 }
 
 func TestFirstKey(t *testing.T) {
@@ -567,74 +553,4 @@ func TestJanitorEndsIdlePlaybacks(t *testing.T) {
 		t.Error("the idle playback is still there")
 	}
 	time.Sleep(200 * time.Millisecond) // what follows runs in the background
-}
-
-// The site shows the control panel to admins who can open it there: not
-// when it has a listener of its own, and with admin.private, only from a
-// private address.
-func TestSitePanel(t *testing.T) {
-	asAdmin := func(isAdmin bool) func(*http.Request) (string, bool, bool) {
-		return func(*http.Request) (string, bool, bool) { return "", isAdmin, false }
-	}
-	from := func(addr string) *http.Request {
-		r := httptest.NewRequest("GET", "/api/v1/me", nil)
-		r.RemoteAddr = addr
-		return r
-	}
-	if sitePanel(config.Admin{Listen: ":8081"}, asAdmin(true)) != nil {
-		t.Error("a panel on its own listener, shown on the site")
-	}
-	onSite := sitePanel(config.Admin{}, asAdmin(true))
-	if got := onSite(from("203.0.113.5:1234")); got != "/admin/" {
-		t.Errorf("an admin: %q", got)
-	}
-	if got := sitePanel(config.Admin{}, asAdmin(false))(from("192.168.1.5:1234")); got != "" {
-		t.Errorf("someone else: %q", got)
-	}
-	private := sitePanel(config.Admin{Private: true}, asAdmin(true))
-	if got := private(from("203.0.113.5:1234")); got != "" {
-		t.Errorf("admin.private, from the internet: %q", got)
-	}
-	if got := private(from("192.168.1.5:1234")); got != "/admin/" {
-		t.Errorf("admin.private, from the LAN: %q", got)
-	}
-}
-
-// A backend gives its panel a listener of its own (":8081") when the file
-// names none: reloading the file, which still names none, keeps it rather
-// than being refused as a change that needs a restart.
-func TestReloadKeepsBackendPanel(t *testing.T) {
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "overfin.db")
-	cfgPath := filepath.Join(dir, "overfin.toml")
-	// A backend's: managed sign-in, the site's address.
-	backendConfig := strings.NewReplacer(`mode = "forwardauth"`, `mode = "managed"`, `trusted_proxies = ["127.0.0.1"]`, "",
-		`user_header = "Remote-User"`, "", "%DB%", dbPath).Replace(baseConfig) + "[site]\nurl = \"https://media.example.org\"\n"
-	if err := os.WriteFile(cfgPath, []byte(backendConfig), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := config.Load(cfgPath, env("a"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Admin.Listen = ":8081" // as the backend sets it at start
-	backendMode = true
-	t.Cleanup(func() { backendMode = false })
-	k, _ := keys.Derive(cfg.Secrets.Key)
-	box, _ := seal.New(k.TokenEncryption)
-	db, err := store.Open(context.Background(), dbPath, box)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	jf, _ := jellyfin.New(cfg.Jellyfin.URL, "test")
-	sh := &shared{logger: slog.New(slog.NewTextHandler(io.Discard, nil)), db: db, keys: k, jf: jf,
-		images: images.New(jf, 1<<20), tickets: playback.NewTickets(time.Hour)}
-	g, err := newGateway(cfgPath, cfg, sh)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := g.reload(env("a")); err != nil {
-		t.Fatalf("reload refused: %v", err)
-	}
 }

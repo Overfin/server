@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -60,12 +59,9 @@ func TestPeople(t *testing.T) {
 	me, _ := db.CreateUser(context.Background(), "me@example.org", true)
 	made := &sent{}
 	p := &Panel{Features: &memFeatures{f: config.DefaultFeatures()}, Store: db, People: made,
-		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		SiteAdmin: func(*http.Request) (string, bool, bool) { return "me@example.org", true, true }}
-	h := p.SiteHandler(false)
-	login := httptest.NewRecorder()
-	h.ServeHTTP(login, httptest.NewRequest("GET", "/admin/login", nil))
-	cookie := login.Result().Cookies()[0]
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	h := p.Handler()
+	cookie := sessionCookie(p, "me@example.org", me.Subject)
 	do := func(method, path string, body any) (int, map[string]any) {
 		var r io.Reader
 		if body != nil {
@@ -74,6 +70,7 @@ func TestPeople(t *testing.T) {
 		}
 		req := httptest.NewRequest(method, path, r)
 		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "127.0.0.1:50000"
 		req.AddCookie(cookie)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
@@ -183,21 +180,6 @@ func TestPeople(t *testing.T) {
 	if code, _ := do("DELETE", "/admin/api/people/"+me.Subject, nil); code != 400 {
 		t.Errorf("removing myself: %d", code)
 	}
-	// Nor through their account, in Users: disabled or deleted, they'd lose
-	// the panel.
-	mine, _, _ := db.CreateAccount(context.Background(), me.Subject, store.NewOwner{Name: "Me"})
-	if code, _ := do("PATCH", "/admin/api/accounts/"+mine.ID, map[string]any{"expiresAt": "2000-01-01T00:00:00Z"}); code != 400 {
-		t.Errorf("ending one's own access: %d", code)
-	}
-	if code, _ := do("PATCH", "/admin/api/accounts/"+mine.ID, map[string]any{"disabled": true}); code != 400 {
-		t.Errorf("disabling my account: %d", code)
-	}
-	if code, _ := do("DELETE", "/admin/api/accounts/"+mine.ID, nil); code != 400 {
-		t.Errorf("deleting my account: %d", code)
-	}
-	if a, _ := db.AccountByID(context.Background(), mine.ID); a == nil || a.Disabled {
-		t.Errorf("my account: %+v", a)
-	}
 	code, list = do("GET", "/admin/api/people", nil)
 	if items := list["items"].([]any); code != 200 || len(items) != 2 || items[1].(map[string]any)["you"] != true {
 		t.Errorf("people: %d %v", code, list)
@@ -228,15 +210,13 @@ func TestLogsNameNoAdmin(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	prov := &provision.Provisioner{Store: db, LogKey: []byte("k"), Logger: logger}
 	p := &Panel{Features: &memFeatures{f: config.DefaultFeatures()}, Store: db, Logger: logger,
-		Provisioner: func() *provision.Provisioner { return prov },
-		SiteAdmin:   func(*http.Request) (string, bool, bool) { return "me@example.org", true, true }}
-	h := p.SiteHandler(false)
-	login := httptest.NewRecorder()
-	h.ServeHTTP(login, httptest.NewRequest("GET", "/admin/login", nil))
-	cookie := login.Result().Cookies()[0]
+		Provisioner: func() *provision.Provisioner { return prov }}
+	h := p.Handler()
+	cookie := sessionCookie(p, "me@example.org", me.Subject)
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "127.0.0.1:50000"
 		req.AddCookie(cookie)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)

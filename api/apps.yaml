@@ -35,10 +35,8 @@ paths:
         library has it; each needs the key scope of the same name. Never
         anything per person.
 
-        Served where the control panel is: its own listener, private
-        addresses only; or `/apps/` on the site when the panel is at `/admin/`
-        there, private addresses only with `admin.private`. Elsewhere a
-        plain-text 404. Errors are plain JSON (`AppError`), not
+        Served where the control panel is: the backend's own listener,
+        private addresses only. Elsewhere a plain-text 404. Errors are plain JSON (`AppError`), not
         problem details.
       tags: [apps]
       security:

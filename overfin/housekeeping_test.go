@@ -94,19 +94,17 @@ func TestForgetOldKey(t *testing.T) {
 	}
 }
 
-// Every answer of a site served over HTTPS says so for a year; the
-// control panel's paths (and the apps') go to the panel, the rest to the
-// site; a swap serves what it holds now.
+// Every answer of a site served over HTTPS says so for a year; a swap
+// serves what it holds now.
 func TestSiteHandlers(t *testing.T) {
 	who := func(name string) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(name)) })
 	}
-	h := hsts(withPanel(who("site"), who("panel")))
-	for path, want := range map[string]string{"/": "site", "/movies": "site", "/admin/": "panel", "/admin/api/x": "panel",
-		"/apps/v1/titles": "panel", "/administrator": "site", "/api/v1/me": "site"} {
+	h := hsts(who("site"))
+	for _, path := range []string{"/", "/admin/", "/api/v1/me"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
-		if rec.Body.String() != want || rec.Header().Get("Strict-Transport-Security") != "max-age=31536000" {
+		if rec.Body.String() != "site" || rec.Header().Get("Strict-Transport-Security") != "max-age=31536000" {
 			t.Errorf("%s: %q %v", path, rec.Body, rec.Header())
 		}
 	}

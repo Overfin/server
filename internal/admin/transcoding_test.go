@@ -41,14 +41,14 @@ func (m *memTranscoding) SetPreviews(_ context.Context, on bool) error {
 }
 
 func TestPreviewsRoutes(t *testing.T) {
-	p, idp, _ := newPanel(t)
+	p, _ := newPanel(t)
 	tr := &memTranscoding{}
 	p.Transcoding = tr
 	b := &browser{h: p.Handler(), cookies: map[string]string{}}
 	if rec := b.do("PUT", "/admin/api/previews", `{"on":true}`, nil); rec.Code != 401 || tr.previews {
 		t.Fatalf("before signing in: %d", rec.Code)
 	}
-	signIn(t, b, idp, []string{"overfin-admins"})
+	signIn(t, b)
 	if rec := b.do("GET", "/admin/api/previews", "", nil); rec.Body.String() != `{"on":false}`+"\n" {
 		t.Errorf("off by default: %s", rec.Body)
 	}
@@ -61,14 +61,14 @@ func TestPreviewsRoutes(t *testing.T) {
 }
 
 func TestTranscodingRoutes(t *testing.T) {
-	p, idp, _ := newPanel(t)
+	p, _ := newPanel(t)
 	tr := &memTranscoding{}
 	p.Transcoding = tr
 	b := &browser{h: p.Handler(), cookies: map[string]string{}}
 	if rec := b.do("POST", "/admin/api/transcoding/test", `{"family":"software"}`, nil); rec.Code != 401 {
 		t.Fatalf("before signing in: %d", rec.Code)
 	}
-	signIn(t, b, idp, []string{"overfin-admins"})
+	signIn(t, b)
 
 	// Before any test: one not running, not null.
 	if rec := b.do("GET", "/admin/api/transcoding/test", "", nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"running":false`) ||

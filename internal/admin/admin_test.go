@@ -2,30 +2,23 @@ package admin
 
 import (
 	"context"
-	"crypto"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/overfin/server/internal/config"
-	"github.com/overfin/server/internal/oidc"
+	"github.com/overfin/server/internal/password"
 )
 
 // memFeatures keeps feature settings in memory, refusing what config would.
@@ -42,77 +35,25 @@ func (m *memFeatures) SetFeatures(_ context.Context, f config.Features) error {
 	return nil
 }
 
-// fakeIdP issues ID tokens for codes it hands out.
-type fakeIdP struct {
-	srv   *httptest.Server
-	key   *rsa.PrivateKey
-	codes map[string]map[string]any
-	// refresh is what a refresh token is answered with: its groups; a
-	// token it doesn't know is refused.
-	refresh map[string][]string
-}
+// testPassword is the test panels' login's password; testHash, its hash,
+// made once.
+const testPassword = "Panel-pass-2026!"
 
-func newFakeIdP(t *testing.T) *fakeIdP {
-	key, _ := rsa.GenerateKey(rand.Reader, 2048)
-	f := &fakeIdP{key: key, codes: map[string]map[string]any{}, refresh: map[string][]string{}}
-	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/.well-known/openid-configuration":
-			json.NewEncoder(w).Encode(map[string]string{"issuer": f.srv.URL, "authorization_endpoint": f.srv.URL + "/authorize",
-				"token_endpoint": f.srv.URL + "/token", "jwks_uri": f.srv.URL + "/jwks"})
-		case "/jwks":
-			json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{"kty": "RSA", "kid": "k",
-				"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
-				"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}})
-		case "/token":
-			claims, ok := f.codes[r.FormValue("code")]
-			if r.FormValue("grant_type") == "refresh_token" {
-				groups, known := f.refresh[r.FormValue("refresh_token")]
-				if !known {
-					w.WriteHeader(http.StatusBadRequest)
-					w.Write([]byte(`{"error":"invalid_grant"}`))
-					return
-				}
-				now := time.Now()
-				// A group "@other-user": the token is another user's (one
-				// that doesn't check out for this login).
-				sub := "me"
-				if slices.Contains(groups, "@other-user") {
-					sub = "other"
-				}
-				claims, ok = map[string]any{"iss": f.srv.URL, "aud": "overfin", "sub": sub, "exp": now.Add(time.Minute).Unix(),
-					"iat": now.Unix(), "auth_time": now.Unix(), "groups": groups}, true
-			}
-			if !ok {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			enc := func(v any) string { b, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(b) }
-			signed := enc(map[string]string{"alg": "RS256", "kid": "k"}) + "." + enc(claims)
-			sum := sha256.Sum256([]byte(signed))
-			sig, _ := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, sum[:])
-			answer := map[string]string{"id_token": signed + "." + base64.RawURLEncoding.EncodeToString(sig)}
-			if rt, _ := claims["_refresh"].(string); rt != "" {
-				answer["refresh_token"] = rt
-				delete(claims, "_refresh")
-			}
-			json.NewEncoder(w).Encode(answer)
-		}
-	}))
-	t.Cleanup(f.srv.Close)
-	return f
-}
+var testHash = sync.OnceValue(func() string {
+	h, err := password.Hash(testPassword)
+	if err != nil {
+		panic(err)
+	}
+	return h
+})
 
-func newPanel(t *testing.T) (*Panel, *fakeIdP, *memFeatures) {
-	idp := newFakeIdP(t)
-	c := idp.srv.Client()
-	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+// newPanel is a panel whose own login is alice's.
+func newPanel(t *testing.T) (*Panel, *memFeatures) {
+	t.Helper()
 	feats := &memFeatures{f: config.DefaultFeatures()}
-	p := &Panel{Features: feats, Group: "overfin-admins",
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Provider: &oidc.Provider{Issuer: idp.srv.URL, ClientID: "overfin", ClientSecret: "s",
-			RedirectURL: "http://localhost:8081/admin/auth/callback", GroupsClaim: "groups", HTTP: c}}
-	return p, idp, feats
+	p := &Panel{Features: feats, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		PanelAccount: func(context.Context) (string, string, bool, error) { return "alice", testHash(), true, nil }}
+	return p, feats
 }
 
 // browser keeps cookies by hand and makes requests from a private address.
@@ -145,29 +86,23 @@ func (b *browser) do(method, path, body string, headers map[string]string) *http
 	return rec
 }
 
-// signIn goes through the whole sign-in, with the given groups.
-func signIn(t *testing.T, b *browser, idp *fakeIdP, groups []string) *httptest.ResponseRecorder {
+// sessionCookie opens a panel session for name, as a sign-in would, and
+// returns its cookie.
+func sessionCookie(p *Panel, name, subject string) *http.Cookie {
+	rec := httptest.NewRecorder()
+	p.startSession(rec, httptest.NewRequest("POST", "/admin/login", nil), name, subject)
+	return rec.Result().Cookies()[0]
+}
+
+// signIn signs in with the panel's own login.
+func signIn(t *testing.T, b *browser) *httptest.ResponseRecorder {
 	t.Helper()
-	rec := b.do("GET", "/admin/login?return=/admin/", "", nil)
-	loc, _ := url.Parse(rec.Header().Get("Location"))
-	q := loc.Query()
-	if q.Get("prompt") != "login" || !strings.Contains(q.Get("scope"), "profile") {
-		t.Fatalf("authorize request: %s", loc)
-	}
-	code := oidc.Random(8)
-	now := time.Now()
-	idp.codes[code] = map[string]any{"iss": idp.srv.URL, "aud": "overfin", "sub": "me", "nonce": q.Get("nonce"),
-		"exp": now.Add(time.Minute).Unix(), "iat": now.Unix(), "auth_time": now.Unix(),
-		"groups": groups, "preferred_username": "alice"}
-	ret := url.Values{"code": {code}, "state": {q.Get("state")}}.Encode()
-	if rec := b.do("GET", "/admin/auth/callback?"+ret, "", map[string]string{"Sec-Fetch-Site": "cross-site"}); rec.Code != 200 {
-		t.Fatalf("callback: %d", rec.Code)
-	}
-	return b.do("GET", "/admin/auth/finish?"+ret, "", map[string]string{"Sec-Fetch-Site": "same-origin"})
+	form := url.Values{"username": {"alice"}, "password": {testPassword}, "return": {"/admin/"}}
+	return b.do("POST", "/admin/login", form.Encode(), map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
 }
 
 func TestOnlyPrivateAddresses(t *testing.T) {
-	p, _, _ := newPanel(t)
+	p, _ := newPanel(t)
 	h := p.Handler()
 	for _, tc := range []struct {
 		peer    string
@@ -196,76 +131,14 @@ func TestOnlyPrivateAddresses(t *testing.T) {
 	}
 }
 
-// Signed in with the identity provider, an admin it no longer counts in
-// the admin group loses the panel at the next check, not hours later.
-func TestAdminGroupRechecked(t *testing.T) {
-	p, idp, _ := newPanel(t)
-	start := time.Now()
-	at := start
-	p.now = func() time.Time { return at }
-	b := &browser{h: p.Handler(), cookies: map[string]string{}}
-	rec := b.do("GET", "/admin/login?return=/admin/", "", nil)
-	loc, _ := url.Parse(rec.Header().Get("Location"))
-	q := loc.Query()
-	code := oidc.Random(8)
-	idp.codes[code] = map[string]any{"iss": idp.srv.URL, "aud": "overfin", "sub": "me", "nonce": q.Get("nonce"),
-		"exp": start.Add(time.Minute).Unix(), "iat": start.Unix(), "auth_time": start.Unix(),
-		"groups": []string{"overfin-admins"}, "preferred_username": "alice", "_refresh": "r1"}
-	idp.refresh["r1"] = []string{"overfin-admins"}
-	ret := url.Values{"code": {code}, "state": {q.Get("state")}}.Encode()
-	b.do("GET", "/admin/auth/callback?"+ret, "", map[string]string{"Sec-Fetch-Site": "cross-site"})
-	b.do("GET", "/admin/auth/finish?"+ret, "", map[string]string{"Sec-Fetch-Site": "same-origin"})
-	ask := func() int { return b.do("GET", "/admin/api/features", "", nil).Code }
-	if c := ask(); c != 200 {
-		t.Fatalf("signed in: %d", c)
-	}
-	at = start.Add(6 * time.Minute)
-	if c := ask(); c != 200 {
-		t.Fatalf("still an admin: %d", c)
-	}
-	idp.refresh["r1"] = []string{"others"}
-	at = start.Add(12 * time.Minute)
-	if c := ask(); c != 401 {
-		t.Fatalf("out of the group: %d", c)
-	}
-}
-
-// A re-check the provider answers with a token that doesn't check out
-// (another user's) ends the admin session at once, without the grace.
-func TestAdminRecheckUnverified(t *testing.T) {
-	p, idp, _ := newPanel(t)
-	start := time.Now()
-	at := start
-	p.now = func() time.Time { return at }
-	b := &browser{h: p.Handler(), cookies: map[string]string{}}
-	rec := b.do("GET", "/admin/login?return=/admin/", "", nil)
-	loc, _ := url.Parse(rec.Header().Get("Location"))
-	q := loc.Query()
-	code := oidc.Random(8)
-	idp.codes[code] = map[string]any{"iss": idp.srv.URL, "aud": "overfin", "sub": "me", "nonce": q.Get("nonce"),
-		"exp": start.Add(time.Minute).Unix(), "iat": start.Unix(), "auth_time": start.Unix(),
-		"groups": []string{"overfin-admins"}, "preferred_username": "alice", "_refresh": "r1"}
-	idp.refresh["r1"] = []string{"overfin-admins", "@other-user"}
-	ret := url.Values{"code": {code}, "state": {q.Get("state")}}.Encode()
-	b.do("GET", "/admin/auth/callback?"+ret, "", map[string]string{"Sec-Fetch-Site": "cross-site"})
-	b.do("GET", "/admin/auth/finish?"+ret, "", map[string]string{"Sec-Fetch-Site": "same-origin"})
-	if c := b.do("GET", "/admin/api/features", "", nil).Code; c != 200 {
-		t.Fatalf("signed in: %d", c)
-	}
-	at = start.Add(6 * time.Minute) // re-checked, within the grace
-	if c := b.do("GET", "/admin/api/features", "", nil).Code; c != 401 {
-		t.Errorf("after a token that doesn't check out: %d", c)
-	}
-}
-
 func TestSignInAndChange(t *testing.T) {
-	p, idp, feats := newPanel(t)
+	p, feats := newPanel(t)
 	b := &browser{h: p.Handler(), cookies: map[string]string{}}
 
 	if rec := b.do("GET", "/admin/api/features", "", nil); rec.Code != 401 {
 		t.Fatalf("before signing in: %d", rec.Code)
 	}
-	rec := signIn(t, b, idp, []string{"overfin-admins"})
+	rec := signIn(t, b)
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/" {
 		t.Fatalf("finish: %d %s", rec.Code, rec.Body)
 	}
@@ -323,19 +196,8 @@ func TestSignInAndChange(t *testing.T) {
 	}
 }
 
-func TestOnlyAdmins(t *testing.T) {
-	p, idp, _ := newPanel(t)
-	b := &browser{h: p.Handler(), cookies: map[string]string{}}
-	if rec := signIn(t, b, idp, []string{"media-users"}); rec.Code != 403 {
-		t.Errorf("non-admin sign-in: %d", rec.Code)
-	}
-	if rec := b.do("GET", "/admin/api/features", "", nil); rec.Code != 401 {
-		t.Errorf("non-admin got in: %d", rec.Code)
-	}
-}
-
 func TestPanelPage(t *testing.T) {
-	p, _, _ := newPanel(t)
+	p, _ := newPanel(t)
 	b := &browser{h: p.Handler(), cookies: map[string]string{}}
 	rec := b.do("GET", "/admin/", "", nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Overfin control panel") {
@@ -362,7 +224,7 @@ func (f fakeModules) Tabs() []Tab {
 func (f fakeModules) AdminRoutes() http.Handler { return f.mux }
 
 func TestModuleTabs(t *testing.T) {
-	p, idp, _ := newPanel(t)
+	p, _ := newPanel(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /admin/api/modules/hello/stats", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]int{"visits": 3})
@@ -376,7 +238,7 @@ func TestModuleTabs(t *testing.T) {
 			t.Errorf("%s before signing in: %d", path, rec.Code)
 		}
 	}
-	signIn(t, b, idp, []string{"overfin-admins"})
+	signIn(t, b)
 	if body := b.do("GET", "/admin/api/modules", "", nil).Body.String(); !strings.Contains(body, `{"name":"hello","description":"greets","hasTab":true}`) ||
 		!strings.Contains(body, `{"name":"plain","hasTab":false}`) {
 		t.Errorf("modules: %s", body)
@@ -394,110 +256,6 @@ func TestModuleTabs(t *testing.T) {
 	}
 }
 
-// When the provider refuses the sign-in, the panel says so instead of
-// starting over, which would loop on a provider that refuses every time.
-func TestProviderRefusalIsShown(t *testing.T) {
-	p, _, _ := newPanel(t)
-	b := &browser{h: p.Handler(), cookies: map[string]string{}}
-	rec := b.do("GET", "/admin/login?return=/admin/", "", nil)
-	loc, _ := url.Parse(rec.Header().Get("Location"))
-	ret := url.Values{"error": {"invalid_request"}, "state": {loc.Query().Get("state")}}.Encode()
-	b.do("GET", "/admin/auth/callback?"+ret, "", map[string]string{"Sec-Fetch-Site": "cross-site"})
-	rec = b.do("GET", "/admin/auth/finish?"+ret, "", map[string]string{"Sec-Fetch-Site": "same-origin"})
-	if rec.Code != 403 || rec.Header().Get("Location") != "" || !strings.Contains(rec.Body.String(), "invalid_request") {
-		t.Errorf("refused sign-in: %d %q %s", rec.Code, rec.Header().Get("Location"), rec.Body)
-	}
-}
-
-// With managed sign-in, the panel is on the site's address: admins come in
-// through the site's sign-in, after confirming it's them, and stay in only
-// while they're still that admin there.
-func TestPanelOnSite(t *testing.T) {
-	p := &Panel{Features: &memFeatures{f: config.DefaultFeatures()}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	who := struct {
-		email               string
-		admin, fresh, owner bool
-	}{}
-	p.SiteAdmin = func(*http.Request) (string, bool, bool) { return who.email, who.admin, who.fresh }
-	p.SiteOwner = func(*http.Request) bool { return who.owner }
-	h := p.SiteHandler(false)
-	var cookie *http.Cookie
-	do := func(path, peer string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("GET", path, nil)
-		req.RemoteAddr = peer
-		if cookie != nil {
-			req.AddCookie(cookie)
-		}
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		return rec
-	}
-	const internet = "203.0.113.5:4000"
-
-	steps := []struct {
-		email               string
-		admin, fresh, owner bool
-		code                int
-		location            string
-	}{
-		{"", false, false, false, 303, "/signin?return=%2Fadmin%2Flogin%3Freturn%3D%252Fadmin%252F"},
-		{"ann@example.org", false, true, true, 403, ""},
-		// Another profile than the account owner's, in this browser: a kid
-		// on the admin's TV, just signed in.
-		{"bob@example.org", true, true, false, 403, ""},
-		{"bob@example.org", true, false, true, 303, "/signin?fresh=1&return=%2Fadmin%2Flogin%3Freturn%3D%252Fadmin%252F"},
-		{"bob@example.org", true, true, true, 303, "/admin/"},
-	}
-	for _, s := range steps {
-		who.email, who.admin, who.fresh, who.owner = s.email, s.admin, s.fresh, s.owner
-		rec := do("/admin/login?return=/admin/", internet)
-		if rec.Code != s.code || rec.Header().Get("Location") != s.location {
-			t.Errorf("%+v: %d %s", s, rec.Code, rec.Header().Get("Location"))
-		}
-		for _, c := range rec.Result().Cookies() {
-			if c.Name == cookieName {
-				cookie = c
-			}
-		}
-	}
-	if rec := do("/admin/api/session", internet); rec.Code != 200 || !strings.Contains(rec.Body.String(), "bob@example.org") {
-		t.Fatalf("signed in: %d %s", rec.Code, rec.Body)
-	}
-	// On another profile on the site, or signed out there, or no longer an
-	// admin: out of the panel too.
-	who.owner = false
-	if rec := do("/admin/api/session", internet); rec.Code != 401 {
-		t.Errorf("on another profile: %d", rec.Code)
-	}
-	who.owner = true
-	for _, c := range do("/admin/login?return=/admin/", internet).Result().Cookies() {
-		if c.Name == cookieName {
-			cookie = c
-		}
-	}
-	if rec := do("/admin/api/session", internet); rec.Code != 200 {
-		t.Fatalf("signed in again: %d", rec.Code)
-	}
-	who.admin = false
-	if rec := do("/admin/api/session", internet); rec.Code != 401 {
-		t.Errorf("no longer an admin: %d", rec.Code)
-	}
-	who.admin = true
-	if rec := do("/admin/api/session", internet); rec.Code != 401 {
-		t.Errorf("an ended session came back: %d", rec.Code)
-	}
-
-	// Kept to private addresses, when the operator says so.
-	if rec := httptest.NewRecorder(); true {
-		req := httptest.NewRequest("GET", "/admin/", nil)
-		req.RemoteAddr = internet
-		p.SiteHandler(true).ServeHTTP(rec, req)
-		if rec.Code != 404 {
-			t.Errorf("private panel, from the internet: %d", rec.Code)
-		}
-	}
-}
-
 // Configuration errors reach admins in the panel's words: no "config:",
 // no keys, one sentence each.
 func TestInWords(t *testing.T) {
@@ -506,22 +264,5 @@ func TestInWords(t *testing.T) {
 	want := "Wrong PINs before a lock must be between 3 and 10. The bitrate cap must not be negative."
 	if got := inWords(err); got != want {
 		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-// A thousand sign-ins started and never finished don't turn an admin
-// away: the oldest goes to make room.
-func TestPendingSignInsFull(t *testing.T) {
-	p, idp, _ := newPanel(t)
-	p.mu.Lock()
-	p.pending = map[string]pending{}
-	for i := range 1000 {
-		p.pending[fmt.Sprint("flood-", i)] = pending{started: time.Now()}
-	}
-	p.mu.Unlock()
-	b := &browser{h: p.Handler(), cookies: map[string]string{}}
-	rec := signIn(t, b, idp, []string{"overfin-admins"})
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/" {
-		t.Fatalf("finish: %d %s", rec.Code, rec.Body)
 	}
 }

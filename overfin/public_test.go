@@ -103,8 +103,8 @@ func (l publicLog) WithGroup(string) slog.Handler      { return l }
 // 55 names: a new one is checked against the rule and added to both.
 func TestPublicRoutesAreRule55s(t *testing.T) {
 	modes := map[string]string{
-		"managed":     `mode = "managed"`,
-		"forwardauth": "mode = \"forwardauth\"\ntrusted_proxies = [\"127.0.0.1\"]\nuser_header = \"Remote-User\"",
+		"managed":   `mode = "managed"`,
+		"anonymous": `mode = "anonymous"`,
 		"oidc": "mode = \"oidc\"\n[oidc]\nissuer = \"https://id.example\"\nclient_id = \"overfin\"\n" +
 			`redirect_url = "https://site.example/api/v1/auth/callback"`,
 	}
@@ -112,7 +112,7 @@ func TestPublicRoutesAreRule55s(t *testing.T) {
 		dir := t.TempDir()
 		dbPath := filepath.Join(dir, "overfin.db")
 		cfgPath := filepath.Join(dir, "overfin.toml")
-		file := "listen = \":8080\"\n[jellyfin]\nurl = \"http://192.0.2.10:8096\"\n[storage]\npath = \"" + dbPath + "\"\n[identity]\n" + identity + "\n"
+		file := "[jellyfin]\nurl = \"http://192.0.2.10:8096\"\n[storage]\npath = \"" + dbPath + "\"\n[identity]\n" + identity + "\n"
 		if err := os.WriteFile(cfgPath, []byte(file), 0o600); err != nil {
 			t.Fatal(err)
 		}

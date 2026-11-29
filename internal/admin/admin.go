@@ -11,17 +11,13 @@ package admin
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
-	"errors"
-	"html"
 	"io/fs"
 	"log/slog"
 	"mime"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -187,23 +183,11 @@ type Panel struct {
 	Directory connector.Directory
 	// Modules, when set, lists the switched-on modules for their tabs.
 	Modules Modules
-	// Provider signs admins in; its redirect URL is the panel's callback and
-	// its groups claim is set.
-	Provider *oidc.Provider
-	// SiteAdmin, with managed sign-in, says who's signed in on the site
-	// (their email; "" for nobody), whether they're an admin, and whether
-	// they confirmed it's them in the last few minutes. Admins then sign in
-	// to the panel through the site's own sign-in, not Provider.
-	SiteAdmin func(r *http.Request) (email string, admin, fresh bool)
-	// SiteOwner, with SiteAdmin, says whether the site's session in this
-	// browser uses the admin's own account's owner profile (or they have
-	// no account): another profile here shares their login.
-	SiteOwner func(r *http.Request) bool
-	// JellyfinBeside, on the backend: its Jellyfin runs beside it, in the
-	// same container, and its address is nothing to set.
+	// JellyfinBeside: its Jellyfin runs beside it, in the same container,
+	// and its address is nothing to set.
 	JellyfinBeside bool
-	// PanelAccount, on the backend, is the panel's own login: admins sign
-	// in with it, not Provider nor the site's accounts.
+	// PanelAccount is the panel's own login: admins sign in with it, never
+	// with the site's accounts.
 	PanelAccount PanelAccountFunc
 	// People, with managed sign-in, sends invitations by email; the People view
 	// lists who may sign in.
@@ -233,9 +217,7 @@ type Panel struct {
 	VisibleWishes func(ctx context.Context, wishes []store.Wish) ([]store.Wish, error)
 	// IMDb, when set, keeps IMDb's data while the operator has it on: its
 	// ratings then count in the valuation instead of TMDB's.
-	IMDb *imdb.Keeper
-	// Group is the identity provider group whose members are admins.
-	Group  string
+	IMDb   *imdb.Keeper
 	Logger *slog.Logger
 
 	valued measurement
@@ -247,7 +229,6 @@ type Panel struct {
 	mu         sync.Mutex
 	sessions   map[string]*session // by token hash
 	localTries localTries          // the panel's own login: failed tries
-	pending    map[string]pending  // by state
 	now        func() time.Time
 }
 
@@ -258,31 +239,15 @@ type session struct {
 	logID    string // how logs name the admin (rule 54)
 	lastSeen time.Time
 	expires  time.Time
-	// With an identity provider: who signed in, and how to ask it again
-	// whether they're still in the admin group (checked, when last).
-	subject string
-	refresh string
-	checked time.Time
-	asking  sync.Mutex // one question to the provider at a time
-}
-
-type pending struct {
-	binding  string
-	nonce    string
-	verifier string
-	ret      string
-	started  time.Time
 }
 
 const (
 	// Base names, as package cookie takes them.
-	cookieName    = "overfin-admin"
-	pendingCookie = "overfin-admin-auth"
+	cookieName = "overfin-admin"
 	// sessionFor is how long an admin stays signed in at most; idleFor,
 	// without any activity.
 	sessionFor = 12 * time.Hour
 	idleFor    = 30 * time.Minute
-	pendingFor = 10 * time.Minute
 )
 
 func (p *Panel) clock() time.Time {
@@ -296,15 +261,6 @@ func (p *Panel) clock() time.Time {
 // listener: private addresses only.
 func (p *Panel) Handler() http.Handler { return privateOnly(p.handler()) }
 
-// SiteHandler returns the panel's handler for /admin/ (and /apps/) on the
-// site's own address; with private, it answers private addresses only.
-func (p *Panel) SiteHandler(private bool) http.Handler {
-	if private {
-		return privateOnly(p.handler())
-	}
-	return p.handler()
-}
-
 func (p *Panel) handler() http.Handler {
 	mux := http.NewServeMux()
 	ui, _ := fs.Sub(uiFiles, "dist")
@@ -313,11 +269,9 @@ func (p *Panel) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/", http.StatusFound)
 	})
-	mux.HandleFunc("GET /admin/login", p.login)
+	mux.HandleFunc("GET /admin/login", p.localLogin)
 	mux.HandleFunc("POST /admin/login", p.localSignIn)
 	mux.HandleFunc("GET /admin/login.css", serveLocalCSS)
-	mux.HandleFunc("GET /admin/auth/callback", p.callback)
-	mux.HandleFunc("GET /admin/auth/finish", p.finish)
 	mux.HandleFunc("GET /admin/api/session", p.signedIn(p.whoami))
 	mux.HandleFunc("GET /admin/api/features", p.signedIn(p.features))
 	mux.HandleFunc("PUT /admin/api/features", p.signedIn(p.setFeatures))
@@ -556,18 +510,15 @@ func relayedPrivately(h http.Header) bool {
 	return true
 }
 
-// sameOrigin accepts only same-origin requests, except the identity
-// provider's return to the callback; changes must be JSON (the panel's own
-// sign-in form aside).
+// sameOrigin accepts only same-origin requests; changes must be JSON (the
+// panel's own sign-in form aside).
 func sameOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Header.Get("Sec-Fetch-Site") {
 		case "", "same-origin", "none":
 		default:
-			if !(r.Method == http.MethodGet && r.URL.Path == "/admin/auth/callback") {
-				http.Error(w, "Cross-site requests are not allowed", http.StatusForbidden)
-				return
-			}
+			http.Error(w, "Cross-site requests are not allowed", http.StatusForbidden)
+			return
 		}
 		// Requests with a body must be JSON, which HTML forms can't send,
 		// except branding files and titles' images, which carry an image
@@ -579,8 +530,7 @@ func sameOrigin(next http.Handler) http.Handler {
 			case mt == "application/json":
 				r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 			case mt == "application/x-www-form-urlencoded" && r.Method == http.MethodPost && r.URL.Path == "/admin/login":
-				// The panel's own sign-in form (on the backend): it opens a
-				// session, changes nothing; cross-site posts are refused
+				// The panel's own sign-in form: it opens a session, changes nothing; cross-site posts are refused
 				// above, and by its own Origin check.
 				r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 			case strings.HasPrefix(mt, "image/") && r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, brandingFiles):
@@ -644,26 +594,6 @@ const backgroundHeader = "Overfin-Background"
 func (p *Panel) signedIn(h func(http.ResponseWriter, *http.Request, *session)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s := p.current(r)
-		if s != nil && p.SiteAdmin != nil {
-			// Still the same admin on the site, on their own profile:
-			// signing out there, losing the admin flag, or handing the
-			// browser over on another profile ends the panel's session too.
-			email, isAdmin, _ := p.SiteAdmin(r)
-			if email != s.name || !isAdmin || (p.SiteOwner != nil && !p.SiteOwner(r)) {
-				c, _ := cookie.Get(r, cookieName)
-				p.mu.Lock()
-				delete(p.sessions, hashToken(c.Value))
-				p.mu.Unlock()
-				s = nil
-			}
-		}
-		if s != nil && !p.stillInGroup(r, s) {
-			c, _ := cookie.Get(r, cookieName)
-			p.mu.Lock()
-			delete(p.sessions, hashToken(c.Value))
-			p.mu.Unlock()
-			s = nil
-		}
 		if s == nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"type": "not-authenticated", "loginUrl": "/admin/login"})
 			return
@@ -678,207 +608,12 @@ func (p *Panel) signedIn(h func(http.ResponseWriter, *http.Request, *session)) h
 	}
 }
 
-// groupRecheck is how often the identity provider is asked again whether
-// a panel session's admin is still in the admin group; groupGrace, how
-// long the provider may fail to answer before the session ends.
-const (
-	groupRecheck = 5 * time.Minute
-	groupGrace   = 30 * time.Minute
-)
-
-// stillInGroup reports whether a panel session signed in with the identity
-// provider is still its admin group's: asked again every groupRecheck.
-// Refused, or out of the group, the session ends at once; the provider out
-// of reach, it lasts groupGrace. Sessions from the site are checked there.
-func (p *Panel) stillInGroup(r *http.Request, s *session) bool {
-	if s.refresh == "" || p.Provider == nil {
-		return true
-	}
-	s.asking.Lock()
-	defer s.asking.Unlock()
-	now := p.clock()
-	if now.Sub(s.checked) < groupRecheck {
-		return true
-	}
-	got, err := p.Provider.Refresh(r.Context(), s.refresh, s.subject)
-	switch {
-	case errors.Is(err, oidc.ErrRevoked):
-		p.Logger.Info("admin session ended: the identity provider refused it", "by", s.logID)
-		return false
-	case errors.Is(err, oidc.ErrUnverified):
-		// The provider answered, with something that doesn't check out: no
-		// grace (that's for a provider out of reach).
-		p.Logger.Warn("admin session ended: the identity provider's new ID token doesn't check out", "by", s.logID, "err", err)
-		return false
-	case err != nil || got.Groups == nil:
-		if now.Sub(s.checked) < groupGrace {
-			p.Logger.Warn("asking the identity provider about an admin session failed; still accepting it for now", "err", err)
-			return true
-		}
-		p.Logger.Warn("admin session ended: the identity provider couldn't confirm its admin group", "err", err)
-		return false
-	case !slices.Contains(got.Groups, p.Group):
-		p.Logger.Info("admin session ended: no longer in the admin group", "by", s.logID)
-		return false
-	}
-	s.refresh, s.checked = got.RefreshToken, now
-	return true
-}
-
 // safeReturn accepts only a path inside the panel.
 func safeReturn(s string) string {
 	if !strings.HasPrefix(s, "/admin/") || strings.HasPrefix(s, "//") || strings.ContainsAny(s, "\\\x00\r\n") || len(s) > 512 {
 		return "/admin/"
 	}
 	return s
-}
-
-// login sends the browser to the identity provider for a new login, every
-// time: signing in to the panel is always a fresh login.
-func (p *Panel) login(w http.ResponseWriter, r *http.Request) {
-	if p.PanelAccount != nil {
-		p.localLogin(w, r)
-		return
-	}
-	if p.SiteAdmin != nil {
-		p.siteLogin(w, r)
-		return
-	}
-	pd := pending{binding: oidc.Random(32), nonce: oidc.Random(32), verifier: oidc.Random(32),
-		ret: safeReturn(r.URL.Query().Get("return")), started: p.clock()}
-	state := oidc.Random(32)
-	// Groups come with "profile" (Authentik) or "groups" (Pocket ID).
-	target, err := p.Provider.AuthURL(r.Context(), state, pd.nonce, pd.verifier, true, "profile", "groups")
-	if err != nil {
-		p.Logger.Error("admin sign-in: identity provider unavailable", "err", err)
-		http.Error(w, "The identity provider is unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	p.mu.Lock()
-	if p.pending == nil {
-		p.pending = map[string]pending{}
-	}
-	for k, v := range p.pending {
-		if p.clock().Sub(v.started) > pendingFor {
-			delete(p.pending, k)
-		}
-	}
-	// Full: the oldest goes, so a burst of sign-ins started and never
-	// finished can't turn away every admin until they expire (the browser
-	// is sent on either way, and would only find it gone).
-	if len(p.pending) >= 1000 {
-		oldest := ""
-		for k, v := range p.pending {
-			if oldest == "" || v.started.Before(p.pending[oldest].started) {
-				oldest = k
-			}
-		}
-		delete(p.pending, oldest)
-	}
-	p.pending[state] = pd
-	p.mu.Unlock()
-	cookie.Set(w, r, &http.Cookie{Name: pendingCookie, Value: pd.binding, MaxAge: int(pendingFor.Seconds())})
-	http.Redirect(w, r, target, http.StatusSeeOther)
-}
-
-// callback bounces the provider's answer to finish with a same-origin
-// navigation, so the browser sends the pending cookie.
-func (p *Panel) callback(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	next := url.Values{}
-	for _, k := range []string{"state", "code", "error"} {
-		if v := q.Get(k); v != "" && len(v) <= 2048 {
-			next.Set(k, v)
-		}
-	}
-	target := html.EscapeString("/admin/auth/finish?" + next.Encode())
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=` +
-		target + `"><title>Signing in…</title><a href="` + target + `">Continue</a>`))
-}
-
-func (p *Panel) finish(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	p.mu.Lock()
-	pd, ok := p.pending[q.Get("state")]
-	delete(p.pending, q.Get("state"))
-	p.mu.Unlock()
-	c, err := cookie.Get(r, pendingCookie)
-	if !ok || err != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(pd.binding)) != 1 ||
-		p.clock().Sub(pd.started) > pendingFor {
-		http.Error(w, "This sign-in has expired; start again", http.StatusNotFound)
-		return
-	}
-	cookie.Set(w, r, &http.Cookie{Name: pendingCookie, Value: "", MaxAge: -1})
-	// Shown, not retried: starting over would loop on a provider that
-	// refuses every time.
-	if code, refused := oidc.Refused(q); refused {
-		p.Logger.Warn("admin sign-in refused by the identity provider", "error", code)
-		http.Error(w, "The identity provider refused the sign-in ("+code+"). The log says more.", http.StatusForbidden)
-		return
-	}
-	login, err := p.Provider.Exchange(r.Context(), q.Get("code"), pd.verifier, pd.nonce)
-	if err != nil {
-		p.Logger.Warn("admin sign-in not accepted", "err", err)
-		http.Error(w, "The sign-in could not be confirmed", http.StatusForbidden)
-		return
-	}
-	if !slices.Contains(login.Groups, p.Group) {
-		if login.Groups == nil {
-			p.Logger.Warn("admin sign-in refused: the login token carries no groups; "+
-				"have the identity provider include them (with Authentik: the 'profile' scope mapping)",
-				"claim", p.Provider.GroupsClaim)
-		} else {
-			p.Logger.Warn("admin sign-in refused: not in the admin group", "adminGroup", p.Group, "groups", login.Groups)
-		}
-		http.Error(w, "This account is not an administrator of this server", http.StatusForbidden)
-		return
-	}
-	if login.AuthTime.Before(pd.started.Add(-5 * time.Second)) {
-		p.Logger.Warn("admin sign-in: the identity provider reported an old login",
-			"started", pd.started.UTC().Format(time.RFC3339), "loginTime", login.AuthTime.UTC().Format(time.RFC3339))
-		http.Error(w, "The identity provider didn't ask for a new login", http.StatusForbidden)
-		return
-	}
-	s := p.startSession(w, r, login.Name, login.Subject)
-	if login.RefreshToken != "" {
-		p.mu.Lock()
-		s.subject, s.refresh, s.checked = login.Subject, login.RefreshToken, p.clock()
-		p.mu.Unlock()
-	}
-	http.Redirect(w, r, pd.ret, http.StatusSeeOther)
-}
-
-// siteLogin lets in an admin signed in on the site, once they confirmed
-// it's them: whoever isn't signed in goes to the site's sign-in, and an
-// admin who hasn't confirmed lately, to confirm. Both come back here.
-func (p *Panel) siteLogin(w http.ResponseWriter, r *http.Request) {
-	ret := safeReturn(r.URL.Query().Get("return"))
-	back := "/admin/login?" + url.Values{"return": {ret}}.Encode()
-	email, isAdmin, fresh := p.SiteAdmin(r)
-	switch {
-	case email == "":
-		http.Redirect(w, r, "/signin?"+url.Values{"return": {back}}.Encode(), http.StatusSeeOther)
-	case !isAdmin:
-		p.Logger.Warn("admin sign-in refused: not an admin")
-		http.Error(w, "This account is not an administrator of this server", http.StatusForbidden)
-	case p.SiteOwner != nil && !p.SiteOwner(r):
-		p.Logger.Warn("admin sign-in refused: another profile than the account owner's is in use")
-		http.Error(w, "Switch to your own profile on the site (the account owner's), then open the control panel again.", http.StatusForbidden)
-	case !fresh:
-		http.Redirect(w, r, "/signin?"+url.Values{"fresh": {"1"}, "return": {back}}.Encode(), http.StatusSeeOther)
-	default:
-		// Logs name the admin by their subject's keyed hash, never by
-		// their email (rule 54).
-		subject := ""
-		if p.Store != nil {
-			if u, err := p.Store.UserByEmail(r.Context(), email); err == nil {
-				subject = u.Subject
-			}
-		}
-		p.startSession(w, r, email, subject)
-		http.Redirect(w, r, ret, http.StatusSeeOther)
-	}
 }
 
 // startSession signs an admin in to the panel. name is shown in the panel;

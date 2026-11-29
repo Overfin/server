@@ -229,8 +229,5 @@ func (l libraries) Browse(ctx context.Context, dir string) ([]string, error) {
 }
 
 func newLibraries(g *gateway) libraries {
-	if backendMode {
-		return libraries{g: g, own: backendFolders}
-	}
-	return libraries{g: g}
+	return libraries{g: g, own: backendFolders}
 }

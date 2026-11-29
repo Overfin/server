@@ -26,7 +26,7 @@ import (
 // browser already signed in to it.
 func signedInPanel(t *testing.T) (*Panel, *browser, *store.Store, *[]string) {
 	t.Helper()
-	p, idp, _ := newPanel(t)
+	p, _ := newPanel(t)
 	box, _ := seal.New(bytes.Repeat([]byte{3}, 32))
 	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
 	if err != nil {
@@ -48,7 +48,7 @@ func signedInPanel(t *testing.T) (*Panel, *browser, *store.Store, *[]string) {
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	p.Provisioner = func() *provision.Provisioner { return prov }
 	b := &browser{h: p.Handler(), cookies: map[string]string{}}
-	if rec := signIn(t, b, idp, []string{"overfin-admins"}); rec.Code != http.StatusSeeOther {
+	if rec := signIn(t, b); rec.Code != http.StatusSeeOther {
 		t.Fatalf("sign in: %d", rec.Code)
 	}
 	return p, b, db, &calls

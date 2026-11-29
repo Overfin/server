@@ -77,14 +77,14 @@ func (m *memLibraries) Browse(_ context.Context, dir string) ([]string, error) {
 }
 
 func TestLibraries(t *testing.T) {
-	p, idp, _ := newPanel(t)
+	p, _ := newPanel(t)
 	libs := &memLibraries{}
 	p.Libraries = libs
 	b := &browser{h: p.Handler(), cookies: map[string]string{}}
 	if rec := b.do("GET", "/admin/api/libraries", "", nil); rec.Code != 401 {
 		t.Fatalf("before signing in: %d", rec.Code)
 	}
-	signIn(t, b, idp, []string{"overfin-admins"})
+	signIn(t, b)
 	// None yet, and one Jellyfin lists without folders: lists, as the
 	// panel reads them.
 	if rec := b.do("GET", "/admin/api/libraries", "", nil); rec.Body.String() != `{"items":[]}`+"\n" {

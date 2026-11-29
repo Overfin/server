@@ -32,14 +32,14 @@ func (m *memJellyfin) SetJellyfinAccess(_ context.Context, open bool) (string, s
 }
 
 func TestJellyfinAccess(t *testing.T) {
-	p, idp, _ := newPanel(t)
+	p, _ := newPanel(t)
 	jf := &memJellyfin{}
 	p.Jellyfin = jf
 	b := &browser{h: p.Handler(), cookies: map[string]string{}}
 	if rec := b.do("PUT", "/admin/api/jellyfin/access", `{"open":true}`, nil); rec.Code != 401 || jf.open {
 		t.Fatalf("before signing in: %d", rec.Code)
 	}
-	signIn(t, b, idp, []string{"overfin-admins"})
+	signIn(t, b)
 
 	if rec := b.do("GET", "/admin/api/jellyfin", "", nil); !strings.Contains(rec.Body.String(), `"access":{"open":false}`) {
 		t.Errorf("closed: %s", rec.Body)

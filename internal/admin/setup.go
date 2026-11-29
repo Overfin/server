@@ -3,8 +3,6 @@ package admin
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,21 +20,15 @@ import (
 	"github.com/overfin/server/internal/theme"
 )
 
-// Setup is the first-run setup wizard, served until Overfin is set up: on
-// the control panel's address, and with managed sign-in on the site's own
-// too. One step per screen, each saved as it's done, for what's missing:
-// the default language; Overfin's own Jellyfin (SECURITY.md rule 110), which
-// it sets up if it's fresh, and otherwise shows, then takes only when its
-// administrator hands it over; TMDB's token; and with managed sign-in the
-// first admin. Only someone with the one-time code from Overfin's log can
-// use it, so nobody else can claim a fresh install.
+// Setup is the first-run setup wizard, served until Overfin is set up, on
+// the control panel's listener. One step per screen, each saved as it's
+// done, for what's missing: the default language; Overfin's own Jellyfin
+// (SECURITY.md rule 110), which it sets up if it's fresh, and otherwise
+// shows, then takes only when its administrator hands it over; TMDB's
+// token; the panel's own login; and with managed sign-in the first admin.
+// It answers private addresses only, never the internet, so nobody else
+// can reach it first and claim a fresh install: it asks for no code.
 type Setup struct {
-	// Code is the one-time code Overfin printed in its log (NewSetupCode).
-	Code string
-	// NoCode leaves the code out: the backend serves the wizard to private
-	// addresses only, never to the internet, so nobody else can reach it
-	// first (SECURITY.md, the backend's listener).
-	NoCode bool
 	// Language, when set, asks for the default language (a lang.Choices
 	// tag), and saves it.
 	Language func(ctx context.Context, tag string) error
@@ -44,9 +36,6 @@ type Setup struct {
 	// it's Overfin's (Done). Its error says what's wrong in plain words, and
 	// is shown as is. Nil when Jellyfin is set up already.
 	Jellyfin func(ctx context.Context, req JellyfinRequest) (JellyfinAnswer, error)
-	// FixedURL is Jellyfin's address when the configuration sets it:
-	// the page doesn't ask for it then.
-	FixedURL string
 	// TMDB, when set, offers TMDB's token: it tests and saves one, and says
 	// so. The step may be skipped.
 	TMDB func(ctx context.Context, token string) (string, error)
@@ -69,16 +58,14 @@ type Setup struct {
 	Done   func()
 	Logger *slog.Logger
 
-	mu       sync.Mutex
-	steps    []string        // the wizard's steps, fixed on first use
-	saved    map[string]bool // the steps done
-	failures int
-	done     bool
+	mu    sync.Mutex
+	steps []string        // the wizard's steps, fixed on first use
+	saved map[string]bool // the steps done
+	done  bool
 }
 
 // The wizard's steps, in order; those with nothing to ask are left out.
 const (
-	stepCode     = "code"
 	stepLanguage = "language"
 	stepJellyfin = "jellyfin"
 	stepTMDB     = "tmdb"
@@ -134,43 +121,11 @@ type JellyfinSurvey struct {
 	Libraries int      `json:"libraries"`
 }
 
-// setupAttempts is how many wrong codes the page takes before it stops
-// answering, until Overfin restarts with a new code.
-const setupAttempts = 10
-
-// codeAlphabet leaves out letters and digits easily mistaken for others
-// (0 and O, 1, I and L).
-const codeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-
-// NewSetupCode makes a one-time setup code such as "K7QM-2XRP".
-func NewSetupCode() string {
-	b := make([]byte, 8)
-	rand.Read(b)
-	for i := range b {
-		b[i] = codeAlphabet[int(b[i])%len(codeAlphabet)]
-	}
-	return string(b[:4]) + "-" + string(b[4:])
-}
-
-// normalizeCode accepts a code typed in lowercase, with or without its
-// dash or spaces.
-func normalizeCode(c string) string {
-	return strings.NewReplacer("-", "", " ", "").Replace(strings.ToUpper(strings.TrimSpace(c)))
-}
-
 // Handler serves the setup page, with the control panel's guards: private
 // addresses only, same-origin JSON requests.
-func (s *Setup) Handler() http.Handler { return privateOnly(s.handler(false)) }
+func (s *Setup) Handler() http.Handler { return privateOnly(s.handler()) }
 
-// PublicHandler serves the setup page on the site's own address, to
-// anyone: the one-time code is what keeps others out.
-func (s *Setup) PublicHandler() http.Handler { return s.handler(true) }
-
-// PrivateSiteHandler serves the setup page on the site's own address, to
-// private addresses only (admin.private).
-func (s *Setup) PrivateSiteHandler() http.Handler { return privateOnly(s.handler(true)) }
-
-func (s *Setup) handler(public bool) http.Handler {
+func (s *Setup) handler() http.Handler {
 	mux := http.NewServeMux()
 	ui, _ := fs.Sub(uiFiles, "dist")
 	files := http.StripPrefix("/admin/", http.FileServerFS(noListing{ui}))
@@ -196,17 +151,12 @@ func (s *Setup) handler(public bool) http.Handler {
 		for _, id := range s.stepList() {
 			steps = append(steps, step{id, s.saved[id], optional[id]})
 		}
-		// Jellyfin's address, when the configuration gives it, only to
-		// whoever has the code (it answers below): this page needs none.
-		out := map[string]any{"steps": steps, "site": public, "finished": s.done}
+		out := map[string]any{"steps": steps, "finished": s.done}
 		if s.Language != nil {
 			out["languages"] = lang.Choices
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
-	mux.HandleFunc("POST /admin/api/setup/code", s.step(func(w http.ResponseWriter, r *http.Request, _ json.RawMessage) {
-		writeJSON(w, http.StatusOK, map[string]string{"fixedUrl": s.FixedURL})
-	}))
 	mux.HandleFunc("POST /admin/api/setup/language", s.step(s.language))
 	mux.HandleFunc("POST /admin/api/setup/jellyfin", s.step(s.jellyfin))
 	mux.HandleFunc("POST /admin/api/setup/tmdb", s.step(s.tmdb))
@@ -224,9 +174,6 @@ func (s *Setup) handler(public bool) http.Handler {
 func (s *Setup) stepList() []string {
 	if s.steps == nil {
 		s.steps = nil
-		if !s.NoCode {
-			s.steps = []string{stepCode}
-		}
 		for _, st := range []struct {
 			id  string
 			ask bool
@@ -242,14 +189,11 @@ func (s *Setup) stepList() []string {
 	return s.steps
 }
 
-// step serves one of the wizard's steps: one request at a time (tests take
-// a few seconds, and codes can't be tried in parallel), each with the
-// one-time code. The handler gets the request's other fields.
+// step serves one of the wizard's steps, one request at a time (tests take
+// a few seconds). The handler gets the request's fields.
 func (s *Setup) step(next func(w http.ResponseWriter, r *http.Request, body json.RawMessage)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Code string `json:"code"`
-		}
+		var req map[string]json.RawMessage
 		body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
 		if err != nil || json.Unmarshal(body, &req) != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "That request isn't valid."})
@@ -262,21 +206,13 @@ func (s *Setup) step(next func(w http.ResponseWriter, r *http.Request, body json
 		case s.done:
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "Overfin is already set up: reload the page."})
 			return
-		case s.failures >= setupAttempts:
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{
-				"error": "Too many wrong codes: restart Overfin, and use the new code in its log."})
-			return
-		case !s.NoCode && subtle.ConstantTimeCompare([]byte(normalizeCode(req.Code)), []byte(normalizeCode(s.Code))) != 1:
-			s.failures++
-			s.Logger.Warn("setup page: wrong code", "attempts", s.failures)
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "That isn't the code in Overfin's log."})
-			return
 		}
 		next(w, r, body)
 	}
 }
 
-// decodeStep reads a step's fields; the code is allowed alongside.
+// decodeStep reads a step's fields; a "code" is allowed alongside (the
+// page still sends an empty one, from when the wizard asked for a code).
 func decodeStep(w http.ResponseWriter, body json.RawMessage, v any) bool {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(body, &fields) == nil {
@@ -533,7 +469,7 @@ func (s *Setup) finish(w http.ResponseWriter, r *http.Request, body json.RawMess
 		return
 	}
 	for _, id := range s.steps {
-		if id != stepCode && id != stepDone && !optional[id] && !s.saved[id] {
+		if id != stepDone && !optional[id] && !s.saved[id] {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": "A step isn't done yet.", "step": id})
 			return
 		}

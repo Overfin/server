@@ -170,10 +170,8 @@ type built struct {
 
 func build(cfg *config.Config, sh *shared) (*built, error) {
 	// Checked at every build, a reload's too, not only at start.
-	if backendMode {
-		if err := backendIdentity(cfg); err != nil {
-			return nil, err
-		}
+	if err := backendIdentity(cfg); err != nil {
+		return nil, err
 	}
 	logger, db, k := sh.logger, sh.db, sh.keys
 	if cfg.Mail.Enabled() {
@@ -228,7 +226,6 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 			Proof: sh.proof, Mail: sh.mailer, Emails: sh.emails, SiteURL: siteURL(cfg),
 			LoginLifetime: 30 * 24 * time.Hour, FreshFor: 5 * time.Minute, Logger: logger}
 		sessions.StepUpURL, sessions.FreshFor, sessions.SignIn = api.StepUpPath, managed.FreshFor, managed
-		sessions.Panel = sitePanel(cfg.Admin, managed.SiteAdmin)
 		signIn = append(signIn, managed)
 		identityMiddleware = func(h http.Handler) http.Handler { return ids.Middleware(managed.Middleware(h)) }
 	}
@@ -370,26 +367,9 @@ func newSite(s config.Site, gate site.Gate) (http.Handler, error) {
 }
 
 // siteURL is the site's public address, wherever a link to it is made
-// (emails, invitations, sign-in links): site.url, else the domain Overfin
-// gets a certificate for, else the identity provider's return address;
+// (emails, invitations, sign-in links): site.url, else the domain its
+// gateway gets a certificate for, else the identity provider's return address;
 // empty when none says.
-// sitePanel, with Overfin's own sign-in, tells the site where the control
-// panel is: "/admin/", on the site's own address, for an admin who can
-// reach it there. Nobody can when the panel has a listener of its own,
-// and with admin.private only those on a private address can. siteAdmin
-// says whether a request's person is an admin.
-func sitePanel(a config.Admin, siteAdmin func(*http.Request) (string, bool, bool)) func(*http.Request) string {
-	if a.Enabled() {
-		return nil
-	}
-	return func(r *http.Request) string {
-		if _, isAdmin, _ := siteAdmin(r); !isAdmin || (a.Private && !admin.FromPrivate(r)) {
-			return ""
-		}
-		return "/admin/"
-	}
-}
-
 func siteURL(cfg *config.Config) string {
 	if cfg.Site.URL != "" {
 		return strings.TrimSuffix(cfg.Site.URL, "/")
@@ -478,34 +458,6 @@ func (g *gateway) forgetTMDB(ctx context.Context) error {
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.current.Load().handler.ServeHTTP(w, r)
-}
-
-// SiteAdmin is who's signed in with managed sign-in, for the control
-// panel on the site's address (api.Managed.SiteAdmin); nobody in other
-// modes.
-// SiteOwner is api.Managed.SiteOwner; true in other modes, which have no
-// panel on the site.
-func (g *gateway) SiteOwner(r *http.Request) bool {
-	if m := g.current.Load().managed; m != nil {
-		return m.SiteOwner(r)
-	}
-	return true
-}
-
-// SiteOwnerOnSite is api.Managed.SiteOwnerOnSite, for the control panel at
-// /admin/ on the site; true in other modes.
-func (g *gateway) SiteOwnerOnSite(r *http.Request) bool {
-	if m := g.current.Load().managed; m != nil {
-		return m.SiteOwnerOnSite(r)
-	}
-	return true
-}
-
-func (g *gateway) SiteAdmin(r *http.Request) (email string, admin, fresh bool) {
-	if m := g.current.Load().managed; m != nil {
-		return m.SiteAdmin(r)
-	}
-	return "", false, false
 }
 
 // CanMail says whether Overfin's own sign-in can send emails with links:
@@ -639,12 +591,6 @@ func (g *gateway) reload(getenv func(string) string) error {
 	}
 	if cfg, err = effective(context.Background(), cfg, g.sh.db, g.sh.logger); err != nil {
 		return err
-	}
-	// The panel's listener a backend gives itself when the file names none
-	// (":8081", after the checks, which are for files) isn't in the file
-	// either: it stays, or every reload would be refused as a restart.
-	if backendMode && cfg.Admin.Listen == "" {
-		cfg.Admin.Listen = g.cfg.Admin.Listen
 	}
 	if changed := restartOnly(g.cfg, cfg); len(changed) > 0 {
 		return fmt.Errorf("these settings only change with a restart: %s", strings.Join(changed, ", "))
@@ -1202,9 +1148,6 @@ func (g *gateway) SetFeatures(ctx context.Context, f config.Features) error {
 // Jellyfin server its playbacks run on, and the key its data is sealed with.
 func restartOnly(old, new *config.Config) []string {
 	var changed []string
-	if old.Listen != new.Listen {
-		changed = append(changed, "listen")
-	}
 	if old.Storage.Path != new.Storage.Path {
 		changed = append(changed, "storage.path")
 	}
@@ -1383,7 +1326,7 @@ func adminGroup(cfg *config.Config) string {
 	if cfg.Identity.Mode == "managed" {
 		return api.ManagedAdminGroup
 	}
-	if !cfg.Admin.Enabled() || cfg.Identity.Mode != "oidc" {
+	if cfg.Identity.Mode != "oidc" {
 		return ""
 	}
 	return cfg.Admin.Group

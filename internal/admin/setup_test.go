@@ -21,7 +21,7 @@ import (
 // "down" doesn't answer; any other fails.
 func newSetup() (*Setup, *[]string) {
 	var saved []string
-	s := &Setup{Code: "K7QM-2XRP", Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	s := &Setup{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Jellyfin: func(_ context.Context, req JellyfinRequest) (JellyfinAnswer, error) {
 			ans := JellyfinAnswer{Server: JellyfinServer{ID: "srv-2", Version: "12.2.0"}}
 			switch {
@@ -66,20 +66,6 @@ func get(h http.Handler, peer string) string {
 
 const local = "127.0.0.1:50000"
 
-// Jellyfin's address, fixed by the configuration, goes only to whoever has
-// the code.
-func TestSetupFixedURLNeedsTheCode(t *testing.T) {
-	s, _ := newSetup()
-	s.FixedURL = "http://jellyfin.internal:8096"
-	h := s.Handler()
-	if got := get(h, local); strings.Contains(got, "jellyfin.internal") {
-		t.Errorf("without the code: %s", got)
-	}
-	if rec := post(h, local, "code", `{"code":"K7QM-2XRP"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "jellyfin.internal") {
-		t.Errorf("with it: %d %s", rec.Code, rec.Body)
-	}
-}
-
 func TestSetup(t *testing.T) {
 	s, saved := newSetup()
 	done := 0
@@ -99,20 +85,8 @@ func TestSetup(t *testing.T) {
 	if rec := post(h, "203.0.113.5:4000", "jellyfin", `{"code":"K7QM-2XRP","url":"http://fresh:8096"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("from the internet: %d", rec.Code)
 	}
-	if got := get(h, local); !strings.Contains(got, `"steps":[{"id":"code","done":false},{"id":"jellyfin","done":false},{"id":"done","done":false}]`) {
+	if got := get(h, local); !strings.Contains(got, `"steps":[{"id":"jellyfin","done":false},{"id":"done","done":false}]`) {
 		t.Errorf("steps: %s", got)
-	}
-
-	// The code alone, checked: lowercase, without its dash too.
-	if rec := post(h, local, "code", `{"code":"AAAA-AAAA"}`); rec.Code != http.StatusForbidden {
-		t.Errorf("wrong code: %d %s", rec.Code, rec.Body)
-	}
-	if rec := post(h, local, "code", `{"code":" k7qm2xrp "}`); rec.Code != http.StatusOK {
-		t.Errorf("right code: %d %s", rec.Code, rec.Body)
-	}
-	// Each step needs it too.
-	if rec := post(h, local, "jellyfin", `{"url":"http://fresh:8096"}`); rec.Code != http.StatusForbidden {
-		t.Errorf("no code: %d", rec.Code)
 	}
 
 	// A server that doesn't answer, one that fails: nothing is saved, and
@@ -151,7 +125,7 @@ func TestSetup(t *testing.T) {
 		t.Fatalf("finish: %d %s", rec.Code, rec.Body)
 	}
 	// Once set up, the page saves nothing more.
-	if rec := post(h, local, "code", `{"code":"K7QM-2XRP"}`); rec.Code != http.StatusConflict {
+	if rec := post(h, local, "language", `{"language":"en-US"}`); rec.Code != http.StatusConflict {
 		t.Errorf("after setup: %d", rec.Code)
 	}
 }
@@ -185,29 +159,7 @@ func TestSetupHandOver(t *testing.T) {
 	}
 }
 
-func TestSetupStopsAfterWrongCodes(t *testing.T) {
-	s, saved := newSetup()
-	h := s.Handler()
-	for range setupAttempts {
-		post(h, "127.0.0.1:1", "code", `{"code":"AAAA-AAAA"}`)
-	}
-	// Even the right code is refused now, until a restart.
-	if rec := post(h, "127.0.0.1:1", "jellyfin", `{"code":"K7QM-2XRP","url":"http://fresh:8096"}`); rec.Code != http.StatusTooManyRequests || len(*saved) != 0 {
-		t.Errorf("after %d wrong codes: %d, saved %v", setupAttempts, rec.Code, *saved)
-	}
-}
-
-func TestSetupCode(t *testing.T) {
-	for range 100 {
-		c := NewSetupCode()
-		if len(c) != 9 || c[4] != '-' || strings.ContainsAny(c, "01IOL") {
-			t.Fatalf("code %q", c)
-		}
-	}
-}
-
-// With managed sign-in, the page is on the site's own address too, and
-// also makes the first admin.
+// With managed sign-in, the page also makes the first admin.
 func TestSetupFirstAdmin(t *testing.T) {
 	s, _ := newSetup()
 	var admins []string
@@ -219,10 +171,9 @@ func TestSetupFirstAdmin(t *testing.T) {
 		admins = append(admins, email+" "+hash[:13])
 		return nil
 	}
-	h := s.PublicHandler()
-	const internet = "203.0.113.5:4000"
+	h := s.Handler()
 
-	if got := get(h, internet); !strings.Contains(got, `{"id":"admin","done":false}`) || !strings.Contains(got, `"site":true`) {
+	if got := get(h, local); !strings.Contains(got, `{"id":"admin","done":false}`) {
 		t.Errorf("what it asks: %s", got)
 	}
 	for body, want := range map[string]string{
@@ -230,36 +181,23 @@ func TestSetupFirstAdmin(t *testing.T) {
 		`{"code":"K7QM-2XRP","email":"ann@example.org","password":"long enough pw"}`: "digit",
 		`{"code":"K7QM-2XRP","email":"ann@example.org","password":"short"}`:          "10 to 256",
 	} {
-		if rec := post(h, internet, "admin", body); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), want) {
+		if rec := post(h, local, "admin", body); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
 		}
 	}
 	good := `{"code":"K7QM-2XRP","email":"ann@example.org","password":"long enough pw 1"}`
-	if rec := post(h, internet, "admin", good); rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "disk") {
+	if rec := post(h, local, "admin", good); rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "disk") {
 		t.Fatalf("admin failing: %d %s", rec.Code, rec.Body)
 	}
 	fail = false
-	if rec := post(h, internet, "admin", good); rec.Code != http.StatusNoContent {
+	if rec := post(h, local, "admin", good); rec.Code != http.StatusNoContent {
 		t.Fatalf("retry: %d %s", rec.Code, rec.Body)
 	}
 	if len(admins) != 1 || admins[0] != "ann@example.org pbkdf2-sha256" {
 		t.Errorf("admins %v", admins)
 	}
-	if rec := post(h, internet, "admin", good); rec.Code != http.StatusConflict || len(admins) != 1 {
+	if rec := post(h, local, "admin", good); rec.Code != http.StatusConflict || len(admins) != 1 {
 		t.Errorf("twice: %d, admins %v", rec.Code, admins)
-	}
-}
-
-// With admin.private, the setup page on the site is for private addresses
-// only, like the panel after it; it still says to sign in on the site.
-func TestSetupPrivateSite(t *testing.T) {
-	s, _ := newSetup()
-	h := s.PrivateSiteHandler()
-	if got := get(h, "203.0.113.5:4000"); strings.Contains(got, "steps") {
-		t.Errorf("from the internet: %s", got)
-	}
-	if got := get(h, "192.168.1.20:4000"); !strings.Contains(got, `"site":true`) {
-		t.Errorf("from the LAN: %s", got)
 	}
 }
 
@@ -358,11 +296,11 @@ func TestSetupSeerr(t *testing.T) {
 	}
 }
 
-// On the backend: no code (the wizard answers private addresses only), and
-// the control panel's own login is a step.
-func TestSetupBackendNoCodePanelLogin(t *testing.T) {
+// No code (the wizard answers private addresses only), and the control
+// panel's own login is a step.
+func TestSetupPanelLogin(t *testing.T) {
 	var made [2]string
-	s := &Setup{NoCode: true, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	s := &Setup{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		PanelLogin: func(_ context.Context, user, hash string) error { made = [2]string{user, hash}; return nil }}
 	h := s.Handler()
 	steps := get(h, local)

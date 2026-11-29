@@ -160,7 +160,7 @@ func TestCheck(t *testing.T) {
 
 func TestCheckBadConfig(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "overfin.toml")
-	os.WriteFile(cfgPath, []byte("listen = \"\"\n[jellyfin]\nurl = \"ftp://x\"\n"), 0o600)
+	os.WriteFile(cfgPath, []byte("[admin]\nlisten = \"x\"\n[jellyfin]\nurl = \"ftp://x\"\n"), 0o600)
 	var out bytes.Buffer
 	if err := checkSetup(cfgPath, env("a"), &out); err == nil {
 		t.Fatal("a bad configuration passed")

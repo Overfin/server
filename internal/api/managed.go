@@ -242,21 +242,6 @@ func (m *Managed) current(r *http.Request) (*store.Login, *store.User) {
 	return l, u
 }
 
-// SiteAdmin reports who is signed in (their email, "" for nobody), whether
-// they're an admin, and whether they confirmed it's them in the last few
-// minutes: what the control panel on the site's address lets in.
-func (m *Managed) SiteAdmin(r *http.Request) (email string, admin, fresh bool) {
-	l, u := m.current(r)
-	if u == nil || !u.Confirmed || u.MustChange {
-		return "", false, false
-	}
-	// A disabled account is out of the panel too, at once (rule 24).
-	if a, err := m.Store.AccountBySubject(r.Context(), u.Subject); err == nil && a.Disabled {
-		return u.Email, false, false
-	}
-	return u.Email, u.Admin, !l.Fresh.IsZero() && time.Since(l.Fresh) < m.FreshFor
-}
-
 // Admit lets a request for the site's pages through when the visitor is
 // signed in and allowed; a page visit by anyone else goes to the sign-in.
 func (m *Managed) Admit(w http.ResponseWriter, r *http.Request) bool {
@@ -879,48 +864,6 @@ func (m *Managed) setPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeOK(w, map[string]bool{"hasPassword": true})
-}
-
-// SiteOwner reports whether the person signed in uses, in this browser,
-// their account's owner profile (or has no account yet, or no session
-// here): only then does their login open the control panel on its own
-// listener. Whoever uses another profile here shares that login, fresh
-// for a few minutes after each sign-in (rule 82).
-func (m *Managed) SiteOwner(r *http.Request) bool {
-	return m.siteOwner(r, true)
-}
-
-// SiteOwnerOnSite is SiteOwner for the control panel at /admin/ on the
-// site's own address, where the session says which profile this browser
-// uses: without one, it's the profile a new session would start on, the
-// owner's unless a PIN protects it. So an admin signing in on the way to
-// the panel gets in, and deleting the cookie passes for the owner's only
-// where anyone here may switch to it anyway.
-func (m *Managed) SiteOwnerOnSite(r *http.Request) bool {
-	return m.siteOwner(r, false)
-}
-
-func (m *Managed) siteOwner(r *http.Request, withoutSession bool) bool {
-	_, u := m.current(r)
-	if u == nil {
-		return false
-	}
-	ctx := r.Context()
-	acct, owner, err := m.Provisioner.Find(ctx, identity.Identity{Subject: u.Subject})
-	if errors.Is(err, provision.ErrNoAccount) {
-		return true
-	}
-	if err != nil {
-		return false
-	}
-	if c, err := cookie.Get(r, CookieName); err == nil && len(c.Value) <= 64 {
-		if sess, err := m.Store.SessionByToken(ctx, c.Value); err == nil && sess.AccountID == acct.ID {
-			return sess.ActiveProfileID == owner.ID || (sess.ActiveProfileID == "" && !owner.HasPIN)
-		}
-	}
-	// No session in this browser: on the control panel's own listener,
-	// nobody uses another profile here; on the site, a new session's.
-	return withoutSession || !owner.HasPIN
 }
 
 // ownerHere says whether this browser uses the account owner's profile,

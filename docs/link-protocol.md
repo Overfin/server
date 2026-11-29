@@ -357,7 +357,7 @@ servers see only the gateway (rule 132):
    reserved block (240.0.0.0/4) and broadcast. Private ranges stay, since
    paired servers may be on a LAN (section 16 says what that allows).
    Loopback is allowed only with the gateway's `federation.allow_loopback`.
-   This is the same check a single Overfin makes on its own connections
+   This is the same check the backend makes on its own connections
    to peers (`internal/outbound`, SECURITY.md rule 136). It
    dials the address it checked (5 s), never looking it up again, and
    answers `OK`. All of it within the handshake's 15 s.

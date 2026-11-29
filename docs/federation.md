@@ -404,7 +404,7 @@ name the certificate in the configuration instead, or allow loopback.
 
 Use HTTPS when you can: the media and its ticket have only HTTPS to
 protect them. A certificate from a public authority (Let's Encrypt, as
-Overfin's own HTTPS domain or Caddy gets one) needs nothing more.
+the gateway's own HTTPS domain or Caddy gets one) needs nothing more.
 
 A certificate of your own (self-signed, or from your own authority, such
 as Caddy's `tls internal`) works too, without anything to set in most

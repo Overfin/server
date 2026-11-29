@@ -41,17 +41,18 @@ limits); apps, official or not, use only its public API. MIT, public.
   commit `internal/admin/dist` (Go embeds it; `go build` needs no Node);
   screenshots dark, light and on a phone.
 - CI (`.github/workflows/ci.yml`) runs all of the above on every push.
-- Layout: the package `overfin` (in `overfin/`) is Overfin (startup,
-  gateway, every feature built in); `cmd/overfin` is the official build
-  (Overfin plus overfin-web). No Go files at the repository's root. Some features (`internal/watchlist`, `internal/invites`,
+- Layout: the package `overfin` (in `overfin/`) is Overfin's backend
+  (startup, every feature built in); `cmd/overfin-backend` runs it with
+  overfin-web, and `cmd/overfin-gateway` is the gateway in front of it. No Go files at the repository's root. Some features (`internal/watchlist`, `internal/invites`,
   `internal/migration`) are written on the internal feature contract
   (`internal/feature`), each with its own database; there are no modules
   for others to add.
 
 ## Layout
 - `cmd/overfin-backend`, `cmd/overfin-gateway`: the entry points of the
-  two images; `cmd/overfin`: Overfin and overfin-web in one program
-- `overfin`: Overfin itself (startup, the gateway, wiring every feature)
+  two images, the only two programs
+- `overfin`: the backend itself (startup, the site's handler, wiring every
+  feature)
 - `frontend/`: the control panel and the setup page (Svelte), built into
   `internal/admin/dist`
 - `internal/server`: HTTP handler, middleware

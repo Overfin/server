@@ -22,8 +22,6 @@ func goodEnv() map[string]string {
 }
 
 const goodFile = `
-listen = ":9000"
-
 [jellyfin]
 url = "http://192.0.2.10:8096"
 
@@ -47,8 +45,8 @@ func TestLoadValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != ":9000" {
-		t.Errorf("Listen = %q, want :9000", cfg.Listen)
+	if cfg.Admin.Listen != ":8081" {
+		t.Errorf("the panel's listen = %q, want :8081 by default", cfg.Admin.Listen)
 	}
 	if cfg.Storage.Path != "/data/overfin.db" {
 		t.Errorf("default storage path not applied: %q", cfg.Storage.Path)
@@ -322,26 +320,21 @@ redirect_url = "https://example.org/api/v1/auth/callback"
 [admin]
 listen = ":8081"
 group = "overfin-admins"
-redirect_url = "http://localhost:8081/admin/auth/callback"
 `
 	if _, err := Load(writeFile(t, goodFile+oidc+ok), env(vars)); err != nil {
 		t.Fatalf("valid admin: %v", err)
 	}
 	for name, bad := range map[string]string{
-		"no oidc":               goodFile + ok,
-		"no group":              goodFile + oidc + strings.Replace(ok, `group = "overfin-admins"`, "", 1),
-		"public address":        goodFile + oidc + strings.Replace(ok, `":8081"`, `"203.0.113.5:8081"`, 1),
-		"http not on localhost": goodFile + oidc + strings.Replace(ok, "localhost:8081", "admin.example.org", 1),
-		"wrong callback":        goodFile + oidc + strings.Replace(ok, "/admin/auth/callback", "/callback", 1),
-		"cert without key":      goodFile + oidc + ok + "tls_cert = \"/a.crt\"\n",
+		"public address":   goodFile + oidc + strings.Replace(ok, `":8081"`, `"203.0.113.5:8081"`, 1),
+		"cert without key": goodFile + oidc + ok + "tls_cert = \"/a.crt\"\n",
+		"the panel's OIDC": goodFile + oidc + ok + "redirect_url = \"http://localhost:8081/admin/auth/callback\"\n",
 	} {
 		if _, err := Load(writeFile(t, bad), env(vars)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	// A private address and https are fine.
-	lan := strings.Replace(strings.Replace(ok, `":8081"`, `"192.168.1.5:8081"`, 1),
-		"http://localhost:8081", "https://admin.example.org", 1) + "tls_cert = \"/a.crt\"\ntls_key = \"/a.key\"\n"
+	lan := strings.Replace(ok, `":8081"`, `"192.168.1.5:8081"`, 1) + "tls_cert = \"/a.crt\"\ntls_key = \"/a.key\"\n"
 	if _, err := Load(writeFile(t, goodFile+oidc+lan), env(vars)); err != nil {
 		t.Errorf("LAN admin: %v", err)
 	}
@@ -360,9 +353,7 @@ client_id = "overfin"
 redirect_url = "https://example.org/api/v1/auth/callback"
 
 [admin]
-listen = ":8081"
 group = "overfin-admins"
-redirect_url = "http://localhost:8081/admin/auth/callback"
 
 [connector]
 url = "https://auth.example.org"
@@ -508,7 +499,7 @@ func TestNoFileAndHTTPS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Identity.Mode != "managed" || cfg.HTTPS.Domain != "media.example.org" || cfg.HTTPS.Listen != ":8443" ||
+	if cfg.Identity.Mode != "managed" || cfg.HTTPS.Domain != "media.example.org" ||
 		cfg.Site.URL != "https://media.example.org" {
 		t.Errorf("no file: %+v %+v %q", cfg.Identity, cfg.HTTPS, cfg.Site.URL)
 	}
@@ -529,8 +520,7 @@ func TestNoFileAndHTTPS(t *testing.T) {
 	for file, want := range map[string]string{
 		"[https]\ndomain = \"192.0.2.10\"\n":                                                     "https.domain",
 		"[https]\ndomain = \"localhost\"\n":                                                      "https.domain",
-		"listen = \":8443\"\n[https]\ndomain = \"media.example.org\"\n":                          "must differ",
-		"[https]\ndomain = \"media.example.org\"\nemail = \"x\"\n":                               "https.email",
+		"[https]\ndomain = \"media.example.org\"\nemail = \"x\"\n":                               "unknown keys",
 		"[site]\nurl = \"https://other.example.org\"\n[https]\ndomain = \"media.example.org\"\n": "site.url must be https://media.example.org",
 	} {
 		_, err := Load(writeFile(t, file), env(vars))
@@ -546,7 +536,7 @@ func TestManagedPanelListener(t *testing.T) {
 		t.Errorf("managed, panel on its own listener: %v", err)
 	}
 	for file, want := range map[string]string{
-		"[admin]\nlisten = \":8081\"\nprivate = true\n":     "don't go together",
+		"[admin]\nlisten = \":8081\"\nprivate = true\n":     "unknown keys",
 		"[admin]\nlisten = \"198.51.100.7:8081\"\n":         "private address",
 		"[admin]\nlisten = \":8081\"\ngroup = \"admins\"\n": "takes only listen",
 	} {

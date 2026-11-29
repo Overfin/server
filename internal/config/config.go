@@ -33,7 +33,6 @@ import (
 
 // Config is the whole configuration. Field tags give the TOML key names.
 type Config struct {
-	Listen   string   `toml:"listen"`
 	Jellyfin Jellyfin `toml:"jellyfin"`
 	Identity Identity `toml:"identity"`
 	Storage  Storage  `toml:"storage"`
@@ -267,27 +266,23 @@ func (c *Config) WithFeatures(f Features) (*Config, error) {
 	return &n, nil
 }
 
-// Admin is Overfin's control panel. With managed sign-in, it's at /admin/
-// on the site's address, for admins; otherwise on its own listener, never
-// on the internet (SECURITY.md rule 129), off unless Listen is set.
+// DefaultPanelListen is the control panel's address unless admin.listen
+// says.
+const DefaultPanelListen = ":8081"
+
+// Admin is Overfin's control panel and setup wizard: on the backend's own
+// listener, for private addresses only, never on the internet (SECURITY.md
+// rule 129). It has its own login, whatever sign-in the site uses.
 type Admin struct {
-	// Listen is the panel's address, e.g. ":8081" in a container whose port
-	// is published on a private address only.
+	// Listen is the panel's address, ":8081" by default, in a container
+	// whose port is published on a private address only.
 	Listen string `toml:"listen"`
-	// Group is the identity provider group whose members are admins.
+	// Group, in oidc mode, is the identity provider group whose members
+	// are the site's admins.
 	Group string `toml:"group"`
-	// RedirectURL is the panel's login callback, registered at the
-	// provider: "http://localhost:8081/admin/auth/callback" through an SSH
-	// tunnel, or an https:// address on the LAN or VPN with TLS below.
-	RedirectURL string `toml:"redirect_url"`
 	// TLSCert and TLSKey, when set, serve the panel over HTTPS.
 	TLSCert string `toml:"tls_cert"`
 	TLSKey  string `toml:"tls_key"`
-	// Private, with managed sign-in and no Listen (the panel is then at
-	// /admin/ on the site's address), keeps the panel to private
-	// addresses: LAN, VPN. With managed sign-in and Listen, the panel is
-	// only on that listener, which also serves the sign-in.
-	Private bool `toml:"private"`
 }
 
 // Connector reads people from the identity provider's own API, for the
@@ -309,22 +304,15 @@ type Connector struct {
 // digits, dots, hyphens and underscores, 50 characters at most.
 var emailPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$`)
 
-// HTTPS is Overfin serving HTTPS itself, with a certificate it gets from
-// Let's Encrypt and renews. Off unless Domain is set; then the main listen
-// address only answers Let's Encrypt's checks and sends everyone else to
-// https://Domain.
+// HTTPS is the domain the gateway serves HTTPS for, with a certificate it
+// gets from Let's Encrypt (OVERFIN_DOMAIN, given to both): the site's
+// address, https://Domain, unless site.url says otherwise.
 type HTTPS struct {
-	// Domain is the site's name, e.g. "media.example.org": it must point to
-	// this server, reachable from the internet on ports 80 and 443.
+	// Domain is the site's name, e.g. "media.example.org".
 	Domain string `toml:"domain"`
-	// Listen is where HTTPS is served, ":8443" by default: publish it as
-	// port 443 (and the main listen address as port 80).
-	Listen string `toml:"listen"`
-	// Email, optional, is Let's Encrypt's contact for this server.
-	Email string `toml:"email"`
 }
 
-// Enabled reports whether Overfin serves HTTPS itself.
+// Enabled reports whether the gateway serves HTTPS for a domain.
 func (h HTTPS) Enabled() bool { return h.Domain != "" }
 
 // domainPattern is a DNS name with at least two labels: letters, digits and
@@ -383,9 +371,6 @@ func (m *Mail) Defaults() {
 
 // Enabled reports whether a connector is configured.
 func (c Connector) Enabled() bool { return c.Kind != "" }
-
-// Enabled reports whether the control panel is on.
-func (a Admin) Enabled() bool { return a.Listen != "" }
 
 // Site is what Overfin serves besides the API, at the site's root, to
 // logged-in visitors only.
@@ -513,7 +498,6 @@ const MinKeyBytes = 32
 // defaults returns the settings used when the file leaves them out.
 func defaults() Config {
 	return Config{
-		Listen:  ":8080",
 		Storage: Storage{Path: "/data/overfin.db"},
 		// No default identity headers: they depend on the proxy, and naming
 		// them explicitly avoids trusting the wrong one by accident.
@@ -528,7 +512,6 @@ func defaults() Config {
 		OIDC:   OIDC{FreshForMinutes: 5, RecheckMinutes: 10, GroupsClaim: "groups"},
 		Wishes: Wishes{KeptDays: 60, PerDay: 10},
 		Site:   Site{Serve: "builtin", CSP: DefaultCSP},
-		HTTPS:  HTTPS{Listen: ":8443"},
 	}
 }
 
@@ -537,7 +520,7 @@ func defaults() Config {
 // defaults alone. getenv is usually os.Getenv; tests pass their own.
 //
 // Two settings may also come from the environment, for a start without a
-// file: OVERFIN_DOMAIN, the domain Overfin serves HTTPS for, and
+// file: OVERFIN_DOMAIN, the domain the gateway serves HTTPS for, and
 // OVERFIN_JELLYFIN_URL, where Overfin reaches its Jellyfin (the file's
 // https.domain and jellyfin.url win).
 func Load(path string, getenv func(string) string) (*Config, error) {
@@ -556,6 +539,8 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 	if cfg.Jellyfin.URL == "" {
 		cfg.Jellyfin.URL = strings.TrimSpace(getenv("OVERFIN_JELLYFIN_URL"))
 	}
+	// The panel is always on, at ":8081" unless the file says.
+	cfg.Admin.Listen = cmp.Or(cfg.Admin.Listen, DefaultPanelListen)
 	if cfg.HTTPS.Enabled() {
 		cfg.HTTPS.Domain = strings.ToLower(strings.TrimSuffix(cfg.HTTPS.Domain, "."))
 		if cfg.Site.URL == "" {
@@ -725,10 +710,6 @@ func (c *Config) validate() error {
 		errs = append(errs, fmt.Errorf("config: "+format, args...))
 	}
 
-	if c.Listen == "" {
-		add("listen must not be empty")
-	}
-
 	for _, pin := range c.Site.Certificates {
 		if !wire.ValidPin(pin) {
 			add("site.certificates: %q isn't a certificate's pin (base64url of the SHA-256 of its public key, 43 characters)", pin)
@@ -846,47 +827,17 @@ func (c *Config) validate() error {
 	}
 	c.settleModules(add)
 
-	if a := c.Admin; c.Identity.Mode == "managed" {
-		if a.Group != "" || a.RedirectURL != "" || a.TLSCert != "" || a.TLSKey != "" {
-			add("with managed sign-in, [admin] takes only listen (the panel on a private listener of its own) " +
-				"or private = true (the panel on the site, for private addresses only)")
-		}
-		if a.Listen != "" && a.Private {
-			add("admin.listen and admin.private don't go together: with listen, the panel is only on its own listener, " +
-				"which is always private")
-		}
-		if host, _, err := net.SplitHostPort(a.Listen); a.Listen != "" && err != nil {
-			add("admin.listen must be host:port, e.g. \":8081\"")
-		} else if ip, err := netip.ParseAddr(host); a.Listen != "" && host != "" && (err != nil || !PrivateAddr(ip)) {
-			add("admin.listen must be a private address, or none (\":8081\"): the panel is never on the internet")
-		}
-	} else if a.Private {
-		add("admin.private is for managed sign-in; the panel's own listener is always private")
+	a := c.Admin
+	if c.Identity.Mode == "managed" && (a.Group != "" || a.TLSCert != "" || a.TLSKey != "") {
+		add("with managed sign-in, [admin] takes only listen (the panel on a private listener of its own)")
 	}
-	if a := c.Admin; a.Enabled() && c.Identity.Mode != "managed" {
-		if !c.OIDC.Enabled() {
-			add("the admin panel needs the [oidc] section, for its sign-in")
-		}
-		if a.Group == "" {
-			add("admin.group is required: only its members may use the panel")
-		}
-		if host, _, err := net.SplitHostPort(a.Listen); err != nil {
-			add("admin.listen must be host:port, e.g. \":8081\"")
-		} else if ip, err := netip.ParseAddr(host); host != "" && (err != nil || !PrivateAddr(ip)) {
-			add("admin.listen must be a private address, or none (\":8081\"): the panel is never on the internet")
-		}
-		u, err := url.Parse(a.RedirectURL)
-		switch {
-		case err != nil || u.Path != "/admin/auth/callback" || u.RawQuery != "":
-			add("admin.redirect_url must be <panel address>/admin/auth/callback")
-		case u.Scheme == "http" && u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1":
-			add("admin.redirect_url may only use http:// on localhost (through an SSH tunnel); use https:// otherwise")
-		case u.Scheme != "http" && u.Scheme != "https":
-			add("admin.redirect_url must be an http:// (localhost) or https:// address")
-		}
-		if (a.TLSCert == "") != (a.TLSKey == "") {
-			add("admin.tls_cert and admin.tls_key go together")
-		}
+	if host, _, err := net.SplitHostPort(a.Listen); err != nil {
+		add("admin.listen must be host:port, e.g. \":8081\"")
+	} else if ip, err := netip.ParseAddr(host); host != "" && (err != nil || !PrivateAddr(ip)) {
+		add("admin.listen must be a private address, or none (\":8081\"): the panel is never on the internet")
+	}
+	if (a.TLSCert == "") != (a.TLSKey == "") {
+		add("admin.tls_cert and admin.tls_key go together")
 	}
 
 	switch s := c.Site; {
@@ -912,18 +863,8 @@ func (c *Config) validate() error {
 		if !domainPattern.MatchString(h.Domain) || len(h.Domain) > 253 {
 			add("https.domain must be a domain name, e.g. \"media.example.org\", got %q", h.Domain)
 		}
-		if _, _, err := net.SplitHostPort(h.Listen); err != nil {
-			add("https.listen must be host:port, e.g. \":8443\"")
-		} else if h.Listen == c.Listen {
-			add("https.listen must differ from listen, which answers Let's Encrypt's checks")
-		}
-		if h.Email != "" {
-			if a, err := mail.ParseAddress(h.Email); err != nil || a.Address != h.Email {
-				add("https.email must be an email address")
-			}
-		}
 		if u, err := url.Parse(c.Site.URL); err == nil && u.Host != h.Domain {
-			add("site.url must be https://%s, the domain Overfin serves HTTPS for", h.Domain)
+			add("site.url must be https://%s, the domain the gateway serves HTTPS for", h.Domain)
 		}
 	}
 	if m := c.Mail; m.Enabled() {
@@ -945,9 +886,6 @@ func (c *Config) validate() error {
 			if _, _, err := net.SplitHostPort(cn.Dial); err != nil {
 				add("connector.dial must be host:port")
 			}
-		}
-		if !c.Admin.Enabled() {
-			add("the connector is used by the control panel: set up [admin] too")
 		}
 		if e := cn.FirstAdmin; e != "" && (cn.Kind != "pocketid" || len(e) > 50 || !emailPattern.MatchString(e)) {
 			add("connector.first_admin is an email (letters, digits, dots, hyphens, underscores; 50 characters at most), with kind = \"pocketid\" only")
