@@ -351,7 +351,9 @@ export class Overfin {
   chooseTracks(id, choice) { return this.request('PUT', `/playback/${enc(id)}/tracks`, choice); }
   playback(id) { return this.request('GET', `/playback/${enc(id)}`); }
   currentPlayback() { return this.request('GET', '/playback/current'); }
-  reportProgress(id, report) { return this.request('POST', `/playback/${enc(id)}/progress`, report); }
+  reportProgress(id, report, { keepalive = false } = {}) {
+    return this.request('POST', `/playback/${enc(id)}/progress`, report, { keepalive });
+  }
   stopPlayback(id, positionMs, { keepalive = false } = {}) {
     return this.request('POST', `/playback/${enc(id)}/stop`, { positionMs }, { keepalive });
   }
@@ -1240,18 +1242,25 @@ export class Player {
     // starts counts start() calls: one overtaken by a newer one, or by
     // close(), stops what it started and goes no further.
     this.starts = 0;
+    // The start whose playback is attached: another one under way means
+    // a restart, whose new playback the track choices wait for (unsent).
+    this.attachedRun = 0;
+    this.unsent = {};
     this.handlers = {
       pause: () => { this.pausedAt = Date.now(); this.report(); },
       // Once it has played, whether it plays on after a restart is whether
       // it was playing, not the video's autoplay (always on in the site).
-      playing: () => { this.everPlayed = true; },
+      playing: () => { this.everPlayed = true; clearTimeout(this.stuck); },
       play: () => {
         if (this.pausedAt && Date.now() - this.pausedAt > LONG_PAUSE) this.check();
         else if (this.pausedAt) this.report(); // resumed: told at once
         this.pausedAt = 0;
       },
       timeupdate: () => { this.settled(); this.fillSubtitles(); this.watchTrial(); },
-      waiting: () => this.jumpHole(),
+      waiting: () => { this.jumpHole(); this.watchStuck(); },
+      // The data stopped coming (a direct file, the browser's own HLS):
+      // the same watch, as no error may ever come.
+      stalled: () => this.watchStuck(),
       seeking: () => { this.fillSubtitles(); this.jumpHole(); },
       seeked: () => { this.settled(); this.report(); },
       // A direct stream cut short: the browser says error, or ends the
@@ -1265,6 +1274,11 @@ export class Player {
         if (this.cutShort()) { this.fatal({ details: 'cut short' }); return; }
         this.report(); this.close(); this.options.onEnded?.();
       },
+    };
+    // The page hidden (another app, the tab in the background): the place
+    // told at once, as a hidden tab may be thrown away without a word.
+    this.hidden = () => {
+      if (globalThis.document?.visibilityState === 'hidden') this.report({}, { keepalive: true });
     };
   }
 
@@ -1352,6 +1366,10 @@ export class Player {
     this.playback = pb;
     this.attach(pb);
     for (const [event, fn] of Object.entries(this.handlers)) this.video.addEventListener(event, fn);
+    globalThis.document?.addEventListener?.('visibilitychange', this.hidden);
+    this.attachedRun = this.starts;
+    this.recovered = false;
+    this.sendChoices();
     this.timer = setInterval(() => { if (!this.video.paused) this.report(); }, progressEvery(answer.progressSeconds));
     this.trial = { at: Date.now(), fromMs: pb.positionMs || 0, done: decision.level >= LEVELS.length - 1 };
     // A file whose chosen audio isn't the one it plays by itself: that
@@ -1499,7 +1517,19 @@ export class Player {
     const Hls = this.options.Hls || globalThis.Hls;
     if (pb.stream.protocol === 'hls' && Hls && Hls.isSupported()) {
       this.hls = new Hls({ startPosition: startAt });
-      this.hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) this.mediaFailed(data.type === 'mediaError', data); });
+      this.hls.on(Hls.Events.ERROR, (_, data) => {
+        if (!data.fatal) return;
+        // A media error once a play got going: hls.js tries to recover
+        // the stream itself, once, before a new playback. In the first
+        // seconds it's the device's failure: the ladder's (mediaFailed).
+        const hls = this.hls;
+        if (data.type === 'mediaError' && !this.recovered && this.trial?.done !== false && hls?.recoverMediaError) {
+          this.recovered = true;
+          hls.recoverMediaError();
+          return;
+        }
+        this.mediaFailed(data.type === 'mediaError', data);
+      });
       this.hls.loadSource(pb.stream.url);
       this.hls.attachMedia(video);
     } else if (pb.stream.protocol === 'hls' && !video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -1524,14 +1554,14 @@ export class Player {
       now.audioTrack = id;
       now.forcedTrack = forcedFor(now.copy, id, now.subtitles || [])?.id;
       this.showSubtitles();
-      this.client.chooseTracks(now.id, { audioTrack: id }).catch(() => {});
+      this.keepChoice({ audioTrack: id });
       this.options.onStart?.(now);
       return now;
     }
     this.minLevel = 0;
-    const pb = await this.restart();
-    if (pb) this.client.chooseTracks(pb.id, { audioTrack: id }).catch(() => {});
-    return pb;
+    // Told to the playback that comes of it, or of a newer restart.
+    this.unsent.audioTrack = id;
+    return this.restart();
   }
 
   /**
@@ -1554,9 +1584,24 @@ export class Player {
   setSubtitleTrack(id) {
     this.shown = id || '';
     this.showSubtitles();
-    const pb = this.playback;
-    if (pb) this.client.chooseTracks(pb.id, { subtitleTrack: id || '' }).catch(() => {});
+    this.keepChoice({ subtitleTrack: id || '' });
     return Promise.resolve();
+  }
+
+  // keepChoice tells Overfin a track chosen, kept for the title: to the
+  // playback playing, or, while a restart is under way (an audio track, a
+  // quality, a version picked), to the one replacing it once it's there.
+  keepChoice(choice) {
+    Object.assign(this.unsent, choice);
+    this.sendChoices();
+  }
+
+  sendChoices() {
+    const pb = this.playback;
+    if (!pb || this.closed || this.attachedRun !== this.starts || !Object.keys(this.unsent).length) return;
+    const choice = this.unsent;
+    this.unsent = {};
+    this.client.chooseTracks(pb.id, choice).catch(() => {});
   }
 
   /** The subtitle track chosen, or null (forced subtitles aside). */
@@ -1727,6 +1772,24 @@ export class Player {
     }, HOLE_WAIT);
   }
 
+  // watchStuck: a video that waits, once a play got going, and never plays
+  // on (a direct file or the browser's own HLS, its connection open but no
+  // data coming: no error ever comes): after STUCK_WAIT without moving
+  // while it should play, the stream failed (fatal: the server asked,
+  // then waited for or started over). A play that hasn't moved yet is the
+  // ladder's (its own stall watch, which steps down).
+  watchStuck() {
+    clearTimeout(this.stuck);
+    const pb = this.playback;
+    const tr = this.trial;
+    if (!pb || this.closed || (tr && !tr.done && this.video.currentTime * 1000 - tr.fromMs < 500)) return;
+    const from = this.video.currentTime;
+    this.stuck = setTimeout(() => {
+      if (this.closed || pb !== this.playback || !this.shouldPlay()) return;
+      if (Math.abs(this.video.currentTime - from) < 0.5) this.fatal({ details: 'stalled' });
+    }, STUCK_WAIT);
+  }
+
   // shouldPlay: playing, or about to (autoplay waiting for its first
   // pictures: the video says paused until then).
   shouldPlay() {
@@ -1739,6 +1802,8 @@ export class Player {
     this.timer = null;
     clearTimeout(this.stall);
     clearTimeout(this.hole);
+    clearTimeout(this.stuck);
+    globalThis.document?.removeEventListener?.('visibilitychange', this.hidden);
     for (const [event, fn] of Object.entries(this.handlers)) this.video.removeEventListener(event, fn);
     if (this.hls) { this.hls.destroy(); this.hls = null; }
   }
@@ -1751,10 +1816,10 @@ export class Player {
     if (id) this.client.stopPlayback(id, this.positionMs).catch(() => {});
   }
 
-  report(extra = {}) {
+  report(extra = {}, options) {
     const pb = this.playback;
     if (!pb || this.closed) return;
-    this.client.reportProgress(pb.id, { positionMs: this.positionMs, paused: this.video.paused, ...extra })
+    this.client.reportProgress(pb.id, { positionMs: this.positionMs, paused: this.video.paused, ...extra }, options)
       .catch((err) => this.gone(pb, err));
   }
 
@@ -2157,6 +2222,9 @@ const TRIAL_STALL = 15_000;
 // seconds ahead jumps to them (jumpHole).
 const HOLE_WAIT = 1_500;
 const HOLE_JUMP = 15;
+// A stream waiting this long without moving, after its first seconds,
+// failed (watchStuck).
+const STUCK_WAIT = 20_000;
 
 // silent says whether the browser decoded no audio at all of what played:
 // Firefox's mozHasAudio, Chromium's and Safari's decoded byte count; false

@@ -840,7 +840,7 @@ export class Overfin {
   previews(titleId: string, versionId: string): Promise<{ ticket: string; etag: string }>;
   playback(id: string): Promise<Playback>;
   currentPlayback(): Promise<Playback>;
-  reportProgress(id: string, report: { positionMs: number; paused?: boolean; ended?: boolean }): Promise<null>;
+  reportProgress(id: string, report: { positionMs: number; paused?: boolean; ended?: boolean }, options?: { keepalive?: boolean }): Promise<null>;
   stopPlayback(id: string, positionMs: number, options?: { keepalive?: boolean }): Promise<null>;
   play(video: HTMLVideoElement, titleId: string, options?: PlayerOptions): Promise<Player>;
   /** Every language Overfin names, each in itself (the names tracks have). */

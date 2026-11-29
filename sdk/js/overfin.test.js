@@ -1288,3 +1288,105 @@ test("a stream cut short ends more than 5 s before its title's end; the title's 
   player.playback = null;
   assert.equal(player.cutShort(), false);
 });
+
+test('track choices picked during a restart are told to the playback that comes of it', async () => {
+  let n = 0;
+  const calls = fakeServer({
+    'GET /api/v1/titles/title_movie_tmdb_1': () => [200, plainPage()],
+    'POST /api/v1/playback': (_, body) => [201, answer(++n, body)],
+    'PUT /api/v1/playback/pb2/tracks': () => [204, null],
+    'POST /api/v1/playback/pb2/stop': () => [204, null],
+  });
+  const player = await new Overfin().play(fakeVideo(), 'title_movie_tmdb_1', { startMs: 0, env: chrome() });
+  // An audio track, then a quality at once (overtaking the audio's
+  // restart), and subtitles while it starts.
+  const audio = player.setAudioTrack('a1');
+  const quality = player.setMaxBitrate(4000);
+  player.setSubtitleTrack('s2');
+  await Promise.all([audio, quality]);
+  await settle();
+  const told = calls.filter((c) => c.url.endsWith('/tracks'));
+  assert.deepEqual(told.map((c) => [c.url, c.body]), [['/api/v1/playback/pb2/tracks', { audioTrack: 'a1', subtitleTrack: 's2' }]]);
+  await player.close();
+});
+
+test('a stream that waits for ever once it played starts over at the same place', async (t) => {
+  const { calls } = playbackServer();
+  const video = fakeVideo();
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env: chrome() });
+  player.trial.done = true; // its first seconds went well
+  video.currentTime = 120;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  video.emit('waiting');
+  t.mock.timers.tick(19_000);
+  video.emit('playing'); // it went on: nothing
+  video.emit('stalled');
+  t.mock.timers.tick(20_000);
+  t.mock.timers.reset();
+  await settle();
+  const started = calls.filter((c) => c.method === 'POST' && c.url === '/api/v1/playback').map((c) => c.body.startPositionMs);
+  assert.deepEqual(started, [0, 120000]);
+  await player.close();
+});
+
+test('a paused stream that waits is left alone', async (t) => {
+  const { calls } = playbackServer();
+  const video = fakeVideo();
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env: chrome() });
+  player.trial.done = true;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  video.emit('waiting');
+  video.paused = true;
+  t.mock.timers.tick(30_000);
+  t.mock.timers.reset();
+  await settle();
+  assert.equal(calls.filter((c) => c.method === 'POST' && c.url === '/api/v1/playback').length, 1);
+  await player.close();
+});
+
+test('a media error once a play got going: hls.js recovers it once, then a new playback', async () => {
+  const state = { started: [], gone: null };
+  hlsServer(state);
+  const video = fakeVideo();
+  const seen = [];
+  const Hls = fakeHls(video, seen);
+  let recovered = 0;
+  Hls.prototype.recoverMediaError = () => { recovered++; };
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env: chrome(), Hls, fallbacks: null });
+  player.trial.done = true;
+  video.currentTime = 60;
+  seen.current.fail(null, { fatal: true, type: 'mediaError', details: 'bufferAppendError' });
+  await settle();
+  assert.equal(recovered, 1);
+  assert.deepEqual(state.started, [0]);
+  seen.current.fail(null, { fatal: true, type: 'mediaError', details: 'bufferAppendError' });
+  await settle();
+  assert.equal(recovered, 1);
+  assert.deepEqual(state.started, [0, 60000]);
+  await player.close();
+});
+
+test('the page hidden: the place is told at once, so it outlives the tab', async () => {
+  playbackServer();
+  const api = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = (url, init = {}) => { sent.push({ url, keepalive: init.keepalive }); return api(url, init); };
+  const env = chrome(); // which sets a document of its own
+  const listeners = {};
+  const realDocument = globalThis.document;
+  globalThis.document = {
+    visibilityState: 'visible',
+    addEventListener(ev, fn) { (listeners[ev] ||= new Set()).add(fn); },
+    removeEventListener(ev, fn) { listeners[ev]?.delete(fn); },
+  };
+  const video = fakeVideo();
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env });
+  video.currentTime = 300;
+  globalThis.document.visibilityState = 'hidden';
+  for (const fn of listeners.visibilitychange || []) fn();
+  await settle();
+  assert.deepEqual(sent.filter((c) => c.url.endsWith('/progress')), [{ url: '/api/v1/playback/pb1/progress', keepalive: true }]);
+  await player.close();
+  assert.equal(listeners.visibilitychange.size, 0, 'no longer listened to once closed');
+  globalThis.document = realDocument;
+});
