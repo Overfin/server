@@ -200,11 +200,15 @@ func readAnswer(r io.Reader) ([][]byte, int, error) {
 	if n > maxWidths {
 		return nil, 0, errors.New("too many outputs")
 	}
+	// The whole answer is held to what one request may send: a worker
+	// can't make the backend take more.
 	outs := make([][]byte, n)
+	left := uint32(maxRaw)
 	for i := range outs {
-		if outs[i], err = readBytes(r, maxRaw); err != nil {
+		if outs[i], err = readBytes(r, left); err != nil {
 			return nil, 0, err
 		}
+		left -= uint32(len(outs[i]))
 	}
 	switch status {
 	case statusMade:
@@ -237,6 +241,7 @@ type Pool struct {
 	idle    chan *worker
 	slots   chan struct{}
 	timeout time.Duration
+	env     []string // a worker's environment past workerEnv: tests' only
 }
 
 // Workers makes a pool of n workers, each this program started again as a
@@ -252,7 +257,10 @@ func Workers(n int, logger *slog.Logger) (*Pool, error) {
 
 func (p *Pool) start() (*worker, error) {
 	cmd := exec.Command(p.program)
-	cmd.Env = append(os.Environ(), workerEnv+"=1")
+	// Nothing of the backend's environment (its secret key, Jellyfin's
+	// admin key, TMDB's token…): a worker needs none of it, so a picture
+	// that took one over finds none there.
+	cmd.Env = append([]string{workerEnv + "=1"}, p.env...)
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	in, err := cmd.StdinPipe()
@@ -301,6 +309,9 @@ func (p *Pool) Transform(raw []byte, widths []int, contentType string) ([][]byte
 	}()
 	select {
 	case r := <-done:
+		if r.err == nil && len(r.outs) != len(widths) {
+			r.err = fmt.Errorf("%d images for %d widths", len(r.outs), len(widths))
+		}
 		if r.err != nil && !errors.Is(r.err, ErrUnsafe) {
 			// The worker crashed or answered nonsense: it goes, and the
 			// image with it.

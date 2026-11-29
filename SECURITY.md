@@ -925,10 +925,13 @@ anyone. Paired servers are not trusted at all (rule 94).
 133. With an identity provider, its callback reaches the gateway and
      passes over the link; the code exchange, the client secret and the
      provider's tokens stay at the backend.
-134. Images from outside (TMDB, Jellyfin, uploads) are decoded on the
-     backend in worker processes, each capped at 1 GiB of memory and 30
-     seconds an image; a worker that fails is replaced and its image
-     refused.
+134. Images from outside (TMDB, Jellyfin, uploads, paired servers'
+     preview sheets) are decoded on the backend in worker processes, each
+     capped at 1 GiB of memory and 30 seconds an image, started with none
+     of the backend's environment (no key, no token); a worker that fails,
+     or answers other than one image per size asked, is replaced and its
+     image refused. A TMDB image refused (none there, or a bad one) is
+     not asked for again for a week.
 135. When the backend is out of reach or being updated, the gateway says
      so to visitors in its own page, in their language, without naming
      what's behind it.

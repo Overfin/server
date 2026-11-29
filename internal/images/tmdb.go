@@ -248,11 +248,29 @@ func contentTypeOf(typ string) string {
 // checked, no wider than the largest width served of its type, encoded
 // again. TMDB's largest ready-made size stands in for an original Overfin
 // doesn't take (over MaxDimension, or WebP whatever its name says).
+//
+// An image TMDB has none of, or only a bad one of (one no worker could
+// make in time, say), is refused for refusedAgain without asking TMDB
+// again: by Keep's passes and by visitors' requests alike, so one bad
+// poster can't have every visitor download it and hold a decode slot.
 func (p *Pipeline) fetchOriginal(ctx context.Context, ref TMDBRef, slots chan struct{}) ([]byte, error) {
 	ladder := ladders[ref.Type]
 	if len(ladder) == 0 {
 		return nil, ErrInvalid
 	}
+	key := ref.Type + ref.Path
+	if err := p.refused.lately(key); err != nil {
+		return nil, err
+	}
+	data, err := p.makeOriginal(ctx, ref, ladder, slots)
+	if errors.Is(err, ErrHidden) || errors.Is(err, ErrUnsafe) {
+		p.refused.add(key, err)
+	}
+	return data, err
+}
+
+// makeOriginal is fetchOriginal's work, its refusals not remembered.
+func (p *Pipeline) makeOriginal(ctx context.Context, ref TMDBRef, ladder []int, slots chan struct{}) ([]byte, error) {
 	raw, err := p.download(ctx, ref, "original")
 	if err != nil {
 		return nil, err
@@ -278,7 +296,8 @@ func (p *Pipeline) fetchOriginal(ctx context.Context, ref TMDBRef, slots chan st
 }
 
 // download fetches a TMDB image at one of TMDB's sizes, as it is: at most
-// jellyfin.MaxImageBytes (ErrUnsafe beyond), ErrHidden when TMDB has none.
+// jellyfin.MaxImageBytes (ErrUnsafe beyond), ErrHidden when TMDB has none
+// (404); any other answer is an error of the moment, not a refusal.
 func (p *Pipeline) download(ctx context.Context, ref TMDBRef, size string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tmdbImageBase+size+ref.Path, nil)
 	if err != nil {
@@ -291,7 +310,10 @@ func (p *Pipeline) download(ctx context.Context, ref TMDBRef, size string) ([]by
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		io.Copy(io.Discard, io.LimitReader(res.Body, 1<<20))
-		return nil, ErrHidden
+		if res.StatusCode == http.StatusNotFound {
+			return nil, ErrHidden
+		}
+		return nil, fmt.Errorf("images: TMDB answered %d", res.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, jellyfin.MaxImageBytes+1))
 	if err != nil {

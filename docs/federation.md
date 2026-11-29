@@ -316,7 +316,9 @@ Each pairing has its own limits, set by the server that shares:
   (repackaged, or only its sound converted) counts as a stream only.
 - **Bitrate**: an optional ceiling.
 - **Downloads**: how many of your files the other server may download at
-  the same time to keep (none at first), how many a day, and how fast.
+  the same time to keep (none at first), how many a day, and how fast:
+  each download is paced, at 10,000 kbps (10 Mbit/s) when you allow
+  downloads and leave the speed at 0.
 - **Scans**: how many of your files a day the other server may read for
   its own checks (none at first).
 

@@ -153,8 +153,8 @@ type refusedJSON struct {
 // per pool, never for the whole server (D13): streams at once,
 // transcodes among them, the bitrate cap; downloads at once (0: none,
 // the default), downloads a day (0: no daily cap besides that), each
-// download's speed cap (0: none); scans a day (0: no scan access, the
-// default).
+// download's speed cap (0 with downloads allowed: defaultDownloadKbps);
+// scans a day (0: no scan access, the default).
 type limitsJSON struct {
 	Streams         int `json:"streams"`
 	Transcodes      int `json:"transcodes"`
@@ -170,14 +170,26 @@ func limitsOf(l msfp.Limits) limitsJSON {
 		Downloads: l.Downloads, DownloadsPerDay: l.DownloadsPerDay, DownloadKbps: l.DownloadKbps, ScansPerDay: l.ScansPerDay}
 }
 
-// limits are the panel's numbers as the engine's limits.
+// defaultDownloadKbps is each download's speed when downloads are
+// allowed and no speed is given: transfers are always paced (the engine
+// paces only a speed set), 10 Mbit/s, which leaves a home connection's
+// upload room for streams and still saves an 8 GB film in under two
+// hours.
+const defaultDownloadKbps = 10_000
+
+// limits are the panel's numbers as the engine's limits; downloads
+// allowed with no speed get defaultDownloadKbps.
 func (l limitsJSON) limits() msfp.Limits {
+	speed := l.DownloadKbps
+	if l.Downloads > 0 && speed == 0 {
+		speed = defaultDownloadKbps
+	}
 	return msfp.Limits{Streams: l.Streams, Transcodes: l.Transcodes, BitrateKbps: l.BitrateKbps,
-		Downloads: l.Downloads, DownloadsPerDay: l.DownloadsPerDay, DownloadKbps: l.DownloadKbps, ScansPerDay: l.ScansPerDay}
+		Downloads: l.Downloads, DownloadsPerDay: l.DownloadsPerDay, DownloadKbps: speed, ScansPerDay: l.ScansPerDay}
 }
 
 // limitsDetail says what the panel's limits may be.
-const limitsDetail = "Streams and transcodes go from 0 to 1,000, with no more transcodes than streams; the bitrate and download speed caps from 0 (none) to 1,000,000 kbps; downloads at once from 0 (none) to 1,000, a day from 0 (no daily cap) to 10,000; scans a day from 0 (none) to 1,000,000."
+const limitsDetail = "Streams and transcodes go from 0 to 1,000, with no more transcodes than streams; the bitrate cap from 0 (none) to 1,000,000 kbps, the download speed cap from 0 (10,000 kbps when downloads are allowed) to 1,000,000 kbps; downloads at once from 0 (none) to 1,000, a day from 0 (no daily cap) to 10,000; scans a day from 0 (none) to 1,000,000."
 
 // stamp is t for the panel, "" for the zero time (never).
 func stamp(t time.Time) string {
