@@ -47,6 +47,11 @@ type Store struct {
 	details detailsCache
 	// gone is the keys of TMDB IDs TMDB removed (gone.go).
 	gone goneCache
+	// path is the database's file ("" for one opened without, in tests);
+	// backup is the copy made of it before migrating, if one was
+	// (backup.go).
+	path   string
+	backup string
 }
 
 // Open opens (or creates) the database at path and applies any pending
@@ -68,7 +73,7 @@ func Open(ctx context.Context, path string, box *seal.Box) (*Store, error) {
 	// scale.
 	db.SetMaxOpenConns(1)
 
-	s := &Store{db: db, read: db, box: box, now: time.Now}
+	s := &Store{db: db, read: db, box: box, now: time.Now, path: path}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err
@@ -119,7 +124,17 @@ func (s *Store) migrate(ctx context.Context) error {
 	// an older Overfin means restoring the database copied before the
 	// newer one first ran.
 	if current > len(names) {
-		return fmt.Errorf("store: the database is at schema %d, newer than this Overfin knows (%d): run the Overfin that migrated it, or restore the database copied before it ran", current, len(names))
+		return fmt.Errorf("store: the database is at schema %d, newer than this Overfin knows (%d): run the Overfin that migrated it, or restore the database copied before it ran (%s)", current, len(names), backupHint(s.path))
+	}
+	// A database with migrations to run is copied first: one that fails
+	// leaves it newer than the Overfin it came from, which refuses it, and
+	// the copy is the way back. A new database has nothing to lose.
+	if current > 0 && current < len(names) && s.path != "" {
+		copied, err := backupDatabase(ctx, s.db, s.path, current, s.now())
+		if err != nil {
+			return fmt.Errorf("store: copying the database before migrating it, so nothing was migrated: %w", err)
+		}
+		s.backup = copied
 	}
 	for i, name := range names {
 		version := i + 1 // 001_… is version 1, and so on

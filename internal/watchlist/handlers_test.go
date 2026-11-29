@@ -50,7 +50,7 @@ func (b backend) TitleOfItem(_ context.Context, id string) (string, error) { ret
 // removing; what it can't see left out of the list, kept in its export.
 func TestHandlers(t *testing.T) {
 	ctx := context.Background()
-	db, err := store.OpenModule(ctx, "watchlist", filepath.Join(t.TempDir(), "w.db"), Feature{}.Info().Migrations)
+	db, err := store.OpenModule(ctx, "watchlist", filepath.Join(t.TempDir(), "w.db"), Feature{}.Info().Migrations, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

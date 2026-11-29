@@ -124,6 +124,15 @@ Back up first (below): Overfin migrates its database by itself when it
 starts, and a migrated database doesn't go back to an older Overfin. The
 backup is the way back.
 
+Overfin also copies each database it's about to migrate, the core's and
+each module's, next to it in the `data` volume
+(`overfin.db.<date>-<time>.schema<N>.backup`, and the same for
+`modules/*.db`), logs the copy, and keeps the last 3 of each. If the copy
+can't be made, it migrates nothing and doesn't start. To go back to the
+Overfin you came from: stop the stack, replace the database with its copy
+(named as the database, without the date and `.backup`; delete its `-wal`
+and `-shm` files), and run the older version.
+
 Set the new `OVERFIN_VERSION` (or take the release's `compose.yaml`,
 copying over your media lines and your GPU), then
 `docker compose pull && docker compose up -d`. A `compose.yaml` that still

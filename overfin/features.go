@@ -76,7 +76,7 @@ func openModules(ctx context.Context, db *store.Store, storagePath string, logge
 	for _, m := range modules {
 		info := m.Info()
 		path := filepath.Join(dir, info.Name+".db")
-		mdb, err := store.OpenModule(ctx, info.Name, path, info.Migrations)
+		mdb, err := store.OpenModule(ctx, info.Name, path, info.Migrations, logger)
 		if err != nil {
 			closeModules(dbs)
 			return nil, err

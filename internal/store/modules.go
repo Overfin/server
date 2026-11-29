@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Modules keep their data in databases of their own: a module only ever
@@ -17,17 +19,23 @@ import (
 
 // OpenModule opens (or creates) a module's own database at path, with the
 // same settings as the core's, and applies its migrations (001_….sql,
-// 002_….sql…) that haven't run yet, each in its own transaction.
-func OpenModule(ctx context.Context, module, path string, migrations fs.FS) (*sql.DB, error) {
+// 002_….sql…) that haven't run yet, each in its own transaction. A
+// database with migrations to run is copied first, like the core's
+// (backup.go), and the copy logged to logger (nil: not logged).
+func OpenModule(ctx context.Context, module, path string, migrations fs.FS, logger *slog.Logger) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", "file:"+path+
 		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=temp_store(2)")
 	if err != nil {
 		return nil, fmt.Errorf("store: module %s: %w", module, err)
 	}
 	db.SetMaxOpenConns(1)
-	if err := migrateModule(ctx, db, module, migrations); err != nil {
+	copied, err := migrateModule(ctx, db, module, path, migrations, time.Now())
+	if err != nil {
 		db.Close()
 		return nil, err
+	}
+	if copied != "" && logger != nil {
+		logger.Info("a module's database copied before migrating it", "module", module, "copy", copied)
 	}
 	return db, nil
 }
@@ -35,18 +43,19 @@ func OpenModule(ctx context.Context, module, path string, migrations fs.FS) (*sq
 var moduleMigrationName = regexp.MustCompile(`^(\d{3})_[a-z0-9_]+\.sql$`)
 
 // migrateModule applies a module's migrations; the database's user_version
-// counts those applied.
-func migrateModule(ctx context.Context, db *sql.DB, module string, migrations fs.FS) error {
+// counts those applied. It returns the copy made of the database at path
+// before migrating it, or "" when nothing needed migrating.
+func migrateModule(ctx context.Context, db *sql.DB, module, path string, migrations fs.FS, now time.Time) (string, error) {
 	if migrations == nil {
-		return nil
+		return "", nil
 	}
 	var current int
 	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&current); err != nil {
-		return fmt.Errorf("store: module %s: reading its schema version: %w", module, err)
+		return "", fmt.Errorf("store: module %s: reading its schema version: %w", module, err)
 	}
 	entries, err := fs.ReadDir(migrations, ".")
 	if err != nil {
-		return fmt.Errorf("store: module %s migrations: %w", module, err)
+		return "", fmt.Errorf("store: module %s migrations: %w", module, err)
 	}
 	var names []string
 	for _, e := range entries {
@@ -56,35 +65,45 @@ func migrateModule(ctx context.Context, db *sql.DB, module string, migrations fs
 	}
 	sort.Strings(names)
 	if current > len(names) {
-		return fmt.Errorf("store: module %s's database is at schema %d, newer than this Overfin knows (%d): run the Overfin that migrated it, or restore the database copied before it ran", module, current, len(names))
+		return "", fmt.Errorf("store: module %s's database is at schema %d, newer than this Overfin knows (%d): run the Overfin that migrated it, or restore the database copied before it ran (%s)", module, current, len(names), backupHint(path))
+	}
+	for i, name := range names {
+		m := moduleMigrationName.FindStringSubmatch(name)
+		if m == nil || m[1] != fmt.Sprintf("%03d", i+1) {
+			return "", fmt.Errorf("store: module %s migration %s is misnamed or out of sequence", module, name)
+		}
+	}
+	// Copied first, as the core's is (migrate).
+	var copied string
+	if current > 0 && current < len(names) {
+		copied, err = backupDatabase(ctx, db, path, current, now)
+		if err != nil {
+			return "", fmt.Errorf("store: module %s: copying its database before migrating it, so nothing was migrated: %w", module, err)
+		}
 	}
 	for i, name := range names {
 		version := i + 1
-		m := moduleMigrationName.FindStringSubmatch(name)
-		if m == nil || m[1] != fmt.Sprintf("%03d", version) {
-			return fmt.Errorf("store: module %s migration %s is misnamed or out of sequence", module, name)
-		}
 		if version <= current {
 			continue
 		}
 		body, err := fs.ReadFile(migrations, name)
 		if err != nil {
-			return err
+			return "", err
 		}
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil {
-			return err
+			return "", err
 		}
 		// PRAGMA can't take a parameter; version is a number we made.
 		if _, err := tx.ExecContext(ctx, string(body)+fmt.Sprintf(";\nPRAGMA user_version = %d;", version)); err != nil {
 			tx.Rollback()
-			return fmt.Errorf("store: module %s, applying %s: %w", module, name, err)
+			return "", fmt.Errorf("store: module %s, applying %s: %w", module, name, err)
 		}
 		if err := tx.Commit(); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return copied, nil
 }
 
 // MoveModuleTables moves a module's tables from the core's database, where

@@ -323,6 +323,9 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
+	if copied := db.Backup(); copied != "" {
+		logger.Info("the database copied before migrating it", "copy", copied)
+	}
 	logger.Info("database ready", "path", cfg.Storage.Path)
 	// Requests are gone: those still open become wishes, once.
 	if err := api.CopyRequests(context.Background(), db); err != nil {

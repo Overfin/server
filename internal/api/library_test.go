@@ -511,7 +511,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 	dbs := map[string]*sql.DB{}
 	moduleDB := func(m feature.Feature) *sql.DB {
 		db, err := store.OpenModule(context.Background(), m.Info().Name,
-			filepath.Join(t.TempDir(), m.Info().Name+".db"), m.Info().Migrations)
+			filepath.Join(t.TempDir(), m.Info().Name+".db"), m.Info().Migrations, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -287,13 +287,13 @@ func TestModuleMigrations(t *testing.T) {
 		"002_second.sql": {Data: []byte(`ALTER TABLE demo_things ADD COLUMN note TEXT;`)},
 	}
 	for i := 0; i < 2; i++ { // twice: the second run applies nothing
-		db, err := OpenModule(ctx, "demo", path, m)
+		db, err := OpenModule(ctx, "demo", path, m, nil)
 		if err != nil {
 			t.Fatalf("run %d: %v", i, err)
 		}
 		db.Close()
 	}
-	db, _ := OpenModule(ctx, "demo", path, m)
+	db, _ := OpenModule(ctx, "demo", path, m, nil)
 	defer db.Close()
 	if _, err := db.Exec(`INSERT INTO demo_things (id, note) VALUES ('a', 'b')`); err != nil {
 		t.Errorf("table not migrated: %v", err)
@@ -301,11 +301,11 @@ func TestModuleMigrations(t *testing.T) {
 	// An older Overfin, knowing only the first migration, refuses the
 	// database the newer one migrated.
 	older := fstest.MapFS{"001_first.sql": m["001_first.sql"]}
-	if _, err := OpenModule(ctx, "demo", path, older); err == nil || !strings.Contains(err.Error(), "newer") {
+	if _, err := OpenModule(ctx, "demo", path, older, nil); err == nil || !strings.Contains(err.Error(), "newer") {
 		t.Errorf("an older Overfin on a newer module database: %v", err)
 	}
 	bad := fstest.MapFS{"002_skip.sql": {Data: []byte(`SELECT 1;`)}}
-	if _, err := OpenModule(ctx, "other", filepath.Join(t.TempDir(), "other.db"), bad); err == nil {
+	if _, err := OpenModule(ctx, "other", filepath.Join(t.TempDir(), "other.db"), bad, nil); err == nil {
 		t.Error("an out-of-sequence migration was accepted")
 	}
 }
@@ -315,7 +315,7 @@ func TestModuleDatabaseIsItsOwn(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)
 	s.CreateAccount(ctx, "subject", owner("1"))
-	db, err := OpenModule(ctx, "demo", filepath.Join(t.TempDir(), "demo.db"), nil)
+	db, err := OpenModule(ctx, "demo", filepath.Join(t.TempDir(), "demo.db"), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestMoveModuleTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "demo.db")
-	db, err := OpenModule(ctx, "demo", path, m)
+	db, err := OpenModule(ctx, "demo", path, m, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

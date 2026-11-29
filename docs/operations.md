@@ -3,6 +3,12 @@
 - **`overfin -check`** (with Docker: `docker exec overfin-backend /overfin-backend -check`) tests the configuration and what it points to (the
   secret key, Jellyfin, the identity provider) and says in plain words
   what's wrong, changing nothing.
+- **Before migrating**: when an update brings database migrations, Overfin
+  first copies the database next to it
+  (`overfin.db.<date>-<time>.schema<N>.backup`, the same for each module's
+  database in `modules/`), logs it (`the database copied before migrating
+  it`), and keeps the last 3. A copy that fails stops it before anything is
+  migrated. A copy holds what the database holds: keep it as private.
 - **`SIGHUP`** reloads the configuration without dropping playbacks. Changing
   a setting that needs a restart refuses the whole reload: what's running
   stays.
