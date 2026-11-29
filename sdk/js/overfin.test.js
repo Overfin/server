@@ -813,6 +813,178 @@ test('a direct stream cut short is not the end of the title: it starts over at t
   await player.close();
 });
 
+// ---- The buffer bridge ----------------------------------------------------------
+
+// hls.js 1.6 and later, as far as a bridge sees it: an instance hands its
+// MediaSource (and the buffer in it) on with transferMedia; destroyed
+// without having done so, it resets the video.
+function transferringHls(video, seen) {
+  return class {
+    static Events = { ERROR: 'hlsError' };
+    static isSupported() { return true; }
+    constructor(config) { this.config = config; seen.push(this); }
+    on(event, fn) { this.fail = fn; }
+    loadSource(url) { this.url = url; }
+    attachMedia(media) { this.media = media; }
+    stopLoad() { this.stopped = true; }
+    transferMedia() { this.transferred = { media: video, mediaSource: {}, tracks: {} }; return this.transferred; }
+    destroy() { this.destroyed = true; if (!this.transferred) video.currentTime = 0; }
+  };
+}
+
+const expired = [410, { type: 'playback-expired', status: 410 }];
+
+async function bridged(more = {}) {
+  const state = { started: [], gone: null };
+  const calls = hlsServer(state);
+  const video = fakeVideo();
+  const seen = [];
+  const errors = [];
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', {
+    startMs: 0, env: chrome(), Hls: transferringHls(video, seen), onError: (e) => errors.push(e), ...more,
+  });
+  player.everPlayed = true;
+  const plays = () => calls.filter((c) => c.method === 'POST' && c.url === '/api/v1/playback');
+  return { state, calls, video, seen, errors, player, plays };
+}
+
+test('bridge: a playback gone with media buffered ahead plays on; the new one starts at the buffer\'s end and takes over its MediaSource', async () => {
+  const { state, video, seen, errors, player, plays } = await bridged();
+  video.currentTime = 50;
+  video.buffered = ranges([[0, 80.4]]);
+  state.gone = expired;
+  video.emit('seeked'); // reports progress, which finds the playback gone
+  await settle();
+  assert.deepEqual(state.started, [0, 80400], 'asked from the buffer\'s end, not the video\'s place');
+  assert.equal(plays()[1].body.replaces, 'pb1');
+  const [old, next] = seen;
+  assert.ok(old.stopped, 'the old stream loads no more');
+  assert.equal(next.media, old.transferred, 'the new stream feeds the same MediaSource');
+  assert.ok(old.destroyed);
+  assert.equal(next.config.startPosition, 50, 'from where the video is: no seek ahead');
+  assert.equal(video.currentTime, 50, 'never reset');
+  assert.equal(player.playback.id, 'pb2');
+  assert.equal(player.positionMs, 50000);
+  assert.equal(player.trial.done, true, 'not the ladder\'s: it plays as before');
+  // The old stream's errors are no longer listened to.
+  old.fail(null, { fatal: true, type: 'networkError', details: 'fragLoadError' });
+  await settle();
+  assert.equal(plays().length, 2);
+  assert.deepEqual(errors, []);
+  await player.close();
+});
+
+test('bridge: resumed past the pause limit, the buffer plays at once and the new playback starts after it', async () => {
+  const { state, video, seen, player, plays } = await bridged();
+  video.currentTime = 800;
+  video.buffered = ranges([[700, 830]]);
+  video.pause();
+  video.emit('pause');
+  state.gone = expired;
+  video.emit('seeked'); // a report while paused finds it gone: nothing more
+  await settle();
+  assert.equal(plays().length, 1);
+  video.paused = false;
+  video.emit('play');
+  await settle();
+  assert.deepEqual(state.started, [0, 830000]);
+  assert.equal(seen[1].media, seen[0].transferred);
+  assert.equal(video.currentTime, 800);
+  await player.close();
+});
+
+test('bridge: a stream hls.js gave up on (the network) with the playback alive is bridged; a media failure starts over', async () => {
+  const { state, video, seen, player } = await bridged();
+  player.trial.done = true;
+  video.currentTime = 60;
+  video.buffered = ranges([[0, 75]]);
+  seen[0].fail(null, { fatal: true, type: 'networkError', details: 'fragLoadError' });
+  await settle();
+  assert.deepEqual(state.started, [0, 75000]);
+  assert.equal(seen[1].media, seen[0].transferred);
+  // The new stream's media fails (recovered once, then for good).
+  seen[1].recoverMediaError = () => {};
+  seen[1].fail(null, { fatal: true, type: 'mediaError', details: 'bufferAppendError' });
+  seen[1].fail(null, { fatal: true, type: 'mediaError', details: 'bufferAppendError' });
+  await settle();
+  assert.deepEqual(state.started, [0, 75000, 60000], 'from where the video is');
+  assert.equal(seen[2].media, video, 'a new MediaSource');
+  await player.close();
+});
+
+test('no bridge without enough buffered ahead, with the title buffered to its end, or for a track or quality change', async () => {
+  const { state, video, seen, player } = await bridged();
+  video.currentTime = 50;
+  video.buffered = ranges([[0, 51]]);
+  state.gone = expired;
+  video.emit('seeked');
+  await settle();
+  assert.deepEqual(state.started, [0, 50000]);
+  assert.equal(seen[0].transferred, undefined);
+  // The quality, an audio track, a copy: from where the video is.
+  video.currentTime = 70;
+  video.emit('timeupdate'); // the new stream has its place
+  video.buffered = ranges([[0, 100]]);
+  await player.setMaxBitrate(4000);
+  assert.deepEqual(state.started, [0, 50000, 70000]);
+  assert.ok(seen.every((h) => !h.transferred));
+  await player.close();
+
+  const end = await bridged();
+  end.video.currentTime = 990;
+  end.video.buffered = ranges([[900, 999.5]]);
+  end.state.gone = expired;
+  end.video.emit('seeked');
+  await settle();
+  assert.deepEqual(end.state.started, [0, 990000]);
+  await end.player.close();
+});
+
+test('no bridge for the browser\'s own HLS, an hls.js without transferMedia, or a file', async () => {
+  // The browser's own HLS (Safari): no hls.js.
+  {
+    const state = { started: [], gone: null };
+    hlsServer(state);
+    const video = Object.assign(fakeVideo(), { canPlayType: (t) => (t === 'application/vnd.apple.mpegurl' ? 'maybe' : '') });
+    const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env: chrome() });
+    video.currentTime = 50;
+    video.buffered = ranges([[0, 80]]);
+    state.gone = expired;
+    video.emit('seeked');
+    await settle();
+    assert.deepEqual(state.started, [0, 50000]);
+    await player.close();
+  }
+  // An hls.js before 1.6.
+  {
+    const state = { started: [], gone: null };
+    hlsServer(state);
+    const video = fakeVideo();
+    const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env: chrome(), Hls: fakeHls(video, []) });
+    video.currentTime = 50;
+    video.buffered = ranges([[0, 80]]);
+    state.gone = expired;
+    video.emit('seeked');
+    await settle();
+    assert.deepEqual(state.started, [0, 50000]);
+    await player.close();
+  }
+  // A file.
+  {
+    const { calls, state } = playbackServer();
+    const video = fakeVideo();
+    const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env: chrome(), Hls: transferringHls(video, []) });
+    video.currentTime = 50;
+    video.buffered = ranges([[0, 80]]);
+    state.gone = expired;
+    video.emit('seeked');
+    await settle();
+    const restart = calls.filter((c) => c.method === 'POST' && c.url === '/api/v1/playback')[1];
+    assert.equal(restart.body.startPositionMs, 50000);
+    await player.close();
+  }
+});
+
 // ---- Choosing a copy and how it plays -----------------------------------------
 
 // A browser of a family, faked from what it answers: the containers its
