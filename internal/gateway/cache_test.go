@@ -89,6 +89,30 @@ func TestCacheServesWithCheck(t *testing.T) {
 	}
 }
 
+// Only the queries the image route reads, written one way, are cached:
+// junk spellings pass on and are kept for nothing, and the same query in
+// another order is the same entry.
+func TestCacheKeyIgnoresJunkQueries(t *testing.T) {
+	c, b, h := newCache(t, 1<<30)
+	for _, q := range []string{"width=500&n=1", "width=500&n=2", "width=0500", "width=500&width=500", "size=huge", "width=-1"} {
+		get(h, "/api/v1/images/tmdbart_poster_a_jpg?"+q, "L1")
+	}
+	if _, files := c.Used(); files != 0 {
+		t.Errorf("junk queries kept: %d files", files)
+	}
+	c.mu.Lock()
+	variants := len(c.variants["poster"])
+	c.mu.Unlock()
+	if variants != 0 {
+		t.Errorf("junk queries became sizes to fetch ahead: %d", variants)
+	}
+	get(h, "/api/v1/images/a?width=500&size=small", "L1")
+	get(h, "/api/v1/images/a?size=small&width=500", "L1")
+	if b.fetches["/api/v1/images/a"] != 1 {
+		t.Errorf("the same query in another order fetched %d times", b.fetches["/api/v1/images/a"])
+	}
+}
+
 // What a profile may see changed: every answer kept is forgotten, and the
 // next hit is checked again, refused now.
 func TestCacheForgetsAccess(t *testing.T) {
@@ -143,9 +167,9 @@ func TestCacheEviction(t *testing.T) {
 	get(h, "/api/v1/images/big1", "S0") // 50,000 bytes
 	get(h, "/api/v1/images/big2", "S0") // and 50,000 more: past the limit
 	c.mu.Lock()
-	_, popular := c.entries["/api/v1/images/popular?"]
-	_, big1 := c.entries["/api/v1/images/big1?"]
-	_, big2 := c.entries["/api/v1/images/big2?"]
+	_, popular := c.entries[cacheKey("/api/v1/images/popular", "")]
+	_, big1 := c.entries[cacheKey("/api/v1/images/big1", "")]
+	_, big2 := c.entries[cacheKey("/api/v1/images/big2", "")]
 	c.mu.Unlock()
 	used, files := c.Used()
 	if !popular || used > 60000 || (big1 && big2) {
@@ -183,7 +207,7 @@ func TestFetchAhead(t *testing.T) {
 	c.Ahead([]string{"/api/v1/images/tmdbart_poster_new1234567_jpg"})
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if _, ok := c.lookup("/api/v1/images/tmdbart_poster_new1234567_jpg?width=342"); ok {
+		if _, ok := c.lookup(cacheKey("/api/v1/images/tmdbart_poster_new1234567_jpg", "width=342")); ok {
 			break
 		}
 		if time.Now().After(deadline) {
