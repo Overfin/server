@@ -94,8 +94,7 @@ func Limit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ap, err := netip.ParseAddrPort(ClientAddr(r))
 		if err == nil && !l.allow(ap.Addr().Unmap()) {
-			w.Header().Set("Retry-After", "5")
-			http.Error(w, "Too many requests. Try again in a moment.", http.StatusTooManyRequests)
+			tooMany(w)
 			return
 		}
 		next.ServeHTTP(w, r)

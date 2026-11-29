@@ -172,12 +172,22 @@ written whole (a new file renamed into place), mode 0600.
   together (the backend's limit, as the HTTP/2 server; Go's own default,
   stated so a new Go can't change it): one past it waits for a stream to
   end.
+- **Shares of those streams**, kept at the gateway, so one visitor can't
+  hold them all: one visitor address (an IPv6 address's /64), and one
+  login, hold at most 32 requests to the backend at once; past that, a
+  request waits up to 10 s for one of theirs to end, then gets a 429.
+  Long answers (`/api/v1/stream/` and `/api/v1/images/`) share at most 200
+  of the 250: the rest is the API's. Answers from the gateway's cache take
+  no stream.
 - **Each visitor request is its own stream**, with its own window: a slow
-  or stalled visitor fills only their stream's window.
+  or stalled visitor fills only their stream's window. An answer the
+  visitor stops reading is cut once nothing of it has gone out for 5
+  minutes, which frees its stream; one that keeps being read never is.
 - **Cancellation:** the gateway forwards with the visitor's request context.
   A visitor who leaves resets the stream; the backend's handler sees its
   context end, and so does its request to Jellyfin.
-- No time or size limit on a stream: a film is never cut off (rule 13).
+- No time or size limit on a stream: a film is never cut off (rule 13),
+  as long as it is read.
 
 ## 6. Visitors' requests
 
