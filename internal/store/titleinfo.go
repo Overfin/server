@@ -522,6 +522,37 @@ func (s *Store) countEpisodes(ctx context.Context, t *TitleInfo, today string) e
 	return nil
 }
 
+// AllowedEpisodes counts a series' or a season's episodes as countEpisodes
+// does (specials aside but in a specials season), only those of the
+// libraries the access allows, and none a paired server holds: what a
+// profile limited to some libraries or categories has of it (SECURITY.md
+// rules 42 and 43). It returns the counts by the titles' keys; other kinds
+// are left out.
+func (s *Store) AllowedEpisodes(ctx context.Context, a Access, refs []TitleRef) (map[string]int, error) {
+	cond, condArgs := a.itemAllowed("i")
+	out := map[string]int{}
+	for _, ref := range refs {
+		if ref.Kind != "series" && ref.Kind != "season" {
+			continue
+		}
+		specials := ref.Kind == "season" && ref.Season == 0
+		season := -1
+		if ref.Kind == "season" {
+			season = ref.Season
+		}
+		lo, hi := keyRange(ref.Series().Key() + "/")
+		args := append([]any{lo, hi, specials, season, season}, condArgs...)
+		var n int
+		if err := s.read.QueryRowContext(ctx, `SELECT count(DISTINCT i.title_key) FROM catalog_items i
+			WHERE i.kind = 'episode' AND i.title_key >= ? AND i.title_key < ? AND (coalesce(i.shown_season, i.season_number, 0) > 0 OR ?)
+				AND (? < 0 OR coalesce(i.shown_season, i.season_number) = ?) AND `+cond, args...).Scan(&n); err != nil {
+			return nil, err
+		}
+		out[ref.Key()] = n
+	}
+	return out, nil
+}
+
 // SeasonEpisodes lists the episodes of a series' season as titles: those
 // TMDB lists, those the library has, and those paired servers hold for
 // us, by number.
