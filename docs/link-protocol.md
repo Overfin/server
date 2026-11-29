@@ -95,7 +95,8 @@ gateway → backend   OK\n
 
 - A line is read byte by byte up to `\n`, at most 512 bytes, split on
   spaces. Nothing after it is read: the HTTP/2 that follows is untouched.
-- Refusals: `NO preamble` (malformed), `NO version <gateway's version>`,
+- Refusals: `NO preamble` (malformed), `NO version` (`NO version <gateway's
+  version>` to the backend it's paired with only: strangers aren't told),
   `NO not-paired`, `NO no-code`, `NO code-used`, `NO wrong-code`,
   `NO error`; for egress also `NO not-allowed`, `NO unreachable`.
 - **Order of checks, for every mode: the version first** (rule 122), then
@@ -137,7 +138,8 @@ Both keys are bound: a proof made for another pair of keys is worthless.
 2. reads its code (`OVERFIN_PAIRING`, else the file `OVERFIN_PAIRING_FILE`,
    at each attempt); none: `NO no-code`;
 3. refuses a code it already used (`NO code-used`): it keeps the SHA-256 of
-   every code used, one a line, in `used-code`;
+   every code used, one a line, in `used-code` (these two refusals, like
+   strangers', are logged the first time, then once a minute at most);
 4. compares the proof in constant time: `NO wrong-code` (no lockout: a
    160-bit code can't be guessed; each counted, the first logged, then one
    line a minute at most with the count, so tries can't flood the log);

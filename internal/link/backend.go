@@ -291,11 +291,12 @@ func refusal(f []string, version string) error {
 	}
 	switch f[1] {
 	case "version":
-		other := "?"
+		// The gateway names its version only to the backend it's paired
+		// with; before pairing, its own log says which it runs.
 		if len(f) > 2 {
-			other = f[2]
+			return errRefused{fmt.Sprintf("the gateway runs version %s, this backend %s: both must be the same version", f[2], version)}
 		}
-		return errRefused{fmt.Sprintf("the gateway runs version %s, this backend %s: both must be the same version", other, version)}
+		return errRefused{fmt.Sprintf("the gateway runs another version than this backend's (%s; its log names its own): both must be the same version", version)}
 	case "not-paired":
 		return errRefused{"the gateway isn't paired with this backend: pair again (overfin-backend -pair)"}
 	case "no-code":

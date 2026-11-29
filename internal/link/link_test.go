@@ -1,6 +1,7 @@
 package link
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -214,7 +215,7 @@ func TestRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	p = pairing{Address: addr, ServerName: "127.0.0.1", Code: code}
-	if err := b2.connect(context.Background(), p); err == nil || !strings.Contains(err.Error(), "version 1.0") {
+	if err := b2.connect(context.Background(), p); err == nil || !strings.Contains(err.Error(), "another version") || strings.Contains(err.Error(), "1.0") {
 		t.Errorf("another version: %v", err)
 	}
 	if st := g.Status(); st.Paired || st.Mismatch != "2.0" {
@@ -254,6 +255,93 @@ func TestStrangerVersionIgnored(t *testing.T) {
 	g.mu.Unlock()
 	if st := g.Status(); st.Mismatch != "" || n != 3 {
 		t.Errorf("after a stranger: %+v, %d counted", st, n)
+	}
+}
+
+// The gateway's own backend, of another version, is told the gateway's;
+// strangers aren't (TestPreambleRefused).
+func TestOwnBackendToldVersion(t *testing.T) {
+	code := ""
+	g, addr := gatewayOn(t, t.TempDir(), "1.0", &code)
+	bdir := t.TempDir()
+	b, stop := runBackend(t, bdir, "1.0")
+	code = pairNow(t, b, addr)
+	waitConnected(t, g, true)
+	stop()
+	newer, err := NewBackend(bdir, "2.0", backendHandler, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := pairing{Address: addr, ServerName: "127.0.0.1", Gateway: fmt.Sprintf("%x", g.Public())}
+	if err := newer.connect(context.Background(), p); err == nil || !strings.Contains(err.Error(), "version 1.0") {
+		t.Errorf("its own backend: %v", err)
+	}
+}
+
+// lockedBuffer is a log the gateway's goroutines write while a test reads.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// Asking to pair a gateway with no code, again and again, logs once a
+// minute at most.
+func TestPairingRefusalsLogOnce(t *testing.T) {
+	var logged lockedBuffer
+	code := ""
+	g, err := NewGateway(t.TempDir(), "1.0", func() string { return code }, slog.New(slog.NewTextHandler(&logged, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go g.Listen(ctx, addr)
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	id, err := newIdentity(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := "OVFLINK1 pair 1.0 " + strings.Repeat("ab", 32) + "\n"
+	for range 5 {
+		var c *tls.Conn
+		for range 50 {
+			if c, err = tls.Dial("tcp", addr, &tls.Config{Certificates: []tls.Certificate{id.cert}, NextProtos: []string{ALPN},
+				InsecureSkipVerify: true, MinVersion: tls.VersionTLS13}); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		io.WriteString(c, line)
+		got, _ := io.ReadAll(c)
+		c.Close()
+		if string(got) != "NO no-code\n" {
+			t.Fatalf("answer %q", got)
+		}
+	}
+	if n := strings.Count(logged.String(), "no pairing code"); n != 1 {
+		t.Errorf("logged %d times", n)
 	}
 }
 
@@ -532,7 +620,7 @@ func TestPreambleRefused(t *testing.T) {
 	if got := try("OVFLINK1 link 1.0 " + strings.Repeat("x", 600) + "\n"); strings.HasPrefix(got, "OK") {
 		t.Errorf("an over-long line: %q", got)
 	}
-	if got := try("OVFLINK1 link 9.9\n"); got != "NO version 1.0\n" {
+	if got := try("OVFLINK1 link 9.9\n"); got != "NO version\n" {
 		t.Errorf("another version: %q", got)
 	}
 	if got := try("OVFLINK1 link 1.0\n"); got != "NO not-paired\n" {
