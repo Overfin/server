@@ -2,9 +2,12 @@ package overfin
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 
+	"github.com/msfp-io/msfp-go"
 	"github.com/overfin/server/internal/admin"
 	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/jfsettings"
@@ -153,12 +156,53 @@ func (l libraries) Change(ctx context.Context, name, newName string, folders []s
 	return nil
 }
 
+// Remove removes a library. Its offers, to paired servers and to groups,
+// go first: Jellyfin's ID for a library comes from its name, so a
+// library made later under the same name would otherwise be offered
+// again, by itself (SECURITY.md rule 96). Withdrawn and not removed (a
+// Jellyfin that refuses) fails safe.
 func (l libraries) Remove(ctx context.Context, name string) error {
-	if _, err := l.find(ctx, name); err != nil {
+	lib, err := l.find(ctx, name)
+	if err != nil {
 		return err
+	}
+	if lib.ID != "" {
+		if err := withdrawLibrary(ctx, l.g.sh.fed.current(), lib.ID); err != nil {
+			return fmt.Errorf("withdrawing the library from paired servers and groups: %w", err)
+		}
 	}
 	jf, a := l.client()
 	return jf.RemoveLibrary(ctx, a, name)
+}
+
+// withdrawLibrary offers library id to nobody any more, through the
+// engine, so peers' next readings leave it out and their playbacks from
+// it end: paired servers (LibraryRemoved) and groups (SetGroupOffers,
+// for each group it's offered to). Nothing to do with no engine.
+func withdrawLibrary(ctx context.Context, eng *msfp.Engine, id string) error {
+	if eng == nil {
+		return nil
+	}
+	if err := eng.LibraryRemoved(ctx, id); err != nil {
+		return err
+	}
+	groups, err := eng.Groups(ctx)
+	if errors.Is(err, msfp.ErrNoGroups) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		if !slices.Contains(g.Offers, id) {
+			continue
+		}
+		keep := slices.DeleteFunc(slices.Clone(g.Offers), func(o string) bool { return o == id })
+		if err := eng.SetGroupOffers(ctx, g.ID, keep); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (l libraries) Scan(ctx context.Context) error {
