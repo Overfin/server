@@ -112,9 +112,15 @@ func (h PeerHost) Start(ctx context.Context, req msfp.StartRequest) (msfp.Starte
 	if err != nil {
 		return msfp.Started{}, err
 	}
+	// The engine's cap is the server's as it opened: the server's current
+	// one (limits.max_bitrate_kbps, lowered since) applies too. The
+	// executor holds a play to it as the engine would (wire.Serve: a file
+	// or a remux above it refused, a transcode made within it; SECURITY.md
+	// rule 142).
+	kbps := lowestPositive(req.MaxBitrateKbps, pb.MaxBitrateKbps)
 	play := wire.PlayRequest{Title: req.Title, Purpose: req.Purpose, Delivery: req.Delivery, MediaType: req.MediaType,
 		Transcode: req.Transcode, AudioRenditions: req.AudioRenditions, StartPositionMs: req.StartMs,
-		MaxBitrateKbps: req.MaxBitrateKbps, AudioTrack: req.AudioTrack, VersionID: c.CopyID}
+		MaxBitrateKbps: kbps, AudioTrack: req.AudioTrack, VersionID: c.CopyID}
 	// The server's transcodes less those kept for our own people; the
 	// pairing's streams and transcodes are the engine's (req.Admit).
 	var lim playback.Limits
@@ -145,7 +151,7 @@ func (h PeerHost) Start(ctx context.Context, req msfp.StartRequest) (msfp.Starte
 	}
 	a.creditsMs = pb.credits(ctx, c)
 	mayBurn := h.MayBurn != nil && h.MayBurn()
-	s, err := pb.startDelivery(ctx, c, delivery.Request{Play: play, CapKbps: req.MaxBitrateKbps, MayBurn: mayBurn}, a)
+	s, err := pb.startDelivery(ctx, c, delivery.Request{Play: play, CapKbps: kbps, MayBurn: mayBurn}, a)
 	if err != nil {
 		return msfp.Started{}, pb.peerStartError(err)
 	}
@@ -156,6 +162,17 @@ func (h PeerHost) Start(ctx context.Context, req msfp.StartRequest) (msfp.Starte
 	// it showing as the account (the control panel).
 	pb.Tickets.Describe(s, pb.Library.Provisioner.Store.ItemDescription(ctx, c.ItemID))
 	return msfp.Started{Handle: s.ID, Method: d.Method(), Protocol: d.Protocol, PositionMs: d.Plan.StartMs}, nil
+}
+
+// lowestPositive is the lowest of values above 0; 0 when none is.
+func lowestPositive(values ...int) int {
+	m := 0
+	for _, v := range values {
+		if v > 0 && (m == 0 || v < m) {
+			m = v
+		}
+	}
+	return m
 }
 
 // peerStartError is a start's failure as the engine's error.
