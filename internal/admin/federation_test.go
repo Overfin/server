@@ -204,6 +204,13 @@ func TestSharingPanel(t *testing.T) {
 	if v, _ := fa.Peer(ctx, bOnA.ID); v.Limits.Downloads != 2 || v.Limits.DownloadsPerDay != 5 || v.Limits.DownloadKbps != 8000 || v.Limits.ScansPerDay != 100 {
 		t.Fatalf("A's downloads and scans: %+v", v.Limits)
 	}
+	// Downloads allowed with no speed: paced all the same, at the default.
+	if rec := a.do("PUT", "/admin/api/federation/peers/"+bOnA.ID+"/sharing", `{"offer":["films"],"want":[],"limits":{"streams":4,"transcodes":2,"downloads":1}}`, nil); rec.Code != 204 {
+		t.Fatalf("A's downloads with no speed: %d %s", rec.Code, rec.Body)
+	}
+	if v, _ := fa.Peer(ctx, bOnA.ID); v.Limits.Downloads != 1 || v.Limits.DownloadKbps != defaultDownloadKbps {
+		t.Fatalf("downloads with no speed: %+v", v.Limits)
+	}
 	if rec := a.do("PUT", "/admin/api/federation/peers/"+bOnA.ID+"/sharing", `{"offer":["films"],"want":[],"limits":{"streams":4,"transcodes":2,"bitrateKbps":0,"downloads":-1}}`, nil); rec.Code != 400 {
 		t.Fatalf("downloads below 0: %d %s", rec.Code, rec.Body)
 	}

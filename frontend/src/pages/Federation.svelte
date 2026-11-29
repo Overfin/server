@@ -882,7 +882,7 @@
     <Setting label="Downloads a day" hint={`0: no daily cap besides the one above.`}>
       {#snippet children(ids)}<input type="number" min="0" max="10000" bind:value={limits.downloadsPerDay} aria-labelledby={ids.label} aria-describedby={ids.hint} />{/snippet}
     </Setting>
-    <Setting label="Download speed cap (kbps)" hint={`For each download. 0: no cap.`}>
+    <Setting label="Download speed cap (kbps)" hint={`For each download. 0: 10,000 kbps (10 Mbit/s).`}>
       {#snippet children(ids)}<input type="number" min="0" max="1000000" bind:value={limits.downloadKbps} aria-labelledby={ids.label} aria-describedby={ids.hint} />{/snippet}
     </Setting>
     <Setting label="Scans a day" hint={`Reads of a file's start, so that ${sharingWith.name}'s media server can list it (never to watch it). 0: no scan access.`}>
