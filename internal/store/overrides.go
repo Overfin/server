@@ -50,7 +50,8 @@ func (s *Store) SetOverride(ctx context.Context, itemID, tmdb string, at time.Ti
 }
 
 // ClearOverride gives a film or a series back the TMDB title Jellyfin
-// gave it; what profiles did with it moves back the same way.
+// gave it, to check (Identification); what profiles did with it moves back
+// the same way.
 func (s *Store) ClearOverride(ctx context.Context, itemID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
