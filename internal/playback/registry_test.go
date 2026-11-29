@@ -57,6 +57,7 @@ func TestDevices(t *testing.T) {
 // (rules 45 and 50).
 func TestTicketElsewhere(t *testing.T) {
 	tk := NewTickets(24 * time.Hour)
+	tk.IdleLimit = 0 // the janitor's list only (Idle); at use time, TestIdleAtUse
 	now := time.Now()
 	s := &Stream{AccountID: "acct_a", ProfileID: "prof_a", SessionID: "sess_a"}
 	tk.Add(s, 0, now)
@@ -181,7 +182,7 @@ func TestAdmit(t *testing.T) {
 // A playback that replaces another (MSFP Media playing 2.3: replaces)
 // counts as it: the limits are checked as if it had ended, refusing
 // nothing and taking over nothing; the old one goes on until the caller
-// ends it, and counts as itself again when the new one fails (Kept). One
+// ends it, and counts as itself again when the new one fails. One
 // of another account, ended, or being replaced already counts as any
 // other.
 func TestAdmitReplacing(t *testing.T) {
@@ -209,12 +210,12 @@ func TestAdmitReplacing(t *testing.T) {
 	if _, err := tk.Admit(&Stream{AccountID: "acct_a", ProfileID: "prof_a"}, 0, now, with, ""); err != ErrStreamLimit {
 		t.Errorf("a second play replacing it: %v", err)
 	}
-	// The first failed: given back, it may be replaced again.
+	// The first failed: ended, it gives the old one back, which may be
+	// replaced again.
 	tk.Remove(first, "stopped", "", now)
-	tk.Kept(old)
 	second := &Stream{AccountID: "acct_a", ProfileID: "prof_a", Delivery: transcoding()}
 	if _, err := tk.Admit(second, 0, now, with, ""); err != nil {
-		t.Fatalf("after Kept: %v", err)
+		t.Fatalf("after the first failed: %v", err)
 	}
 	tk.Remove(old, "replaced", "", now)
 	if _, e, ok := tk.ByID(old.ID, "prof_a", now); !ok || e == nil || e.Reason != "replaced" {
@@ -331,3 +332,122 @@ func transcoding() *delivery.Started {
 }
 
 const item = "0123456789abcdef0123456789abcdef"
+
+// A takeover ends the other device's playback only once the new one has
+// started (Begin): while it starts, the old one plays on, counted as the
+// new one's; when the new one fails, the old one counts as itself again
+// (rule 49).
+func TestTakeoverOnceStarted(t *testing.T) {
+	tk := NewTickets(time.Hour)
+	now := time.Now()
+	lim := Limits{MaxStreams: 1}
+	tv := &Stream{AccountID: "acct_a", ProfileID: "prof_a", Device: "TV"}
+	if _, err := tk.Admit(tv, 0, now, lim, "TV"); err != nil {
+		t.Fatal(err)
+	}
+	if taken, gone := tk.Begin(tv, nil, nil, now); gone != nil || len(taken) != 0 {
+		t.Fatalf("the TV began: %v %+v", taken, gone)
+	}
+	phone := &Stream{AccountID: "acct_a", ProfileID: "prof_a", Device: "Phone"}
+	if ended, err := tk.Admit(phone, 0, now, lim, "Phone"); err != nil || len(ended) != 0 {
+		t.Fatalf("the phone: %v %v", ended, err)
+	}
+	if s, _, ok := tk.ByID(tv.ID, "prof_a", now); !ok || s != tv {
+		t.Fatal("the TV stopped before the phone started")
+	}
+	// The phone's start refused: the TV goes on, and counts as itself.
+	tk.Remove(phone, "stopped", "", now)
+	if s, _, ok := tk.ByID(tv.ID, "prof_a", now); !ok || s != tv {
+		t.Fatal("the TV ended with the phone's failed start")
+	}
+	if _, err := tk.Admit(&Stream{AccountID: "acct_a", ProfileID: "prof_a"}, 0, now, Limits{MaxStreams: 1, RefuseOverLimit: true}, ""); err != ErrStreamLimit {
+		t.Errorf("the TV no longer counted: %v", err)
+	}
+	// Another try that starts: the TV ends then, taken over by it.
+	laptop := &Stream{AccountID: "acct_a", ProfileID: "prof_a", Device: "Laptop"}
+	if _, err := tk.Admit(laptop, 0, now, lim, "Laptop"); err != nil {
+		t.Fatal(err)
+	}
+	taken, gone := tk.Begin(laptop, nil, nil, now)
+	if gone != nil || len(taken) != 1 || taken[0] != tv {
+		t.Fatalf("the laptop began: %v %+v", taken, gone)
+	}
+	if _, e, ok := tk.ByID(tv.ID, "prof_a", now); !ok || e == nil || e.Reason != "taken-over" || e.By != "Laptop" {
+		t.Errorf("the TV: %+v", e)
+	}
+}
+
+// A playback that ends while it starts (stopped by an administrator,
+// signed out, taken over in turn) never begins: Begin says why, for its
+// caller to stop what was made. Taken over while starting, it ends at
+// once (it plays nothing yet), and what it was taking over is the new
+// one's.
+func TestEndedWhileStarting(t *testing.T) {
+	tk := NewTickets(time.Hour)
+	now := time.Now()
+	lim := Limits{MaxStreams: 1}
+	starting := &Stream{AccountID: "acct_a", ProfileID: "prof_a"}
+	tk.Admit(starting, 0, now, lim, "")
+	tk.Remove(starting, "ended-by-admin", "", now)
+	if taken, gone := tk.Begin(starting, transcoding(), nil, now); gone == nil || gone.Reason != "ended-by-admin" || len(taken) != 0 {
+		t.Errorf("ended by an administrator: %v %+v", taken, gone)
+	}
+
+	tv := &Stream{AccountID: "acct_a", ProfileID: "prof_a", Device: "TV"}
+	tk.Admit(tv, 0, now, lim, "TV")
+	tk.Begin(tv, nil, nil, now)
+	phone := &Stream{AccountID: "acct_a", ProfileID: "prof_a", Device: "Phone"}
+	tk.Admit(phone, 0, now, lim, "Phone")
+	// A third device while the phone starts: the phone ends now.
+	laptop := &Stream{AccountID: "acct_a", ProfileID: "prof_a", Device: "Laptop"}
+	ended, err := tk.Admit(laptop, 0, now.Add(time.Second), lim, "Laptop")
+	if err != nil || len(ended) != 1 || ended[0] != phone {
+		t.Fatalf("the laptop: %v %v", ended, err)
+	}
+	if taken, gone := tk.Begin(phone, transcoding(), nil, now); gone == nil || gone.Reason != "taken-over" || gone.By != "Laptop" || len(taken) != 0 {
+		t.Errorf("the phone began: %v %+v", taken, gone)
+	}
+	if s, _, ok := tk.ByID(tv.ID, "prof_a", now); !ok || s != tv {
+		t.Error("the TV ended before the laptop started")
+	}
+	if taken, gone := tk.Begin(laptop, nil, nil, now); gone != nil || len(taken) != 1 || taken[0] != tv {
+		t.Errorf("the laptop began: %v %+v", taken, gone)
+	}
+	if n := len(tk.ForAccount("acct_a")); n != 1 {
+		t.Errorf("%d playing, want 1", n)
+	}
+}
+
+// A playback idle past the idle limit is over at once, not only once the
+// janitor has passed: its ticket refused, its ID answered expired, a
+// late touch reviving nothing, and the account's limit free of it (rule
+// 45).
+func TestIdleAtUse(t *testing.T) {
+	tk := NewTickets(24 * time.Hour)
+	tk.IdleLimit = 2 * time.Minute
+	now := time.Now()
+	s := &Stream{AccountID: "acct_a", ProfileID: "prof_a", SessionID: "sess_a"}
+	tk.Add(s, 0, now)
+	if _, ok := tk.ByTicket(s.Ticket, "sess_a", "prof_a", now.Add(time.Minute)); !ok {
+		t.Fatal("refused while in use")
+	}
+	late := now.Add(3*time.Minute + time.Second)
+	tk.Touch(s, late)
+	if _, ok := tk.ByTicket(s.Ticket, "sess_a", "prof_a", late); ok {
+		t.Error("an idle playback's ticket worked")
+	}
+	if got, e, ok := tk.ByID(s.ID, "prof_a", late); !ok || got != nil || e == nil || e.Reason != "expired" {
+		t.Errorf("by its ID: %v %+v %v", got, e, ok)
+	}
+	if _, err := tk.Admit(&Stream{AccountID: "acct_a", ProfileID: "prof_a"}, 0, late, Limits{MaxStreams: 1, RefuseOverLimit: true}, ""); err != nil {
+		t.Errorf("the idle one still counted: %v", err)
+	}
+	// Past its maximum age: the same, however recently in use.
+	old := &Stream{AccountID: "acct_b", ProfileID: "prof_b", SessionID: "sess_b"}
+	tk.Add(old, 0, now)
+	day := now.Add(24*time.Hour + time.Second)
+	tk.Touch(old, day.Add(-time.Minute))
+	if _, e, ok := tk.ByID(old.ID, "prof_b", day); !ok || e == nil || e.Reason != "expired" {
+		t.Errorf("past its age: %+v %v", e, ok)
+	}
+}

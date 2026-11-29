@@ -494,10 +494,17 @@ func (l Library) trackKey(ctx context.Context, item string) (string, error) {
 	if !ok {
 		return "", nil
 	}
-	if ref.Kind == "series" {
+	return tracksKey(ref), nil
+}
+
+// tracksKey is the title key the tracks chosen for a title are kept
+// under: an episode's (or a season's) are its series', so the next
+// episode starts with them; any other title's, its own.
+func tracksKey(ref store.TitleRef) string {
+	if ref.Kind == "episode" || ref.Kind == "season" {
 		ref = ref.Series()
 	}
-	return ref.Key(), nil
+	return ref.Key()
 }
 
 // chooseTracks keeps the audio or the subtitles chosen while watching, by

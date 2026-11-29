@@ -293,7 +293,7 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 		s.Trickplay = &pl
 	}
 	lim.Replaces = old
-	replaced, err := pb.Tickets.Admit(s, got.PositionMs*10_000, time.Now(), lim, device)
+	ended, err := pb.Tickets.Admit(s, got.PositionMs*10_000, time.Now(), lim, device)
 	if err != nil {
 		stop()
 		if replaces != "" {
@@ -302,8 +302,18 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 		problem.Send(w, problem.StreamLimitReached, "")
 		return nil, msfp.RemotePlayback{}, false
 	}
-	for _, o := range replaced {
+	// Started there already: it begins here at once.
+	taken, gone := pb.Tickets.Begin(s, nil, nil, time.Now())
+	for _, o := range append(ended, taken...) {
 		pb.stopped(o, "taken-over")
+	}
+	if gone != nil {
+		stop()
+		if replaces != "" {
+			pb.end(old, "stopped", "") // over there already
+		}
+		sendEnded(w, gone)
+		return nil, msfp.RemotePlayback{}, false
 	}
 	if old != nil {
 		pb.end(old, "replaced", "")
@@ -357,10 +367,7 @@ func (pb Playback) chooseRemoteTracks(w http.ResponseWriter, r *http.Request, s 
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	key := ref.Key()
-	if ref.Kind == "episode" {
-		key = ref.Series().Key()
-	}
+	key := tracksKey(ref)
 	// The copy's languages are well-formed tags: the engine read it
 	// (wire.ReadCopy), dropping any other.
 	c := s.Remote.Copy

@@ -36,11 +36,22 @@ type testMaker struct {
 	fail    error // what Start answers instead, when set
 	pinged  []string
 	pingErr error // what Ping answers, when set
+	// hold, when set, holds the next Start until it is closed, after
+	// sending on holding: a delivery still starting.
+	hold, holding chan struct{}
 }
 
 func (m *testMaker) Encoders(context.Context) (delivery.Encoders, error) { return m.enc, nil }
 
 func (m *testMaker) Start(_ context.Context, o delivery.Order) (*delivery.Made, error) {
+	m.mu.Lock()
+	hold, holding := m.hold, m.holding
+	m.hold = nil
+	m.mu.Unlock()
+	if hold != nil {
+		holding <- struct{}{}
+		<-hold
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.orders = append(m.orders, o)

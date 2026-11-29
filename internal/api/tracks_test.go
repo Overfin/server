@@ -1,8 +1,15 @@
 package api_test
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/overfin/server/internal/store"
 )
 
 // wishes reads the tracks a title's next playback starts with, as its
@@ -64,6 +71,60 @@ func TestChooseTracks(t *testing.T) {
 	}
 	if code, _ := put(t, p.srv, "PUT", "/api/v1/playback/"+id+"x/tracks", `{"audioTrack":"a1"}`); code != http.StatusNotFound {
 		t.Errorf("unknown playback: %d, want 404", code)
+	}
+}
+
+// Tracks chosen while watching an episode are kept for its series: the
+// series' page and its next episode start with them.
+func TestChooseTracksOnEpisode(t *testing.T) {
+	p := playedServer(t, options{})
+	ctx := context.Background()
+	st := p.st
+	id := func(n int) string { return fmt.Sprintf("%032x", n) }
+	n := func(i int) *int { return &i }
+	films := id(0xf1)
+	if err := st.PutCatalog(ctx, []store.CatalogItem{
+		{ID: id(10), Kind: "series", Name: "GoT", SortName: "got", TMDB: "1399", LibraryID: films},
+		{ID: id(11), Kind: "season", Name: "S1", SortName: "s", SeriesID: id(10), SeasonNumber: n(1), LibraryID: films},
+		{ID: id(12), Kind: "episode", Name: "E1", SortName: "e1", SeriesID: id(10), SeasonID: id(11), SeasonNumber: n(1), EpisodeNumber: n(1), LibraryID: films},
+		{ID: id(13), Kind: "episode", Name: "E2", SortName: "e2", SeriesID: id(10), SeasonID: id(11), SeasonNumber: n(1), EpisodeNumber: n(2), LibraryID: films},
+	}, 1); err != nil {
+		t.Fatal(err)
+	}
+	st.RefreshTitleKeys(ctx)
+	now := time.Now()
+	det, _ := json.Marshal(store.TitleDetails{Seasons: []store.SeasonInfo{{Number: 1, EpisodeCount: 2}}})
+	st.SetTitleDetails(ctx, store.Title{Kind: "series", TMDB: "1399", Name: "Le Trône de fer", Year: 2011}, det, now)
+	st.SetSeason(ctx, "1399", store.Season{Number: 1, Name: "Saison 1", Episodes: []store.Episode{
+		{Number: 1, Name: "L'hiver vient", AirDate: "2011-04-17"}, {Number: 2, Name: "La route", AirDate: "2011-04-24"}}}, now)
+	// Each episode's copy as Heat's (a1 English, a2 French).
+	heat, err := st.ItemCopies(ctx, id(1))
+	if err != nil || len(heat) != 1 {
+		t.Fatal(heat, err)
+	}
+	ic := heat[0]
+	for i, cid := range []string{"vepisodeoneepisodeoneepisod", "vepisodetwoepisodetwoepisod"} {
+		c := ic
+		c.CopyID, c.ItemID, c.SourceID = cid, id(12+i), id(12+i)
+		c.Fingerprint, c.ETag, c.PreviewLayout = "x1-"+strings.Repeat(string(rune('d'+i)), 32), "episodeetagepisodeetag"+fmt.Sprint(i), nil
+		if err := st.PutCopy(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, body := post(t, p.srv, "/api/v1/playback", `{"titleId":"title_series_tmdb_1399_s1_e1","versionId":"vepisodeoneepisodeoneepisod",`+
+		`"delivery":"remux","mediaType":"video/mp4","device":"tv"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("play E1: %d %s", code, body)
+	}
+	var a struct{ ID string }
+	json.Unmarshal([]byte(body), &a)
+	if code, body := put(t, p.srv, "PUT", "/api/v1/playback/"+a.ID+"/tracks", `{"audioTrack":"a2","subtitleTrack":"s3"}`); code != http.StatusNoContent {
+		t.Fatalf("choose: %d %s", code, body)
+	}
+	for _, title := range []string{"title_series_tmdb_1399_s1_e2", "title_series_tmdb_1399_s1_e1"} {
+		if audio, subs := wishes(t, p, title); audio != "fr" || subs != "fr" {
+			t.Errorf("%s: audio %q subtitles %q, want the series' fr and fr", title, audio, subs)
+		}
 	}
 }
 

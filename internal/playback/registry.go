@@ -74,9 +74,15 @@ type Stream struct {
 	paused        bool
 	// title is what plays, in words, for the control panel (Describe).
 	title string
-	// replacing: a playback starting in its place counts it as its own
-	// (Limits.Replaces) until it starts (it ends) or fails (Kept).
-	replacing bool
+	// starting: admitted, its delivery not yet made (Begin).
+	starting bool
+	// takenBy is the playback starting in its place, which counts it as
+	// its own until it begins (then this one ends) or fails (then this
+	// one counts as itself again). takeover: taken over (rule 49), ended
+	// by Begin; otherwise replaced (Limits.Replaces), ended by the
+	// caller.
+	takenBy  *Stream
+	takeover bool
 
 	mu sync.Mutex
 	// files maps the neutral names in rewritten playlists to the real
@@ -181,6 +187,10 @@ type Tickets struct {
 	devices map[string]bool
 	// MaxAge is a hard limit on any playback, however active.
 	MaxAge time.Duration
+	// IdleLimit ends this server's own playbacks with no activity for
+	// longer (rule 45); 0 for none. The janitor removes them (Idle), and
+	// until it does they are refused as ended.
+	IdleLimit time.Duration
 	// previews are the previews tickets (previews.go).
 	previews previewTickets
 }
@@ -191,8 +201,12 @@ const endedFor = time.Hour
 // NewTickets returns an empty registry.
 func NewTickets(maxAge time.Duration) *Tickets {
 	return &Tickets{byTicket: map[[32]byte]*Stream{}, byID: map[string]*Stream{}, ended: map[string]Ended{},
-		devices: map[string]bool{}, MaxAge: maxAge}
+		devices: map[string]bool{}, MaxAge: maxAge, IdleLimit: DefaultIdleLimit}
 }
+
+// DefaultIdleLimit is MSFP Media's idle limit (playing 3) for players
+// reporting at the language's default interval: twice that interval.
+var DefaultIdleLimit = wire.IdleLimit(wire.DefaultProgressSeconds)
 
 // Add registers a stream and gives it its public ID and secret ticket.
 func (t *Tickets) Add(s *Stream, startTicks int64, now time.Time) {
@@ -225,9 +239,10 @@ type Limits struct {
 	// Replaces is a live playback of the same account the new one
 	// replaces (MSFP Media playing 2.3: replaces): the limits are checked
 	// as if it had ended, its stream and its transcode the new one's. It
-	// goes on until the caller ends it, once the new one has started, or
-	// keeps it (Kept) when the new one fails. Not live, of another
-	// account, or already being replaced: counted as any other.
+	// goes on until the caller ends it, once the new one has started, and
+	// counts as itself again when the new one ends without starting
+	// (Remove). Not live, of another account, or already being replaced
+	// or taken over: counted as any other.
 	Replaces *Stream
 }
 
@@ -241,34 +256,34 @@ var (
 )
 
 // Admit checks a new playback against the limits and, when it may start,
-// ends the playbacks it replaces (the account's oldest, or with Reserve
-// the profile's own oldest) and registers it, as Add does. All of it
-// happens under one lock, so two playbacks starting at once can't both
-// take the last stream or transcode. It returns the playbacks it ended,
-// for the caller to stop at Jellyfin; by is the device taking over.
+// registers it, as Add does, starting until Begin. The playbacks it takes
+// over (the account's oldest, or with Reserve the profile's own oldest)
+// go on until it begins, counted as its own, and count as themselves
+// again if it never does (rule 49); one still starting itself plays
+// nothing yet, and ends at once, what it was taking over passed on to the
+// new one. All of it happens under one lock, so two playbacks starting at
+// once can't both take the last stream or transcode. It returns the
+// playbacks it ended, for the caller to stop; by is the device taking
+// over.
 func (t *Tickets) Admit(s *Stream, startTicks int64, now time.Time, lim Limits, by string) ([]*Stream, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	// The playback it replaces, counted as ended.
 	old := lim.Replaces
-	if old != nil && (t.byID[old.ID] != old || old.AccountID != s.AccountID || old.replacing || !t.live(old, now)) {
+	if old != nil && (t.byID[old.ID] != old || old.AccountID != s.AccountID || !t.counted(old, now)) {
 		old = nil
 	}
-	others := func(list []*Stream) []*Stream {
-		if old == nil {
-			return list
+	// The account's playbacks counting as themselves: not the one it
+	// replaces, nor those another starting playback counts as its own,
+	// nor those over by time (the janitor's to end).
+	var active []*Stream
+	for _, o := range t.forAccount(s.AccountID) {
+		if o != old && t.counted(o, now) {
+			active = append(active, o)
 		}
-		var out []*Stream
-		for _, o := range list {
-			if o != old {
-				out = append(out, o)
-			}
-		}
-		return out
 	}
 	var replaced []*Stream
 	if lim.MaxStreams > 0 {
-		active := others(t.forAccount(s.AccountID))
 		if lim.Reserve {
 			var ok bool
 			replaced, ok = Reserved(active, s.ProfileID, lim.Profiles, lim.MaxStreams)
@@ -297,7 +312,7 @@ func (t *Tickets) Admit(s *Stream, startTicks int64, now time.Time, lim Limits, 
 	}
 	if s.converting() && lim.AccountTranscodes != nil {
 		mine := 0
-		for _, o := range others(t.forAccount(s.AccountID)) {
+		for _, o := range active {
 			if o.converting() {
 				mine++
 			}
@@ -306,30 +321,80 @@ func (t *Tickets) Admit(s *Stream, startTicks int64, now time.Time, lim Limits, 
 			return nil, ErrServerBusy
 		}
 	}
+	var ended []*Stream
 	for _, o := range replaced {
+		if !o.starting {
+			o.takenBy, o.takeover = s, true
+			continue
+		}
+		for _, p := range t.byID {
+			if p.takenBy == o {
+				p.takenBy, p.takeover = s, true
+			}
+		}
 		t.remove(o, "taken-over", by, now)
+		ended = append(ended, o)
 	}
 	if old != nil {
-		old.replacing = true
+		old.takenBy, old.takeover = s, false
 	}
 	t.add(s, startTicks, now)
-	return replaced, nil
+	s.starting = true
+	return ended, nil
 }
 
-// Kept gives back a playback a new one was to replace (Limits.Replaces)
-// when that one didn't start: it counts as itself again, and may be
-// replaced by another.
-func (t *Tickets) Kept(old *Stream) {
-	if old == nil {
-		return
-	}
+// counted says whether a playback counts as itself for the limits: no
+// playback starting in its place, and not over by time. The registry's
+// lock is held.
+func (t *Tickets) counted(s *Stream, now time.Time) bool {
+	return s.takenBy == nil && !t.expired(s, now)
+}
+
+// Begin notes a playback Admit registered has started: what its delivery
+// made recorded (d, and its media playlist as served; nil for a paired
+// server's title, started there), the playbacks it takes over ended,
+// returned for the caller to stop. When it ended while starting (taken
+// over, stopped, ended by an administrator), it returns why instead: the
+// caller stops what was made and answers that.
+func (t *Tickets) Begin(s *Stream, d *delivery.Started, media []byte, now time.Time) ([]*Stream, *Ended) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	old.replacing = false
+	if t.byID[s.ID] != s {
+		e, ok := t.ended[s.ID+"/"+s.ProfileID]
+		if !ok {
+			e = Ended{Reason: "stopped", at: now}
+		}
+		return nil, &e
+	}
+	s.starting = false
+	if d != nil {
+		s.Delivery, s.MediaPlaylist = d, media
+	}
+	var taken []*Stream
+	for _, o := range t.byID {
+		if o.takenBy == s && o.takeover {
+			taken = append(taken, o)
+		}
+	}
+	for _, o := range taken {
+		t.remove(o, "taken-over", s.Device, now)
+	}
+	return taken, nil
 }
 
 func (t *Tickets) live(s *Stream, now time.Time) bool {
 	return now.Sub(s.started) < t.MaxAge
+}
+
+// expired says whether a playback is over by time though not yet removed:
+// past its maximum age, or, for this server's own, idle past the idle
+// limit (rule 45). The janitor removes it (Idle); until then it is
+// refused as ended. The registry's lock is held.
+func (t *Tickets) expired(s *Stream, now time.Time) bool {
+	if !t.live(s, now) {
+		return true
+	}
+	return t.IdleLimit > 0 && !strings.HasPrefix(s.SessionID, PeerPrefix) && now.Sub(s.lastSeen) > t.IdleLimit
 }
 
 // ByTicket finds a live stream by its ticket, for the session and profile
@@ -339,7 +404,7 @@ func (t *Tickets) ByTicket(ticket, sessionID, profileID string, now time.Time) (
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s, ok := t.byTicket[ticketHash(ticket)]
-	if !ok || !t.live(s, now) || s.SessionID != sessionID || s.ProfileID != profileID {
+	if !ok || t.expired(s, now) || s.SessionID != sessionID || s.ProfileID != profileID {
 		return nil, false
 	}
 	s.lastSeen = now
@@ -404,11 +469,15 @@ func (r *Remote) Restarted(old string, pb msfp.RemotePlayback) bool {
 const PeerPrefix = "peer:"
 
 // ByID finds a playback by its public ID, only for the profile that owns it
-// (rule 36). For a playback that ended, it returns why instead.
+// (rule 36). For a playback that ended, it returns why instead: one over
+// by time the janitor hasn't removed yet has expired.
 func (t *Tickets) ByID(id, profileID string, now time.Time) (*Stream, *Ended, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if s, ok := t.byID[id]; ok && s.ProfileID == profileID && t.live(s, now) {
+	if s, ok := t.byID[id]; ok && s.ProfileID == profileID {
+		if t.expired(s, now) {
+			return nil, &Ended{Reason: "expired", at: now}, true
+		}
 		return s, nil, true
 	}
 	if e, ok := t.ended[id+"/"+profileID]; ok && now.Sub(e.at) < endedFor {
@@ -419,11 +488,14 @@ func (t *Tickets) ByID(id, profileID string, now time.Time) (*Stream, *Ended, bo
 
 // Touch notes a playback's stream is in use now: a long download (a
 // paired server's viewer playing a file straight, which sends no progress
-// here) keeps it alive while it flows.
+// here) keeps it alive while it flows. One already over by time stays
+// over.
 func (t *Tickets) Touch(s *Stream, now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	s.lastSeen = now
+	if !t.expired(s, now) {
+		s.lastSeen = now
+	}
 }
 
 // Progress records a progress report.
@@ -457,6 +529,13 @@ func (t *Tickets) remove(s *Stream, reason, by string, now time.Time) bool {
 	delete(t.byTicket, ticketHash(s.Ticket))
 	delete(t.devices, s.Auth.DeviceID)
 	close(s.over)
+	// What it was taking the place of, if it never began, counts as
+	// itself again.
+	for _, o := range t.byID {
+		if o.takenBy == s {
+			o.takenBy, o.takeover = nil, false
+		}
+	}
 	t.ended[s.ID+"/"+s.ProfileID] = Ended{Reason: reason, By: by, at: now}
 	for k, e := range t.ended {
 		if now.Sub(e.at) >= endedFor {
@@ -559,15 +638,6 @@ func (t *Tickets) method(s *Stream) string {
 	return ""
 }
 
-// SetDelivery records what a delivery made, once the playback it was
-// counted for is registered: the delivery started, and its media
-// playlist as served.
-func (t *Tickets) SetDelivery(s *Stream, d *delivery.Started, media []byte) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	s.Delivery, s.MediaPlaylist = d, media
-}
-
 // Transcodes counts playbacks that convert the video; repackaging
 // (remux) and converting the audio alone cost little and aren't counted.
 func (t *Tickets) Transcodes() int {
@@ -593,7 +663,7 @@ func (t *Tickets) Latest(sessionID, profileID string, now time.Time) (*Stream, b
 	defer t.mu.Unlock()
 	var best *Stream
 	for _, s := range t.byID {
-		if s.SessionID == sessionID && s.ProfileID == profileID && t.live(s, now) &&
+		if s.SessionID == sessionID && s.ProfileID == profileID && !t.expired(s, now) &&
 			(best == nil || s.started.After(best.started)) {
 			best = s
 		}

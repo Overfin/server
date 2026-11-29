@@ -56,6 +56,7 @@ type deliveryArgs struct {
 // answers w itself when it fails.
 func (pb Playback) openDelivery(w http.ResponseWriter, r *http.Request, c store.IndexedCopy, req delivery.Request, a deliveryArgs) (*playback.Stream, bool) {
 	s, err := pb.startDelivery(r.Context(), c, req, a)
+	var ended endedError
 	switch {
 	case err == nil:
 		return s, true
@@ -65,6 +66,8 @@ func (pb Playback) openDelivery(w http.ResponseWriter, r *http.Request, c store.
 		problem.Send(w, problem.ServerBusy, "")
 	case errors.Is(err, errNotPlayable):
 		problem.Send(w, problem.NotPlayable, "")
+	case errors.As(err, &ended):
+		sendEnded(w, ended.ended)
 	default:
 		pb.sendRefusal(w, err)
 	}
@@ -73,6 +76,13 @@ func (pb Playback) openDelivery(w http.ResponseWriter, r *http.Request, c store.
 
 // errNotPlayable is a copy the executor can't play at all.
 var errNotPlayable = errors.New("api: not playable")
+
+// endedError is a playback that ended while it started, and why.
+type endedError struct{ ended *playback.Ended }
+
+func (e endedError) Error() string {
+	return "api: the playback ended while it started: " + e.ended.Reason
+}
 
 // startDelivery is openDelivery's work, its failures as errors: a
 // delivery refused (*delivery.Refusal), a limit reached
@@ -107,21 +117,31 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 	}
 	lim := a.lim
 	lim.Replaces = a.replaces
-	replaced, err := pb.Tickets.Admit(s, plan.StartMs*10_000, time.Now(), lim, a.device)
+	// The playbacks it takes over go on until it has started (rule 49):
+	// when it fails, they count as themselves again (Remove).
+	ended, err := pb.Tickets.Admit(s, plan.StartMs*10_000, time.Now(), lim, a.device)
 	if err != nil {
 		release()
 		pb.Tickets.ReleaseDevice(play.DeviceID)
 		return nil, err
 	}
-	for _, old := range replaced {
+	for _, old := range ended {
 		pb.stopped(old, "taken-over")
 	}
 	started, err := pb.Delivery.Start(ctx, plan)
 	if err != nil {
 		release()
 		pb.Tickets.Remove(s, "stopped", "", time.Now())
-		pb.Tickets.Kept(a.replaces)
 		return nil, err
+	}
+	// stopMade stops what was made, for a playback that won't play it.
+	stopMade := func() {
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		if err := pb.Delivery.Stop(stopCtx, started); err != nil {
+			pb.Logger.Warn("could not stop a delivery not played", "playback", s.ID, "err", err)
+		}
+		release()
 	}
 	var media []byte
 	if started.Protocol == "hls" {
@@ -130,18 +150,25 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 		rw, err := playback.RewriteVariant(started.Made.Playlist, playback.Upstream{Path: "/Videos/" + c.ItemID + "/main.m3u8"})
 		if err != nil {
 			pb.Logger.Warn("refused a delivery's media playlist", "playback", s.ID, "err", err)
-			stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-			defer cancel()
-			_ = pb.Delivery.Stop(stopCtx, started)
-			release()
+			stopMade()
 			pb.Tickets.Remove(s, "stopped", "", time.Now())
-			pb.Tickets.Kept(a.replaces)
 			return nil, errNotPlayable
 		}
 		s.AddFiles(rw.Files)
 		media = rw.Body
 	}
-	pb.Tickets.SetDelivery(s, started, media)
+	taken, gone := pb.Tickets.Begin(s, started, media, time.Now())
+	if gone != nil {
+		// Ended while it started (taken over, signed out, stopped by an
+		// administrator): what was made is stopped here, as nothing else
+		// knows of it now (rule 50).
+		pb.Logger.Info("a playback ended while it started", "playback", s.ID, "reason", gone.Reason)
+		stopMade()
+		return nil, endedError{gone}
+	}
+	for _, old := range taken {
+		pb.stopped(old, "taken-over")
+	}
 	pb.Logger.Info("playback started", "playback", s.ID, "delivery", plan.Kind, "method", plan.Method(),
 		"videoConverted", plan.VideoConverted, "audioConverted", plan.AudioConverted)
 	return s, nil
@@ -198,19 +225,7 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 		// is often one long download.
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		go func() {
-			tick := time.NewTicker(30 * time.Second)
-			defer tick.Stop()
-			for {
-				select {
-				case now := <-tick.C:
-					pb.Tickets.Touch(st, now)
-				case <-ctx.Done():
-					return
-				}
-			}
-		}()
-		delivery.ServeFile(w, r, d, f, st.Over())
+		delivery.ServeFile(pb.keepInUse(ctx, cancel, st, w), r, d, f, st.Over())
 	case d.Protocol != "hls":
 		problem.Send(w, problem.NotFound, "")
 	case name == "master.m3u8":

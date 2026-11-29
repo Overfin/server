@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/msfp-io/msfp-go"
@@ -229,16 +230,12 @@ func (s Stream) proxy(w http.ResponseWriter, r *http.Request, st *playback.Strea
 	}
 	// A playback that ends takes its response along: stopped by an admin,
 	// taken over or idle, a file already flowing mustn't go on, past the
-	// limits (rules 45 and 49).
+	// limits (rules 45 and 49). While it flows, the playback is in use: a
+	// paired server's viewer sends no progress here, and a film played
+	// straight is often one long download.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	go func() {
-		select {
-		case <-st.Over():
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
+	w = s.Playback.keepInUse(ctx, cancel, st, w)
 	l := s.Playback.Library
 	res, err := l.Jellyfin.Open(ctx, a, up.Path, up.Query, rangeHeader)
 	if err != nil {
@@ -277,24 +274,64 @@ func (s Stream) proxy(w http.ResponseWriter, r *http.Request, st *playback.Strea
 	}
 	// io.Copy streams in small chunks: memory stays flat however long the
 	// film. If the client goes away, or the playback ends, the context ends
-	// the upstream read too. While the response is open, flowing or held
-	// (a paused player with its buffer full reads nothing), the playback is
-	// in use: a paired server's viewer sends no progress here, and a film
-	// played straight is often one long download.
+	// the upstream read too.
+	_, _ = io.Copy(w, res.Body)
+}
+
+// keepInUse keeps a playback in use while its response flows, and ends
+// the response (cancel) when the playback ends (rules 45 and 49), until
+// ctx is done. The response is written through the writer it returns:
+// the playback is touched every 30 seconds only when bytes went out
+// since, so a response held open with nothing flowing (a paused player,
+// its buffer full) keeps nothing alive, and a pause frees the playback
+// as it would without a response open.
+func (pb Playback) keepInUse(ctx context.Context, cancel context.CancelFunc, st *playback.Stream, w http.ResponseWriter) http.ResponseWriter {
+	fw := &flowWriter{ResponseWriter: w}
 	go func() {
-		tick := time.NewTicker(30 * time.Second)
+		tick := time.NewTicker(inUseEvery)
 		defer tick.Stop()
+		var sent int64
 		for {
 			select {
+			case <-st.Over():
+				cancel()
+				return
 			case now := <-tick.C:
-				s.Playback.Tickets.Touch(st, now)
+				if n := fw.sent.Load(); n > sent {
+					sent = n
+					pb.Tickets.Touch(st, now)
+				}
 			case <-ctx.Done():
 				return
 			}
 		}
 	}()
-	_, _ = io.Copy(w, res.Body)
+	return fw
 }
+
+// inUseEvery is how often a flowing response keeps its playback in use.
+var inUseEvery = 30 * time.Second
+
+// flowWriter counts the bytes written through it.
+type flowWriter struct {
+	http.ResponseWriter
+	sent atomic.Int64
+}
+
+func (w *flowWriter) Write(b []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(b)
+	w.sent.Add(int64(n))
+	return n, err
+}
+
+func (w *flowWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap gives http.ResponseController the writer underneath.
+func (w *flowWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // subtitleReads bounds how many subtitle tracks are held in memory at
 // once: each is read whole before it is checked (a PGS track may be up to
@@ -573,23 +610,7 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 	// straight is often one long download, with no progress between.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	go func() {
-		tick := time.NewTicker(30 * time.Second)
-		defer tick.Stop()
-		for {
-			select {
-			case <-st.Over():
-				cancel()
-				return
-			case now := <-tick.C:
-				s.Playback.Tickets.Touch(st, now)
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	s.Playback.Tickets.Touch(st, time.Now())
-	sw := &startedWriter{ResponseWriter: w}
+	sw := &startedWriter{ResponseWriter: s.Playback.keepInUse(ctx, cancel, st, w)}
 	id := st.Remote.ID()
 	err := eng.Fetch(ctx, id, path, r.Header.Get("Range"), msfp.NewHTTPSink(ctx, sw))
 	if err != nil && !sw.started && ctx.Err() == nil && path.Kind == msfp.MediaFile && path.Entry == 0 &&
