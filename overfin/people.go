@@ -7,11 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/mail"
 	"strings"
 
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/connector"
+	ofmail "github.com/overfin/server/internal/mail"
 	"github.com/overfin/server/internal/oidc"
 	"github.com/overfin/server/internal/password"
 	"github.com/overfin/server/internal/store"
@@ -74,8 +74,8 @@ func importFrom(ctx context.Context, dir connector.Directory, adminGroup, requir
 			shared++
 			continue
 		}
-		a, err := mail.ParseAddress(p.Email)
-		if !p.Active || p.EmailUnverified || err != nil || a.Address != p.Email {
+		// Checked as the site checks it, so each person brought can sign in.
+		if clean, ok := ofmail.CleanAddress(p.Email); !p.Active || p.EmailUnverified || !ok || clean != p.Email {
 			skipped++
 			continue
 		}

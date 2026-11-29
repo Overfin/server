@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/mail"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/msfp-io/msfp-go"
 	"github.com/msfp-io/msfp-go/wire"
+	ofmail "github.com/overfin/server/internal/mail"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/textclean"
 )
@@ -367,7 +367,8 @@ func (p *Panel) createPairingCode(w http.ResponseWriter, r *http.Request, s *ses
 	}
 	email := strings.TrimSpace(req.Email)
 	if email != "" {
-		if a, err := mail.ParseAddress(email); err != nil || a.Address != email || len(email) > 254 {
+		var ok bool
+		if email, ok = ofmail.CleanAddress(email); !ok {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "That isn't an email address."})
 			return
 		}
@@ -650,8 +651,8 @@ func (p *Panel) emailCode(w http.ResponseWriter, r *http.Request, s *session) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	email := strings.TrimSpace(req.Email)
-	if a, err := mail.ParseAddress(email); err != nil || a.Address != email || len(email) > 254 {
+	email, ok := ofmail.CleanAddress(req.Email)
+	if !ok {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "That isn't an email address."})
 		return
 	}

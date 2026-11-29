@@ -40,22 +40,6 @@ func TestPageLang(t *testing.T) {
 	}
 }
 
-func TestCleanEmail(t *testing.T) {
-	for in, ok := range map[string]bool{
-		"ann@example.org":           true,
-		"  ann@example.org ":        true,
-		"Ann <ann@example.org>":     false,
-		"ann@localhost":             false,
-		"ann":                       false,
-		"a@b.c, d@e.f":              false,
-		"ann@example.org\r\nBcc: x": false,
-	} {
-		if _, got := cleanEmail(in); got != ok {
-			t.Errorf("%q: %v", in, got)
-		}
-	}
-}
-
 // Tries are limited per email and client address, and per email from
 // anywhere at a much higher cap.
 func TestPasswordTries(t *testing.T) {
