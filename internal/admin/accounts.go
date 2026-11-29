@@ -317,7 +317,7 @@ func (p *Panel) fail(w http.ResponseWriter, what string, err error) {
 		return // the client left: nobody to answer, nothing wrong
 	}
 	p.Logger.Error("control panel: "+what+" failed", "err", err)
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal-error"})
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal-error", "detail": "Overfin's log says why"})
 }
 
 func invalid(w http.ResponseWriter, detail string) {

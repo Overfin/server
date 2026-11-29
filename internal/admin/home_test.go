@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -18,6 +19,16 @@ func TestHome(t *testing.T) {
 	}
 	if on, err := p.Store.HomeMissing(context.Background()); err != nil || !on {
 		t.Errorf("stored: %v %v", on, err)
+	}
+}
+
+// A failure inside is the panel's one internal error, as every other.
+func TestHomeFailure(t *testing.T) {
+	p, b, _, _ := signedInPanel(t)
+	p.Store.Close()
+	rec := b.do("GET", "/admin/api/home", "", nil)
+	if rec.Code != 500 || !strings.Contains(rec.Body.String(), `"type":"internal-error"`) {
+		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
 

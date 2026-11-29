@@ -1034,8 +1034,7 @@ func (p *Panel) catalog(w http.ResponseWriter, r *http.Request, s *session) {
 	}
 	st, err := p.Catalog.Status(r.Context())
 	if err != nil {
-		p.Logger.Error("reading the catalog's status failed", "err", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal", "detail": "Overfin's log says why"})
+		p.fail(w, "reading the catalog's status", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
@@ -1134,8 +1133,7 @@ func (p *Panel) ratingsState(ctx context.Context) (ratingsJSON, error) {
 func (p *Panel) ratings(w http.ResponseWriter, r *http.Request, s *session) {
 	out, err := p.ratingsState(r.Context())
 	if err != nil {
-		p.Logger.Error("reading the ratings failed", "err", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal", "detail": "Overfin's log says why"})
+		p.fail(w, "reading the ratings", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -1181,8 +1179,7 @@ func (p *Panel) setRatings(w http.ResponseWriter, r *http.Request, s *session) {
 			}
 		}
 		if err != nil {
-			p.Logger.Error("changing the titles shown failed", "err", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal", "detail": "Overfin's log says why"})
+			p.fail(w, "changing the titles shown", err)
 			return
 		}
 	}
@@ -1194,8 +1191,7 @@ func (p *Panel) setRatings(w http.ResponseWriter, r *http.Request, s *session) {
 		err = err2
 	}
 	if err != nil {
-		p.Logger.Error("changing the ratings country failed", "err", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal", "detail": "Overfin's log says why"})
+		p.fail(w, "changing the ratings country", err)
 		return
 	}
 	p.accessChanged()
@@ -1213,8 +1209,7 @@ type homeJSON struct {
 func (p *Panel) home(w http.ResponseWriter, r *http.Request, s *session) {
 	on, err := p.Store.HomeMissing(r.Context())
 	if err != nil {
-		p.Logger.Error("reading the home page's settings failed", "err", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal", "detail": "Overfin's log says why"})
+		p.fail(w, "reading the home page's settings", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, homeJSON{MissingTitles: on})
@@ -1236,8 +1231,7 @@ func (p *Panel) setHome(w http.ResponseWriter, r *http.Request, s *session) {
 		}
 	}
 	if err != nil {
-		p.Logger.Error("changing the home page's titles failed", "err", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal", "detail": "Overfin's log says why"})
+		p.fail(w, "changing the home page's titles", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, req)
@@ -1253,8 +1247,7 @@ type titlePagesJSON struct {
 func (p *Panel) titlePages(w http.ResponseWriter, r *http.Request, s *session) {
 	on, err := p.Store.TitleAvailability(r.Context())
 	if err != nil {
-		p.Logger.Error("reading the title pages' settings failed", "err", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal", "detail": "Overfin's log says why"})
+		p.fail(w, "reading the title pages' settings", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, titlePagesJSON{Availability: on})
@@ -1276,8 +1269,7 @@ func (p *Panel) setTitlePages(w http.ResponseWriter, r *http.Request, s *session
 		}
 	}
 	if err != nil {
-		p.Logger.Error("changing the title pages' settings failed", "err", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal", "detail": "Overfin's log says why"})
+		p.fail(w, "changing the title pages' settings", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, req)
