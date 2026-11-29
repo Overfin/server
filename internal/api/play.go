@@ -28,7 +28,10 @@ import (
 // /api/v1/stream/{ticket}/. A play naming the playback it replaces
 // (replaces: another track, copy, delivery or quality) counts as it in
 // the account's streams and the server's transcodes, and ends it once
-// it has started; refused, the old one goes on.
+// it has started; refused, the old one goes on. A play naming the stream
+// its player continues (continues: its ticket, a renewal) is served under
+// that ticket when Tickets.Continue allows it, so the player loads on
+// from what it has buffered, at the same address.
 
 // maxPlayBody bounds a play request's body.
 const maxPlayBody = 16 << 10
@@ -43,7 +46,7 @@ var olderPlay = []string{"capabilities", "itemId", "audioLanguage", "subtitleTra
 // own. Any other is refused.
 var playMembers = map[string]bool{"titleId": true, "versionId": true, "audioTrack": true, "delivery": true,
 	"mediaType": true, "transcode": true, "audioRenditions": true, "startPositionMs": true, "maxBitrateKbps": true,
-	"replaces": true, "device": true, "reason": true}
+	"replaces": true, "continues": true, "device": true, "reason": true}
 
 // playJSON is the answer to a play: MSFP's playback object as it is, and
 // Overfin's wrapper: what plays, and the episode after it.
@@ -85,6 +88,9 @@ type playAsk struct {
 	titleID string
 	device  string
 	reason  string
+	// continues is the ticket of the stream the player continues (a
+	// renewal: the server back, the playback expired), "" for none.
+	continues string
 }
 
 // readPlay reads a play request's members: Overfin's, then MSFP's as
@@ -105,6 +111,8 @@ func readPlay(members map[string]json.RawMessage) (playAsk, bool) {
 			dst = &a.device
 		case "reason":
 			dst = &a.reason
+		case "continues":
+			dst = &a.continues
 		default:
 			msfpMembers[name] = raw
 			continue
@@ -209,9 +217,13 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	if !ok {
 		return
 	}
+	if ask.continues != "" && !pb.Tickets.Continue(s, ask.continues, old, time.Now()) {
+		// Not that stream's: a new address, the player starts over.
+		pb.Logger.Info("a renewal's stream not continued: a new ticket", "playback", s.ID)
+	}
 	if old != nil {
 		// Started: the playback it replaces ends now (MSFP Media playing
-		// 2.3).
+		// 2.3), its ticket kept by the new one when it continues it.
 		pb.end(old, "replaced", "")
 	}
 	d := s.Delivery

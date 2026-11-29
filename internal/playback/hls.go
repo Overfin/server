@@ -133,3 +133,33 @@ func rewrite(body []byte, upstream Upstream, tags []string,
 	out.Body = checked
 	return &out, nil
 }
+
+// SamePlaylist says whether two media playlists as served (rewritten:
+// neutral names) have the same segments: as many, of the same lengths,
+// under the same names, after the same initialization segment. A player
+// continuing a stream with what it has buffered (Tickets.Continue) then
+// finds the next segment where it was.
+func SamePlaylist(a, b []byte) bool {
+	x, y := segmentsOf(a), segmentsOf(b)
+	return len(x) > 0 && slices.Equal(x, y)
+}
+
+// segmentsOf lists a playlist's initialization segment, and each segment's
+// length and name, in order.
+func segmentsOf(body []byte) []string {
+	var out []string
+	for _, line := range strings.Split(string(body), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, "#EXT-X-MAP:"):
+			out = append(out, line)
+		case strings.HasPrefix(line, "#EXTINF:"):
+			length, _, _ := strings.Cut(strings.TrimPrefix(line, "#EXTINF:"), ",")
+			out = append(out, "#EXTINF:"+length)
+		case !strings.HasPrefix(line, "#"):
+			out = append(out, line)
+		}
+	}
+	return out
+}

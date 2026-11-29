@@ -39,6 +39,9 @@ type testMaker struct {
 	// hold, when set, holds the next Start until it is closed, after
 	// sending on holding: a delivery still starting.
 	hold, holding chan struct{}
+	// playlist, when set, is the media playlist made instead of the one
+	// segment of 6 s.
+	playlist []byte
 }
 
 func (m *testMaker) Encoders(context.Context) (delivery.Encoders, error) { return m.enc, nil }
@@ -60,6 +63,9 @@ func (m *testMaker) Start(_ context.Context, o delivery.Order) (*delivery.Made, 
 	}
 	made := &delivery.Made{ID: fmt.Sprintf("%032x", len(m.orders)), Segments: o.Segments, AudioIndex: -1,
 		Playlist: []byte("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6.0,\nhls1/main/0.ts\n#EXT-X-ENDLIST\n")}
+	if m.playlist != nil {
+		made.Playlist = m.playlist
+	}
 	if v := o.Video; v != nil {
 		made.VideoCopied = v.Copy
 		if !v.Copy {

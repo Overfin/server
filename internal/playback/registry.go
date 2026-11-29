@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -435,6 +436,60 @@ func (t *Tickets) ByTicket(ticket, sessionID, profileID string, now time.Time) (
 	return s, true
 }
 
+// TicketForm says whether ticket has the form this server gives its
+// tickets: 24 bytes, base64url, unpadded (random).
+func TicketForm(ticket string) bool {
+	if len(ticket) != 32 {
+		return false
+	}
+	b, err := base64.RawURLEncoding.Strict().DecodeString(ticket)
+	return err == nil && len(b) == 24
+}
+
+// Continue gives s, a playback of this server's own just started (Begin),
+// the ticket of the stream its player continues, in place of its own: a
+// renewal that keeps the stream's address, so the player loads on from
+// what it has (the same URLs, now served by s). replaced is the playback
+// s replaces (Limits.Replaces), nil for none. It's taken only when
+// ticket has this server's form and, if a playback still holds it, that
+// one is the one replaced, or over by time (no longer live), and is this
+// server's own copy, the same one, in the same session and for the same
+// profile, served alike (the same protocol; for HLS the same master
+// playlist, and a media playlist of the same segments: SamePlaylist). No
+// playback holding it (the server restarted, or it ended and was
+// removed): taken, bound to s's session as any ticket (rule 45). It
+// returns whether s has it; false leaves s its own ticket.
+func (t *Tickets) Continue(s *Stream, ticket string, replaced *Stream, now time.Time) bool {
+	if !TicketForm(ticket) || t.IsPreviews(ticket, now) {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	d := s.Delivery
+	if t.byID[s.ID] != s || s.starting || d == nil || s.Remote != nil || s.Origin != "" {
+		return false
+	}
+	h := ticketHash(ticket)
+	if o, held := t.byTicket[h]; held {
+		if o == s {
+			return true
+		}
+		od := o.Delivery
+		if (o != replaced && !t.expired(o, now)) || o.Remote != nil || o.Origin != "" || od == nil ||
+			o.SessionID != s.SessionID || o.ProfileID != s.ProfileID || o.ItemID != s.ItemID || o.SourceID != s.SourceID ||
+			od.Protocol != d.Protocol {
+			return false
+		}
+		if d.Protocol == wire.ProtocolHLS && (!bytes.Equal(od.Master, d.Master) || !SamePlaylist(o.MediaPlaylist, s.MediaPlaylist)) {
+			return false
+		}
+	}
+	delete(t.byTicket, ticketHash(s.Ticket))
+	s.Ticket = ticket
+	t.byTicket[h] = s
+	return true
+}
+
 // Remote is a playback on a paired server: the MSFP engine's (its
 // RemotePlayback), which asks that server for everything.
 type Remote struct {
@@ -556,7 +611,11 @@ func (t *Tickets) remove(s *Stream, reason, by string, now time.Time) bool {
 		return false
 	}
 	delete(t.byID, s.ID)
-	delete(t.byTicket, ticketHash(s.Ticket))
+	// Its ticket, unless a playback continuing its stream holds it now
+	// (Continue).
+	if h := ticketHash(s.Ticket); t.byTicket[h] == s {
+		delete(t.byTicket, h)
+	}
 	delete(t.devices, s.Auth.DeviceID)
 	close(s.over)
 	// What it was taking the place of, if it never began, counts as

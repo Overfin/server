@@ -3254,6 +3254,14 @@ paths:
         new one is refused, the old one goes on. A `replaces` naming no
         live playback of the profile is ignored.
 
+        To renew a playback the server freed (expired, forgotten after a
+        restart) or whose stream failed, the player also names the stream
+        it continues in `continues` (its `ticket`), asking from where its
+        buffer ends: the new playback is then served under that same
+        ticket, so the player loads on from what it has, at the same
+        addresses. When Overfin can't vouch for it, the member is ignored
+        and the answer gives a new ticket: the player starts over.
+
         The answer's `progressSeconds` is how often to report progress.
       tags: [playback]
       requestBody:
@@ -5916,6 +5924,19 @@ components:
             ends once this one has started; the two count as one. One
             naming no live playback of the profile is ignored.
           pattern: "^[A-Za-z0-9_-]{1,64}$"
+        continues:
+          type: string
+          description: >-
+            The `ticket` of the stream the player continues (a renewal).
+            The answer gives that ticket again when Overfin serves the new
+            playback under it: the ticket has the form Overfin gives
+            (32 base64url characters), the copy is this server's own (not
+            a paired server's), and no other live playback holds it but
+            the one `replaces` names. While the playback holding it is
+            still known, it must be of the same copy, session and profile,
+            served alike (the same master playlist, and a media playlist
+            of the same segments). Otherwise the member is ignored: a new
+            ticket.
         device:
           type: string
           description: A readable name for this device, shown when another

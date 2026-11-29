@@ -1024,10 +1024,11 @@ function hash(s) {
 /**
  * The play request of a decision (POST /playback): MSFP's, its title
  * Overfin's titleId, with the reason for "Now playing". startPositionMs,
- * maxBitrateKbps (the quality chosen), device and replaces (the playback
- * this one replaces) as given.
+ * maxBitrateKbps (the quality chosen), device, replaces (the playback
+ * this one replaces) and continues (the ticket of the stream a renewal
+ * continues) as given.
  */
-export function playRequest(decision, { titleId, startPositionMs = 0, maxBitrateKbps, device, replaces } = {}) {
+export function playRequest(decision, { titleId, startPositionMs = 0, maxBitrateKbps, device, replaces, continues } = {}) {
   const r = { titleId, versionId: decision.copy.id, startPositionMs: Math.max(0, Math.round(startPositionMs)) };
   if (decision.audioTrack) r.audioTrack = decision.audioTrack;
   if (decision.delivery) r.delivery = decision.delivery;
@@ -1037,6 +1038,7 @@ export function playRequest(decision, { titleId, startPositionMs = 0, maxBitrate
   if (REASONS.includes(decision.reason)) r.reason = decision.reason;
   if (device) r.device = device;
   if (replaces) r.replaces = replaces;
+  if (continues) r.continues = continues;
   return r;
 }
 
@@ -1208,9 +1210,6 @@ export function subtitleLabel(track, lang) {
 // the idle limit.
 const PROGRESS_SECONDS = 60;
 const progressEvery = (s) => (Number.isInteger(s) && s >= 45 && s <= 120 ? s : PROGRESS_SECONDS) * 1000;
-// A playback renewed with at least this much (seconds) buffered ahead is
-// bridged (Player.bridge): the buffer plays on while the new one starts.
-const BRIDGE_MIN = 2;
 
 /**
  * Keeps one item playing in a <video> element: reports progress, paused
@@ -1247,11 +1246,11 @@ export class Player {
     // (past the pause limit): nothing is asked until it plays again, and
     // then a new one starts.
     this.lapsed = null;
-    // bridging: a renewal under way that keeps the buffer (bridge()): the
-    // hls.js instance that holds it, and where the new playback starts.
-    this.bridging = null;
+    // continuing: a renewal under way that keeps the stream (renew()): the
+    // ticket and address of the stream it continues, and whether to play.
+    this.continuing = null;
     // broken: an hls.js instance whose media failed (its buffer can't be
-    // handed on).
+    // loaded on).
     this.broken = null;
     this.closed = false;
     // starts counts start() calls: one overtaken by a newer one, or by
@@ -1311,8 +1310,8 @@ export class Player {
    * Starts, or restarts at the current position. Resolves with the
    * playback, or null when close() or a newer start came first.
    */
-  async start(startMs = this.options.startMs, bridging = false) {
-    if (bridging) this.quiet();
+  async start(startMs = this.options.startMs, continuing = false) {
+    if (continuing) this.quiet();
     else this.teardown();
     const run = ++this.starts;
     const overtaken = () => this.closed || run !== this.starts;
@@ -1356,14 +1355,14 @@ export class Player {
     try {
       answer = await this.client.startPlayback(playRequest(decision, {
         titleId: page.id || this.titleId, startPositionMs: at, maxBitrateKbps: this.choice.maxBitrateKbps,
-        replaces: this.replacing,
+        replaces: this.replacing, continues: this.continuing?.ticket,
       }));
     } catch (err) {
       if (overtaken()) return null;
-      // A bridge refused: a new play, read again or a level lower, may
-      // not take the buffer; it starts over where the video is, as a
+      // A renewal refused: a new play, read again or a level lower, may
+      // not keep the stream; it starts over where the video is, as a
       // restart does.
-      if (this.bridging) {
+      if (this.continuing) {
         at = this.positionMs;
         this.held = at;
         if (this.everPlayed) this.video.autoplay = !this.video.paused;
@@ -1392,20 +1391,24 @@ export class Player {
     this.reread = false;
     this.decision = decision;
     const pb = this.view(answer, decision);
-    const bridge = this.bridging;
-    this.bridging = null;
+    const cont = this.continuing;
+    this.continuing = null;
     this.playback = pb;
     this.lapsed = null;
-    this.attach(pb, bridge);
+    // A renewal answered at another address (the server couldn't vouch
+    // for the stream continued): it starts over where the video is.
+    if (cont && pb.stream.url !== cont.url) return this.restart(cont.playing);
+    if (cont) this.resume();
+    else this.attach(pb);
     for (const [event, fn] of Object.entries(this.handlers)) this.video.addEventListener(event, fn);
     globalThis.document?.addEventListener?.('visibilitychange', this.hidden);
     this.attachedRun = this.starts;
     this.recovered = false;
     this.sendChoices();
     this.timer = setInterval(() => this.report(), progressEvery(answer.progressSeconds));
-    // A bridged playback plays as the one before it did: no ladder.
-    this.trial = { at: Date.now(), fromMs: bridge ? this.positionMs : pb.positionMs || 0,
-      done: !!bridge || decision.level >= LEVELS.length - 1 };
+    // A renewed stream plays as it did: no ladder.
+    this.trial = { at: Date.now(), fromMs: cont ? this.positionMs : pb.positionMs || 0,
+      done: !!cont || decision.level >= LEVELS.length - 1 };
     // A file whose chosen audio isn't the one it plays by itself: that
     // track turned on in the video (audioTracks), else a step down.
     if (decision.delivery === 'file' && decision.audioTrack && decision.audioTrack !== defaultAudio(decision.copy)?.id) {
@@ -1526,56 +1529,35 @@ export class Player {
   }
 
   // attach points the video element at the stream, with its subtitles.
-  // bridge (a renewal that keeps the buffer): the new stream takes over
-  // the video's MediaSource from the hls.js instance that fed it, its
-  // buffer in it, and the subtitles shown stay.
-  attach(pb, bridge = null) {
+  attach(pb) {
     const video = this.video;
-    if (bridge) {
-      this.keepSubtitles(pb);
-    } else {
-      for (const t of video.querySelectorAll('track[data-overfin]')) t.remove();
-      // A paired server's title streams from its own address: the video
-      // fetches it in CORS mode (no cookies), as subtitles from there load
-      // only that way.
-      const here = globalThis.location?.href;
-      const remote = here ? new URL(pb.stream.url, here).origin !== new URL(here).origin : false;
-      if (remote) video.crossOrigin = 'anonymous';
-      else video.removeAttribute('crossorigin');
-      // Text tracks come in stretches (fillSubtitles): each is a track of
-      // the video without a file of its own, its cues added as they come.
-      this.texts = new Map();
-      for (const t of [...(pb.subtitleTracks || []), ...(pb.forcedTracks || [])]) {
-        if (!t.url || t.pictures || this.texts.has(t.id)) continue;
-        const el = document.createElement('track');
-        Object.assign(el, { kind: 'subtitles', srclang: t.language || 'und', label: t.label });
-        el.dataset.overfin = t.id;
-        video.append(el);
-        this.texts.set(t.id, { el, url: t.url, parts: new Map(), seen: new Set() });
-      }
+    for (const t of video.querySelectorAll('track[data-overfin]')) t.remove();
+    // A paired server's title streams from its own address: the video
+    // fetches it in CORS mode (no cookies), as subtitles from there load
+    // only that way.
+    const here = globalThis.location?.href;
+    const remote = here ? new URL(pb.stream.url, here).origin !== new URL(here).origin : false;
+    if (remote) video.crossOrigin = 'anonymous';
+    else video.removeAttribute('crossorigin');
+    // Text tracks come in stretches (fillSubtitles): each is a track of
+    // the video without a file of its own, its cues added as they come.
+    this.texts = new Map();
+    for (const t of [...(pb.subtitleTracks || []), ...(pb.forcedTracks || [])]) {
+      if (!t.url || t.pictures || this.texts.has(t.id)) continue;
+      const el = document.createElement('track');
+      Object.assign(el, { kind: 'subtitles', srclang: t.language || 'und', label: t.label });
+      el.dataset.overfin = t.id;
+      video.append(el);
+      this.texts.set(t.id, { el, url: t.url, parts: new Map(), seen: new Set() });
     }
     const startAt = (pb.positionMs || 0) / 1000;
     const Hls = this.options.Hls || globalThis.Hls;
     if (pb.stream.protocol === 'hls' && Hls && Hls.isSupported()) {
-      // Bridged, it loads from the buffer's end on, where its playback
-      // starts, and leaves the video where it is (hls.js 1.6's
-      // startLoad(position, skipSeekToStartPosition)): started where the
-      // video is, it would fetch again what the buffer holds, and Jellyfin
-      // would start its transcode over there.
-      const hls = this.hls = new Hls(bridge ? { autoStartLoad: false } : { startPosition: startAt });
-      if (bridge) {
-        const from = bridge.fromMs / 1000;
-        let started = false;
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          if (started) return;
-          started = true;
-          hls.startLoad(from, true);
-        });
-      }
+      const hls = this.hls = new Hls({ startPosition: startAt });
       hls.on(Hls.Events.ERROR, (_, data) => {
-        // An instance replaced, or the one whose buffer is being handed
-        // on (stopped: the new one is on its way), is no longer listened to.
-        if (!data.fatal || hls !== this.hls || this.bridging?.hls === hls) return;
+        // An instance replaced, or stopped while a renewal is under way
+        // (it loads on once the new playback is there), is not listened to.
+        if (!data.fatal || hls !== this.hls || this.continuing) return;
         // A media error once a play got going: hls.js tries to recover
         // the stream itself, once, before a new playback. In the first
         // seconds it's the device's failure: the ladder's (mediaFailed).
@@ -1588,15 +1570,7 @@ export class Player {
         this.mediaFailed(data.type === 'mediaError', data);
       });
       hls.loadSource(pb.stream.url);
-      if (bridge) {
-        // MediaSource, SourceBuffers and what they hold, as they are
-        // (hls.js 1.6's transferMedia): the video plays on, never reset.
-        const media = bridge.hls.transferMedia();
-        hls.attachMedia(media || video);
-        bridge.hls.destroy();
-      } else {
-        hls.attachMedia(video);
-      }
+      hls.attachMedia(video);
     } else if (pb.stream.protocol === 'hls' && !video.canPlayType('application/vnd.apple.mpegurl')) {
       throw new Error("this browser can't play HLS; load hls.js");
     } else {
@@ -1606,21 +1580,18 @@ export class Player {
     this.showSubtitles();
   }
 
-  // keepSubtitles moves the subtitles shown to a bridged playback's
-  // addresses (its ticket's), keeping the tracks and the cues they have:
-  // nothing leaves the screen. Stretches still on their way are asked
-  // again there.
-  keepSubtitles(pb) {
-    const tracks = [...(pb.subtitleTracks || []), ...(pb.forcedTracks || [])];
-    for (const [id, text] of this.texts || []) {
-      const t = tracks.find((x) => x.id === id && x.url && !x.pictures);
-      if (!t) continue;
-      text.url = t.url;
+  // resume goes on with the stream as it is, a renewal served at the same
+  // address (under the same ticket): hls.js loads on from the end of its
+  // buffer (startLoad with no position: from where the video is, what it
+  // holds kept), the browser's own HLS goes on by itself (its source left
+  // alone); the subtitles and previews stay as they are. Stretches of
+  // subtitles still on their way when the playback changed are asked again.
+  resume() {
+    for (const text of this.texts?.values() || []) {
       for (const [part, state] of text.parts) if (state === LOADING) text.parts.delete(part);
     }
-    const id = this.subtitleTrack || this.forcedTrack;
-    const shown = tracks.find((t) => t.pictures && t.id === id);
-    if (this.pictures?.url && shown?.url) this.pictures.url = shown.url;
+    this.hls?.startLoad();
+    this.showSubtitles();
   }
 
   /**
@@ -1834,49 +1805,54 @@ export class Player {
   }
 
   // renew replaces a playback the server freed, or whose stream failed,
-  // at the same place: with media buffered ahead, a bridge (the buffer
-  // plays on), else a restart.
+  // at the same place, keeping the stream when it can (keeps()): the new
+  // play, replacing the old one as a restart's does, names the stream it
+  // continues (continues: its ticket) and starts where the media buffered
+  // ahead of the video ends (where the video is, with none, or with the
+  // title buffered to its end). The video plays on meanwhile. Served at
+  // the same address, the stream loads on from what it has (resume);
+  // at another, it starts over (restart). Otherwise a restart at once.
   renew(playing = !this.video.paused) {
     this.lapsed = null;
-    const from = this.bridgeFrom();
-    return from === null ? this.restart(playing) : this.bridge(playing, from);
+    if (!this.keeps()) return this.restart(playing);
+    const old = this.playback;
+    const v = this.video;
+    this.quiet();
+    this.replacing = old.id;
+    this.hls?.stopLoad?.();
+    this.held = null; // the video goes on: it says where it is
+    const end = (old.durationMs || 0) / 1000 || v.duration;
+    let from = this.ahead();
+    if (from === null || (Number.isFinite(end) && end > 0 && from >= end - 1)) from = v.currentTime;
+    this.continuing = { ticket: old.ticket, url: old.stream.url, playing };
+    if (playing && v.paused) v.play?.()?.catch?.(() => {});
+    return this.start(Math.round(from * 1000), true);
   }
 
-  // bridgeFrom is where a bridge would start the new playback: the end of
-  // the media hls.js has buffered ahead of the video, when there's enough
-  // of it and the stream is hls.js's (whose MediaSource can be handed on);
-  // null otherwise (the browser's own HLS, a file, a buffer to the title's
-  // end, a media that failed).
-  bridgeFrom() {
-    const hls = this.hls, v = this.video, pb = this.playback;
-    if (!hls || typeof hls.transferMedia !== 'function' || this.broken === hls || this.bridging ||
-      pb?.stream?.protocol !== 'hls' || !v.buffered) return null;
+  // keeps says whether a renewal may keep the stream as it is: HLS
+  // through hls.js, its playlists read and its media sound, or the
+  // browser's own HLS, its video not failed. A file starts over, and so
+  // does a paired server's copy (its stream is that server's: Overfin
+  // never keeps its ticket).
+  keeps() {
+    const pb = this.playback, hls = this.hls;
+    if (!pb?.ticket || this.continuing || pb.stream?.protocol !== 'hls') return false;
+    if ((this.page?.peers || this.options.peers || []).includes(pb.versionId)) return false;
+    if (hls) return this.broken !== hls && typeof hls.startLoad === 'function' && hls.levels?.length > 0;
+    return !this.video.error;
+  }
+
+  // ahead is where the media buffered ahead of the video ends (seconds),
+  // or null when there's none.
+  ahead() {
+    const v = this.video;
+    if (!v.buffered) return null;
     const t = v.currentTime;
-    const end = (pb.durationMs || 0) / 1000 || v.duration;
     for (let i = 0; i < v.buffered.length; i++) {
       const from = v.buffered.start(i), to = v.buffered.end(i);
-      if (from > t + 0.5 || to - t < BRIDGE_MIN) continue;
-      if (Number.isFinite(end) && end > 0 && to >= end - 1) return null;
-      return to;
+      if (from <= t + 0.5 && to > t + 0.1) return to;
     }
     return null;
-  }
-
-  // bridge renews the playback without a gap: the video plays on what's
-  // buffered; the new playback (replacing the old one, as a restart's)
-  // starts where the buffer ends, and its stream takes over the video's
-  // MediaSource (attach), loading on from there. Not ready when the
-  // buffer runs out, the video waits there, then goes on.
-  bridge(playing, fromSeconds) {
-    const old = this.playback;
-    const hls = this.hls;
-    this.quiet();
-    if (old) this.replacing = old.id;
-    hls.stopLoad?.();
-    this.held = null; // the video goes on: it says where it is
-    this.bridging = { hls, fromMs: Math.round(fromSeconds * 1000) };
-    if (playing && this.video.paused) this.video.play?.()?.catch?.(() => {});
-    return this.start(this.bridging.fromMs, true);
   }
 
   // jumpHole: a stream that copies the picture starts each part at a
@@ -1930,11 +1906,11 @@ export class Player {
     globalThis.document?.removeEventListener?.('visibilitychange', this.hidden);
     for (const [event, fn] of Object.entries(this.handlers)) this.video.removeEventListener(event, fn);
     if (this.hls) { this.hls.destroy(); this.hls = null; }
-    this.bridging = null;
+    this.continuing = null;
   }
 
-  // quiet stops the timers of the playback playing (a bridge keeps its
-  // stream and handlers until the new one takes over).
+  // quiet stops the timers of the playback playing (a renewal keeps its
+  // stream and handlers for the new one).
   quiet() {
     clearInterval(this.timer);
     this.timer = null;
@@ -1996,9 +1972,9 @@ export class Player {
     this.fatals = (this.fatals || []).filter((at) => now - at < 60_000);
     this.fatals.push(now);
     if (this.fatals.length <= 3) {
-      // A stream that failed with media buffered ahead is bridged, its
-      // media still sound; one whose media failed, or that stalls with
-      // media before it, starts over.
+      // A stream that failed (the network) is renewed, keeping what it
+      // has; one whose media failed, or that stalls with media before
+      // it, starts over.
       if (data?.type === 'mediaError' || data?.details === 'stalled') this.restart();
       else this.renew();
       return;
@@ -2010,18 +1986,18 @@ export class Player {
   // waitForServer holds the place while the server can't be reached (the
   // connection lost, its gateway saying it's out of reach or being
   // updated), asks again every few seconds, and goes on once it answers.
-  // With media buffered ahead (a stream a bridge can hand on), the video
-  // plays on what it has meanwhile: onReconnecting says so only once it
-  // runs out (the video waits at the buffer's end), and the answer
-  // bridges from there (renew). Without, the video holds its place,
-  // paused, and starts over there. onReconnecting says when it starts and
-  // stops.
+  // With media buffered ahead (a stream a renewal keeps), the video plays
+  // on what it has meanwhile: onReconnecting says so only once it runs
+  // out (the video waits at the buffer's end). Without, the video holds
+  // its place, paused. Then the answer renews the playback (renew: the
+  // stream kept when it can, else started over). onReconnecting says
+  // when it starts and stops.
   async waitForServer() {
     const pb = this.playback;
     if (!pb || this.waiting || this.closed) return;
     this.waiting = true;
     const wasPlaying = !this.video.paused || (!this.everPlayed && this.video.autoplay);
-    const playOn = this.bridgeFrom() !== null;
+    const playOn = this.keeps() && this.ahead() !== null;
     let shown = false;
     const show = () => {
       if (shown || !this.waiting) return;

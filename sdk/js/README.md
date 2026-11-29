@@ -29,9 +29,10 @@ carries the behavior every client needs, so your site only handles screens:
   provides, as a global `Hls` or the `Hls` option, where the browser lacks
   native HLS) and subtitles, reports progress (every `progressSeconds`
   of the answer, paused too, and at once on a pause or a resume), restarts a stream
-  the server freed at the same place without a word (with hls.js 1.6 or
-  later and media buffered ahead, the buffer plays on while the new
-  playback, asked from its end, takes over the same MediaSource), switches audio,
+  the server freed at the same place without a word (for HLS, the new
+  play names the stream it continues, `continues`, asked from where the
+  buffer ends: served under the same ticket, the stream loads on from
+  what it has, the buffer playing on meanwhile), switches audio,
   copy and quality with a new play that replaces the old one
   (`replaces`), switches subtitles, and reports a takeover by another
   device.
