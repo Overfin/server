@@ -1913,7 +1913,7 @@ export class Player {
           const key = `${c.start}|${c.end}|${c.text}`;
           if (text.seen.has(key)) continue;
           text.seen.add(key);
-          text.el.track.addCue(new VTTCue(c.start, c.end, c.text));
+          text.el.track.addCue(placeCue(new VTTCue(c.start, c.end, c.text), c.settings));
         }
         text.parts.set(part, LOADED);
         text.el.dispatchEvent(new Event('load')); // what a track's file does once it's here
@@ -2588,19 +2588,137 @@ function wanted(parts, n) {
 }
 
 /**
- * Reads WebVTT, as Overfin rebuilds it (timings and plain text), into
- * cues: { start, end, text }, in seconds.
+ * Reads WebVTT, as Overfin rebuilds it (timings, the settings that place
+ * a cue, its text with italic, bold and colour tags), into cues:
+ * { start, end, text, settings }, in seconds; settings: { line, position,
+ * align } as written ("0", "50%,center", "left"), those present. ASS tags
+ * still in a cue's text (a server that left them) are read as WebVTT's
+ * (assToVTT).
  */
 export function parseVTT(vtt) {
   const cues = [];
   for (const block of vtt.replace(/\r/g, '').split(/\n\n+/)) {
     const lines = block.split('\n');
     const i = lines.findIndex((l) => l.includes('-->'));
-    const m = i < 0 ? null : /^((?:\d+:)?\d{2}:\d{2}\.\d{3})\s+-->\s+((?:\d+:)?\d{2}:\d{2}\.\d{3})/.exec(lines[i]);
-    const text = m ? lines.slice(i + 1).join('\n') : '';
-    if (text) cues.push({ start: vttSeconds(m[1]), end: vttSeconds(m[2]), text });
+    const m = i < 0 ? null : /^((?:\d+:)?\d{2}:\d{2}\.\d{3})\s+-->\s+((?:\d+:)?\d{2}:\d{2}\.\d{3})(.*)$/.exec(lines[i]);
+    if (!m) continue;
+    const settings = {};
+    for (const f of m[3].trim().split(/\s+/)) {
+      const [name, value] = f.split(':');
+      if (['line', 'position', 'align'].includes(name) && value && !(name in settings)) settings[name] = value;
+    }
+    let text = lines.slice(i + 1).join('\n');
+    if (/\{[^}]*\\|\\[Nnh]/.test(text)) {
+      const ass = assToVTT(text);
+      text = ass.text;
+      for (const [k, v] of Object.entries(ass.settings)) settings[k] ??= v;
+    }
+    if (text.trim()) cues.push({ start: vttSeconds(m[1]), end: vttSeconds(m[2]), text, settings });
   }
   return cues;
+}
+
+// WebVTT's colours (Overfin keeps these alone), nearest first to an RGB.
+const VTT_COLOURS = [['white', 255, 255, 255], ['lime', 0, 255, 0], ['cyan', 0, 255, 255], ['red', 255, 0, 0],
+  ['yellow', 255, 255, 0], ['magenta', 255, 0, 255], ['blue', 0, 0, 255], ['black', 0, 0, 0]];
+
+function nearestColour(r, g, b) {
+  let best = VTT_COLOURS[0];
+  let bestD = Infinity;
+  for (const c of VTT_COLOURS) {
+    const d = (c[1] - r) ** 2 + (c[2] - g) ** 2 + (c[3] - b) ** 2;
+    if (d < bestD) { best = c; bestD = d; }
+  }
+  return best[0] === 'white' ? null : best[0];
+}
+
+/**
+ * Reads ASS's override tags in a cue's text ({\i1}, {\an8}, \N…) as
+ * WebVTT says the same, as Overfin's companion plugin does for the tracks
+ * it reads: italic, bold, the nearest of WebVTT's colours, new lines, and
+ * where the cue sits ({ line, align }). What WebVTT can't say goes, and
+ * drawings (\p1 … \p0) with their text. The text is WebVTT's already
+ * (its characters escaped).
+ */
+export function assToVTT(text) {
+  const lines = [''];
+  let italic = false;
+  let bold = false;
+  let colour = null;
+  let drawing = false;
+  let align = null;
+  const plain = (t) => {
+    if (drawing || !t) return;
+    const pieces = t.replace(/\\[Nn]/g, '\n').replace(/\\h/g, ' ').split('\n');
+    pieces.forEach((p, n) => {
+      if (n > 0) lines.push('');
+      if (!p) return;
+      let run = p;
+      if (italic) run = `<i>${run}</i>`;
+      if (bold) run = `<b>${run}</b>`;
+      if (colour) run = `<c.${colour}>${run}</c>`;
+      lines[lines.length - 1] += run;
+    });
+  };
+  const LEGACY = { 1: 1, 2: 2, 3: 3, 5: 7, 6: 8, 7: 9, 9: 4, 10: 5, 11: 6 };
+  const override = (block) => {
+    for (const raw of block.replace(/\\t\([^)]*\)/g, '').split('\\')) {
+      const t = raw.trim();
+      let m;
+      if (!t) continue;
+      if (t === 'N' || t === 'n' || t === 'h') plain('\\' + t);
+      else if ((m = /^an([1-9])$/.exec(t))) align ??= Number(m[1]);
+      else if ((m = /^a(\d{1,2})$/.exec(t))) align ??= LEGACY[Number(m[1])] ?? null;
+      else if ((m = /^i([01]?)$/.exec(t))) italic = m[1] === '1';
+      else if ((m = /^b(\d*)$/.exec(t))) bold = m[1] !== '' && m[1] !== '0';
+      else if ((m = /^1?c(?:&H([0-9A-Fa-f]{1,8})&?)?$/.exec(t))) {
+        if (!m[1]) colour = null;
+        else {
+          const v = parseInt(m[1], 16);
+          colour = nearestColour(v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff);
+        }
+      } else if (t.startsWith('r')) { italic = false; bold = false; colour = null; }
+      else if ((m = /^p(\d+)$/.exec(t))) drawing = Number(m[1]) > 0;
+    }
+  };
+  let at = 0;
+  for (const m of text.matchAll(/\{([^}]*)\}/g)) {
+    plain(text.slice(at, m.index));
+    override(m[1]);
+    at = m.index + m[0].length;
+  }
+  plain(text.slice(at));
+  const settings = {};
+  if ([7, 8, 9].includes(align)) settings.line = '0';
+  else if ([4, 5, 6].includes(align)) settings.line = '50%,center';
+  if ([1, 4, 7].includes(align)) settings.align = 'left';
+  else if ([3, 6, 9].includes(align)) settings.align = 'right';
+  return { text: lines.join('\n'), settings };
+}
+
+/**
+ * placeCue gives a VTTCue the settings parseVTT read: its line (a line
+ * number, or a percentage of the picture's height), position and align.
+ */
+export function placeCue(cue, settings = {}) {
+  if (settings.line) {
+    const [value] = settings.line.split(',');
+    if (value.endsWith('%')) {
+      cue.snapToLines = false;
+      cue.line = Number(value.slice(0, -1));
+    } else {
+      cue.snapToLines = true;
+      cue.line = Number(value);
+    }
+  }
+  if (settings.position) {
+    const p = Number(settings.position.split(',')[0].replace('%', ''));
+    if (Number.isFinite(p)) cue.position = p;
+  }
+  if (settings.align) {
+    try { cue.align = settings.align; } catch { /* a browser without that value */ }
+  }
+  return cue;
 }
 
 function vttSeconds(t) {

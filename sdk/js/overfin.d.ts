@@ -699,8 +699,14 @@ export interface PGSCue {
  * screen is cleared too, as cues with no picture. Throws on a malformed track.
  */
 export function decodePGS(bytes: Uint8Array | ArrayBuffer, options?: { clears?: boolean }): PGSCue[];
-/** Reads WebVTT as Overfin rebuilds it into cues, in seconds. */
-export function parseVTT(vtt: string): { start: number; end: number; text: string }[];
+/** Where a cue sits, as WebVTT writes it ("0", "50%,center", "left"). */
+export interface CueSettings { line?: string; position?: string; align?: string }
+/** Reads WebVTT as Overfin rebuilds it into cues, in seconds; ASS tags left in a text are read as WebVTT's. */
+export function parseVTT(vtt: string): { start: number; end: number; text: string; settings: CueSettings }[];
+/** ASS's override tags in a cue's text, read as WebVTT says the same: the text, and where the cue sits. */
+export function assToVTT(text: string): { text: string; settings: CueSettings };
+/** Gives a VTTCue the settings parseVTT read. */
+export function placeCue<T extends VTTCue>(cue: T, settings?: CueSettings): T;
 /** A picture's pixels, RGBA (width × height × 4). Throws when they overflow its size. */
 export function pgsPixels(picture: PGSPicture): Uint8ClampedArray;
 /** The cue showing at a time (ms), or null. */

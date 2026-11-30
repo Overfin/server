@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   Overfin, OverfinError, Player, deviceEnv, chooseDelivery, audioMenu, subtitleMenu, forcedFor, subtitlesFor,
   copyLabel, audioLabel, subtitleLabel, playRequest, streamUrls, previewSheets, fallbacks, dolbyVisionCodecs,
+  parseVTT, assToVTT, placeCue,
 } from './overfin.js';
 
 // fakeServer answers fetch() from a table of handlers, and records calls.
@@ -1723,4 +1724,40 @@ test('the page hidden: the place is told at once, so it outlives the tab', async
   await player.close();
   assert.equal(listeners.visibilitychange.size, 0, 'no longer listened to once closed');
   globalThis.document = realDocument;
+});
+
+test('ASS tags in a cue are read as WebVTT says the same', () => {
+  assert.deepEqual(assToVTT('one{\\N}two'), { text: 'one\ntwo', settings: {} });
+  assert.deepEqual(assToVTT('a\\Nb\\hc'), { text: 'a\nb c', settings: {} });
+  assert.deepEqual(assToVTT('{\\i1}Hi{\\i0} you'), { text: '<i>Hi</i> you', settings: {} });
+  assert.deepEqual(assToVTT('{\\b1\\i1}one\\Ntwo'), { text: '<b><i>one</i></b>\n<b><i>two</i></b>', settings: {} });
+  assert.deepEqual(assToVTT('{\\c&H00FFFF&}yellow{\\r} plain'), { text: '<c.yellow>yellow</c> plain', settings: {} });
+  assert.deepEqual(assToVTT('{\\c&HFFFFFF&}white'), { text: 'white', settings: {} });
+  assert.deepEqual(assToVTT('{\\fs40\\pos(1,2)\\t(\\fs10)}gone tags'), { text: 'gone tags', settings: {} });
+  assert.deepEqual(assToVTT('{\\p1}m 0 0 l 1 1{\\p0}Sign'), { text: 'Sign', settings: {} });
+  assert.deepEqual(assToVTT('{\\an8}top{\\an2}'), { text: 'top', settings: { line: '0' } });
+  assert.deepEqual(assToVTT('{\\an4}mid left'), { text: 'mid left', settings: { line: '50%,center', align: 'left' } });
+  assert.deepEqual(assToVTT('{\\a6}old top'), { text: 'old top', settings: { line: '0' } });
+  assert.deepEqual(assToVTT('{\\an3}right'), { text: 'right', settings: { align: 'right' } });
+});
+
+test('parseVTT reads where cues sit, and ASS tags left in them', () => {
+  const vtt = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.500 line:0 align:left\n<i>x</i>\n\n'
+    + '01:00:03.000 --> 01:00:04.000\n{\\an5}mid\\Nline\n\n00:00:05.000 --> 00:00:06.000\n{\\p1}m 0 0{\\p0}';
+  assert.deepEqual(parseVTT(vtt), [
+    { start: 1, end: 2.5, text: '<i>x</i>', settings: { line: '0', align: 'left' } },
+    { start: 3603, end: 3604, text: 'mid\nline', settings: { line: '50%,center' } },
+  ]);
+});
+
+test('placeCue gives a cue its line, position and align', () => {
+  const top = placeCue({}, { line: '0', align: 'left' });
+  assert.equal(top.snapToLines, true);
+  assert.equal(top.line, 0);
+  assert.equal(top.align, 'left');
+  const mid = placeCue({}, { line: '50%,center', position: '10%,line-left' });
+  assert.equal(mid.snapToLines, false);
+  assert.equal(mid.line, 50);
+  assert.equal(mid.position, 10);
+  assert.deepEqual(placeCue({ line: 'auto' }), { line: 'auto' });
 });
