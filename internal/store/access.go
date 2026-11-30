@@ -45,6 +45,13 @@ type Access struct {
 	Categories, TemplateCategories []*CategoryFilter
 }
 
+// TrustedOnly says whether the access takes paired servers' titles only
+// from those the operator trusts with profiles that have an age limit
+// (decided 2026-11-29): a profile with a ceiling does.
+func (a *Access) TrustedOnly() bool {
+	return a != nil && a.Ceiling != nil
+}
+
 // Limited says whether the access keeps the profile to what the
 // libraries have: no title that no library has.
 func (a *Access) Limited() bool {

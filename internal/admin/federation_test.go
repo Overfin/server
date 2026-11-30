@@ -188,6 +188,20 @@ func TestSharingPanel(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"Films","kind":"movies","picked":false`) {
 		t.Fatalf("A's sharing: %d %s", rec.Code, rec.Body)
 	}
+	// Not trusted with kids profiles until the operator says so; a save
+	// without it leaves it as it is.
+	if !strings.Contains(rec.Body.String(), `"trusted":false`) {
+		t.Fatalf("trusted by default: %s", rec.Body)
+	}
+	if rec := a.do("PUT", "/admin/api/federation/peers/"+bOnA.ID+"/sharing", `{"offer":[],"want":[],"trusted":true}`, nil); rec.Code != 204 {
+		t.Fatalf("trusting: %d %s", rec.Code, rec.Body)
+	}
+	if rec := a.do("PUT", "/admin/api/federation/peers/"+bOnA.ID+"/sharing", `{"offer":[],"want":[]}`, nil); rec.Code != 204 {
+		t.Fatalf("saving: %d %s", rec.Code, rec.Body)
+	}
+	if rec := a.do("GET", "/admin/api/federation/peers/"+bOnA.ID+"/sharing", "", nil); !strings.Contains(rec.Body.String(), `"trusted":true`) {
+		t.Fatalf("trusted: %s", rec.Body)
+	}
 	if rec := a.do("PUT", "/admin/api/federation/peers/"+bOnA.ID+"/sharing", `{"offer":["films"],"want":[],"limits":{"streams":1,"transcodes":2,"bitrateKbps":0}}`, nil); rec.Code != 400 {
 		t.Fatalf("more transcodes than streams: %d %s", rec.Code, rec.Body)
 	}

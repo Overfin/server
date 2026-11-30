@@ -30,6 +30,56 @@ const heldTitles = `SELECT kind, tmdb FROM catalog_items WHERE kind IN ('movie',
 		WHERE p.kind IN ('movie', 'series') AND p.title_key LIKE p.kind || '/tmdb/%'
 		AND EXISTS (SELECT 1 FROM peers e WHERE e.id = p.peer_id AND e.state = 'paired' AND e.suspended_at IS NULL)`
 
+// readPeer, in SQL, is a paired server (as p) whose titles this server's
+// pages read: paired and not suspended; with trustedOnly, one the operator
+// trusts with profiles that have an age limit too (Access.TrustedOnly).
+func readPeer(trustedOnly bool) string {
+	if trustedOnly {
+		return `p.state = 'paired' AND p.suspended_at IS NULL AND p.trusted = 1`
+	}
+	return `p.state = 'paired' AND p.suspended_at IS NULL`
+}
+
+// PeerTrusted says whether the operator trusts a paired server with
+// profiles that have an age limit: only then do its titles reach them.
+func (s *Store) PeerTrusted(ctx context.Context, id string) (bool, error) {
+	var trusted bool
+	err := s.read.QueryRowContext(ctx, `SELECT trusted FROM peers WHERE id = ?`, id).Scan(&trusted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	return trusted, err
+}
+
+// SetPeerTrusted trusts a paired server with profiles that have an age
+// limit, or stops.
+func (s *Store) SetPeerTrusted(ctx context.Context, id string, trusted bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE peers SET trusted = ? WHERE id = ?`, trusted, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UntrustedPeers are the paired servers whose titles this server's pages
+// read but that the operator doesn't trust with profiles that have an
+// age limit, by ID.
+func (s *Store) UntrustedPeers(ctx context.Context) (map[string]bool, error) {
+	out := map[string]bool{}
+	err := s.each(ctx, func(rows *sql.Rows) error {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		out[id] = true
+		return nil
+	}, `SELECT id FROM peers p WHERE `+readPeer(false)+` AND NOT p.trusted`)
+	return out, err
+}
+
 // MenuLibrary is a library taken from a paired server, as the site's
 // menu shows it beside ours.
 type MenuLibrary struct {
@@ -41,10 +91,11 @@ type MenuLibrary struct {
 }
 
 // MenuLibraries lists the libraries taken from paired servers that hold
-// something for us, in the order they were paired, then by name.
-func (s *Store) MenuLibraries(ctx context.Context) ([]MenuLibrary, error) {
+// something for us, in the order they were paired, then by name; with
+// trustedOnly, only trusted servers' (readPeer).
+func (s *Store) MenuLibraries(ctx context.Context, trustedOnly bool) ([]MenuLibrary, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT w.menu_id, coalesce(w.label, w.name || ' (' || p.name || ')'), w.kind
-		FROM peer_wants w JOIN peers p ON p.id = w.peer_id AND p.state = 'paired' AND p.suspended_at IS NULL
+		FROM peer_wants w JOIN peers p ON p.id = w.peer_id AND `+readPeer(trustedOnly)+`
 		WHERE w.menu_id IS NOT NULL
 			AND EXISTS (SELECT 1 FROM peer_titles t WHERE t.peer_id = w.peer_id AND t.library_id = w.library_id)
 		ORDER BY p.paired_at, p.id, w.name, w.library_id`)
@@ -169,8 +220,9 @@ type PeerSource struct {
 }
 
 // PeerSources lists the paired servers holding a film or an episode for
-// us, in the order they were paired.
-func (s *Store) PeerSources(ctx context.Context, key string) ([]PeerSource, error) {
+// us, in the order they were paired; with trustedOnly, only trusted ones
+// (readPeer).
+func (s *Store) PeerSources(ctx context.Context, key string, trustedOnly bool) ([]PeerSource, error) {
 	var out []PeerSource
 	err := s.each(ctx, func(rows *sql.Rows) error {
 		var ps PeerSource
@@ -192,7 +244,7 @@ func (s *Store) PeerSources(ctx context.Context, key string) ([]PeerSource, erro
 		out = append(out, ps)
 		return nil
 	}, `SELECT t.peer_id, p.name, coalesce(t.peer_key, t.title_key), t.audio, t.subtitles, t.copies FROM peer_titles t
-		JOIN peers p ON p.id = t.peer_id AND p.state = 'paired' AND p.suspended_at IS NULL
+		JOIN peers p ON p.id = t.peer_id AND `+readPeer(trustedOnly)+`
 		WHERE t.title_key = ? AND t.kind IN ('movie', 'episode') ORDER BY p.paired_at, p.id`, key)
 	return out, err
 }
@@ -220,7 +272,7 @@ func (s *Store) TitlePeers(ctx context.Context, keys []string) (map[string][]str
 	}
 	rows, err := s.read.QueryContext(ctx, `SELECT t.title_key, t.peer_id FROM peer_titles t
 		JOIN (SELECT DISTINCT value FROM json_each(?)) j ON j.value = t.title_key
-		JOIN peers p ON p.id = t.peer_id AND p.state = 'paired' AND p.suspended_at IS NULL ORDER BY t.title_key, p.paired_at, p.id`, jsonList(keys))
+		JOIN peers p ON p.id = t.peer_id AND `+readPeer(false)+` ORDER BY t.title_key, p.paired_at, p.id`, jsonList(keys))
 	if err != nil {
 		return nil, err
 	}

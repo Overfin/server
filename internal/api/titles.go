@@ -263,8 +263,9 @@ func summaryOf(t *store.TitleInfo) library.TitleSummary {
 // some libraries (rule 42) or in a genre the panel leaves out, else when
 // it's out as the panel asks (titles shown) and, for a kids profile, rated
 // within its limits. One a paired server holds for us is judged as one no
-// library has, but counts as out. A file no one identified, only through
-// its copies. Specials neither a library nor a paired server has, and
+// library has, but counts as out; for a profile with an age limit, only a
+// server the operator trusts counts (trustedOnly). A file no one
+// identified, only through its copies. Specials neither a library nor a paired server has, and
 // seasons without a single episode, never show.
 func (l Library) visibleTitles(ctx context.Context, p *store.Profile, titles []*store.TitleInfo) ([]bool, error) {
 	visible, _, err := l.visibility(ctx, p, titles, false)
@@ -281,6 +282,11 @@ func (l Library) visibility(ctx context.Context, p *store.Profile, titles []*sto
 	a, err := l.access(ctx, p)
 	if err != nil {
 		return nil, nil, err
+	}
+	if a.TrustedOnly() && !a.Limited() {
+		if err := l.trustedOnly(ctx, titles); err != nil {
+			return nil, nil, err
+		}
 	}
 	var copies []string
 	for _, t := range titles {
@@ -420,6 +426,41 @@ func (l Library) visibility(ctx context.Context, p *store.Profile, titles []*sto
 		}
 	}
 	return out, soon, nil
+}
+
+// trustedOnly takes out of titles, for a profile with an age limit
+// (Access.TrustedOnly), what paired servers the operator doesn't trust
+// hold: their copies, and their episodes from a series' or a season's
+// count (decided 2026-11-29).
+func (l Library) trustedOnly(ctx context.Context, titles []*store.TitleInfo) error {
+	st := l.Provisioner.Store
+	untrusted, err := st.UntrustedPeers(ctx)
+	if err != nil || len(untrusted) == 0 {
+		return err
+	}
+	var refs []store.TitleRef
+	for _, t := range titles {
+		var kept []string
+		for _, id := range t.Peers {
+			if !untrusted[id] {
+				kept = append(kept, id)
+			}
+		}
+		t.Peers = kept
+		if t.Ref.Kind == "series" || t.Ref.Kind == "season" {
+			refs = append(refs, t.Ref)
+		}
+	}
+	counts, err := st.TrustedEpisodes(ctx, refs)
+	if err != nil {
+		return err
+	}
+	for _, t := range titles {
+		if n, ok := counts[t.Ref.Key()]; ok {
+			t.Have = n
+		}
+	}
+	return nil
 }
 
 // titleSummaries returns titles by key, in order, each once, leaving out
@@ -664,7 +705,7 @@ func (l Library) title(w http.ResponseWriter, r *http.Request) {
 	}
 	switch ref.Kind {
 	case "series":
-		numbers, err := st.SeriesSeasons(ctx, ref, t.Details.Seasons)
+		numbers, err := st.SeriesSeasons(ctx, ref, t.Details.Seasons, store.AccessOf(p).TrustedOnly())
 		if err != nil {
 			l.storeError(w, err)
 			return
@@ -684,7 +725,7 @@ func (l Library) title(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "season":
-		numbers, err := st.SeasonEpisodes(ctx, ref)
+		numbers, err := st.SeasonEpisodes(ctx, ref, store.AccessOf(p).TrustedOnly())
 		if err != nil {
 			l.storeError(w, err)
 			return
@@ -871,7 +912,9 @@ func (l Library) episodesOf(ctx context.Context, t *store.TitleInfo) ([]*store.T
 	switch t.Ref.Kind {
 	case "series":
 		var err error
-		if seasons, err = st.SeriesSeasons(ctx, t.Ref, t.Details.Seasons); err != nil {
+		// Every paired server's seasons: a watched mark goes on every
+		// episode, whoever may see it.
+		if seasons, err = st.SeriesSeasons(ctx, t.Ref, t.Details.Seasons, false); err != nil {
 			return nil, err
 		}
 	case "season":
@@ -882,7 +925,7 @@ func (l Library) episodesOf(ctx context.Context, t *store.TitleInfo) ([]*store.T
 	var keys []string
 	for _, n := range seasons {
 		season := store.TitleRef{Kind: "season", Source: t.Ref.Source, ID: t.Ref.ID, Season: n}
-		numbers, err := st.SeasonEpisodes(ctx, season)
+		numbers, err := st.SeasonEpisodes(ctx, season, false)
 		if err != nil {
 			return nil, err
 		}
@@ -991,7 +1034,7 @@ func (l Library) nextEpisode(ctx context.Context, p *store.Profile, ep store.Tit
 	}
 	var keys []string
 	add := func(season int, after int) error {
-		numbers, err := st.SeasonEpisodes(ctx, store.TitleRef{Kind: "season", Source: ep.Source, ID: ep.ID, Season: season})
+		numbers, err := st.SeasonEpisodes(ctx, store.TitleRef{Kind: "season", Source: ep.Source, ID: ep.ID, Season: season}, store.AccessOf(p).TrustedOnly())
 		if err != nil {
 			return err
 		}
@@ -1041,7 +1084,7 @@ func (l Library) nextEpisode(ctx context.Context, p *store.Profile, ep store.Tit
 		if t := infos[series.Key()]; t != nil {
 			listed = t.Details.Seasons
 		}
-		seasons, err := st.SeriesSeasons(ctx, series, listed)
+		seasons, err := st.SeriesSeasons(ctx, series, listed, store.AccessOf(p).TrustedOnly())
 		if err != nil {
 			return nil, err
 		}

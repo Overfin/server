@@ -333,7 +333,7 @@ func (s *Store) titleInfo(ctx context.Context, r TitleRef, today string, b *info
 	} else if t.Items, err = s.ids(ctx, `SELECT id FROM catalog_items WHERE title_key = ? ORDER BY id`, key); err != nil {
 		return nil, err
 	}
-	if t.Peers, err = s.ids(ctx, `SELECT t.peer_id FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND p.state = 'paired' AND p.suspended_at IS NULL
+	if t.Peers, err = s.ids(ctx, `SELECT t.peer_id FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND `+readPeer(false)+`
 		WHERE t.title_key = ? ORDER BY p.paired_at, p.id`, key); err != nil {
 		return nil, err
 	}
@@ -469,25 +469,8 @@ func or(a, b string) string {
 func (s *Store) countEpisodes(ctx context.Context, t *TitleInfo, today string) error {
 	// A specials season counts its own; a series, the others'.
 	specials := t.Ref.Kind == "season" && t.Ref.Season == 0
-	lo, hi := keyRange(t.Ref.Series().Key() + "/")
-	season := -1
-	if t.Ref.Kind == "season" {
-		season = t.Ref.Season
-	}
-	// The library's episodes, and those paired servers hold for us: a
-	// peer's by the season its key names (one named by its TMDB ID alone
-	// counts for its series only).
-	peerSeason := `CASE WHEN t.title_key GLOB '*/s[0-9]*/e[0-9]*' THEN CAST(substr(t.title_key, length(?) + 3) AS INTEGER) END`
-	err := s.read.QueryRowContext(ctx, `SELECT count(DISTINCT k) FROM (
-			SELECT title_key AS k FROM catalog_items
-			WHERE kind = 'episode' AND title_key >= ? AND title_key < ? AND (coalesce(shown_season, season_number, 0) > 0 OR ?)
-				AND (? < 0 OR coalesce(shown_season, season_number) = ?)
-			UNION ALL SELECT t.title_key FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND p.state = 'paired' AND p.suspended_at IS NULL
-			WHERE t.kind = 'episode' AND t.title_key >= ? AND t.title_key < ?
-				AND (coalesce(`+peerSeason+`, 1) > 0 OR ?) AND (? < 0 OR `+peerSeason+` = ?))`,
-		lo, hi, specials, season, season,
-		lo, hi, t.Ref.Series().Key(), specials, season, t.Ref.Series().Key(), season).Scan(&t.Have)
-	if err != nil {
+	var err error
+	if t.Have, err = s.haveEpisodes(ctx, t.Ref, false); err != nil {
 		return err
 	}
 	tmdb := t.Ref.TMDB()
@@ -520,6 +503,51 @@ func (s *Store) countEpisodes(ctx context.Context, t *TitleInfo, today string) e
 		}
 	}
 	return nil
+}
+
+// haveEpisodes counts a series' or a season's episodes that the library
+// has and paired servers hold for us (with trustedOnly, only trusted ones:
+// readPeer), specials aside but in a specials season: a peer's by the
+// season its key names (one named by its TMDB ID alone counts for its
+// series only).
+func (s *Store) haveEpisodes(ctx context.Context, ref TitleRef, trustedOnly bool) (int, error) {
+	specials := ref.Kind == "season" && ref.Season == 0
+	lo, hi := keyRange(ref.Series().Key() + "/")
+	season := -1
+	if ref.Kind == "season" {
+		season = ref.Season
+	}
+	peerSeason := `CASE WHEN t.title_key GLOB '*/s[0-9]*/e[0-9]*' THEN CAST(substr(t.title_key, length(?) + 3) AS INTEGER) END`
+	var n int
+	err := s.read.QueryRowContext(ctx, `SELECT count(DISTINCT k) FROM (
+			SELECT title_key AS k FROM catalog_items
+			WHERE kind = 'episode' AND title_key >= ? AND title_key < ? AND (coalesce(shown_season, season_number, 0) > 0 OR ?)
+				AND (? < 0 OR coalesce(shown_season, season_number) = ?)
+			UNION ALL SELECT t.title_key FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND `+readPeer(trustedOnly)+`
+			WHERE t.kind = 'episode' AND t.title_key >= ? AND t.title_key < ?
+				AND (coalesce(`+peerSeason+`, 1) > 0 OR ?) AND (? < 0 OR `+peerSeason+` = ?))`,
+		lo, hi, specials, season, season,
+		lo, hi, ref.Series().Key(), specials, season, ref.Series().Key(), season).Scan(&n)
+	return n, err
+}
+
+// TrustedEpisodes counts a series' or a season's episodes as countEpisodes
+// does (Have), paired servers' only from trusted ones: what a profile with
+// an age limit has of it (Access.TrustedOnly). It returns the counts by
+// the titles' keys; other kinds are left out.
+func (s *Store) TrustedEpisodes(ctx context.Context, refs []TitleRef) (map[string]int, error) {
+	out := map[string]int{}
+	for _, ref := range refs {
+		if ref.Kind != "series" && ref.Kind != "season" {
+			continue
+		}
+		n, err := s.haveEpisodes(ctx, ref, true)
+		if err != nil {
+			return nil, err
+		}
+		out[ref.Key()] = n
+	}
+	return out, nil
 }
 
 // AllowedEpisodes counts a series' or a season's episodes as countEpisodes
@@ -555,8 +583,8 @@ func (s *Store) AllowedEpisodes(ctx context.Context, a Access, refs []TitleRef) 
 
 // SeasonEpisodes lists the episodes of a series' season as titles: those
 // TMDB lists, those the library has, and those paired servers hold for
-// us, by number.
-func (s *Store) SeasonEpisodes(ctx context.Context, season TitleRef) ([]int, error) {
+// us (with trustedOnly, only trusted ones: readPeer), by number.
+func (s *Store) SeasonEpisodes(ctx context.Context, season TitleRef, trustedOnly bool) ([]int, error) {
 	seen := map[int]bool{}
 	var out []int
 	add := func(q string, args ...any) error {
@@ -589,7 +617,7 @@ func (s *Store) SeasonEpisodes(ctx context.Context, season TitleRef) ([]int, err
 	}
 	// Those paired servers hold for us, by the numbers their keys name.
 	plo, phi := keyRange(season.Key() + "/e")
-	if err := add(`SELECT CAST(substr(t.title_key, ?) AS INTEGER) FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND p.state = 'paired' AND p.suspended_at IS NULL
+	if err := add(`SELECT CAST(substr(t.title_key, ?) AS INTEGER) FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND `+readPeer(trustedOnly)+`
 		WHERE t.kind = 'episode' AND t.title_key >= ? AND t.title_key < ? AND t.title_key GLOB '*/e[0-9]*'`, len(plo)+1, plo, phi); err != nil {
 		return nil, err
 	}
@@ -598,8 +626,9 @@ func (s *Store) SeasonEpisodes(ctx context.Context, season TitleRef) ([]int, err
 }
 
 // SeriesSeasons lists a series' seasons by number: those TMDB lists, those
-// the library has, and those paired servers hold for us.
-func (s *Store) SeriesSeasons(ctx context.Context, series TitleRef, listed []SeasonInfo) ([]int, error) {
+// the library has, and those paired servers hold for us (with
+// trustedOnly, only trusted ones: readPeer).
+func (s *Store) SeriesSeasons(ctx context.Context, series TitleRef, listed []SeasonInfo, trustedOnly bool) ([]int, error) {
 	seen := map[int]bool{}
 	var out []int
 	for _, se := range listed {
@@ -612,7 +641,7 @@ func (s *Store) SeriesSeasons(ctx context.Context, series TitleRef, listed []Sea
 	rows, err := s.read.QueryContext(ctx, `SELECT DISTINCT coalesce(shown_season, season_number) FROM catalog_items
 		WHERE (kind = 'episode' OR (kind = 'season' AND NOT EXISTS (SELECT 1 FROM series_orders o WHERE o.series = ?)))
 		AND title_key >= ? AND title_key < ? AND season_number IS NOT NULL
-		UNION SELECT CAST(substr(t.title_key, ?) AS INTEGER) FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND p.state = 'paired' AND p.suspended_at IS NULL
+		UNION SELECT CAST(substr(t.title_key, ?) AS INTEGER) FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND `+readPeer(trustedOnly)+`
 		WHERE t.kind IN ('season', 'episode') AND t.title_key >= ? AND t.title_key < ? AND t.title_key GLOB '*/s[0-9]*'`,
 		series.ID, lo, hi, len(lo)+2, lo, hi)
 	if err != nil {

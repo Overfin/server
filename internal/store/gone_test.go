@@ -304,7 +304,7 @@ func TestPeerTitlesKeys(t *testing.T) {
 	if v, ok := back.(*msfp.VideoTitle); !ok || v.Key != "series/tvdb/121361/s1/e2" || len(v.Copies) != 1 {
 		t.Fatalf("read back: %+v", back)
 	}
-	sources, err := s.PeerSources(ctx, "series/tmdb/1399/e63056")
+	sources, err := s.PeerSources(ctx, "series/tmdb/1399/e63056", false)
 	if err != nil || len(sources) != 1 || sources[0].Key != "series/tvdb/121361/s1/e1" || len(sources[0].Copies) != 1 {
 		t.Fatalf("sources %+v %v", sources, err)
 	}
@@ -314,7 +314,7 @@ func TestPeerTitlesKeys(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if sources, _ := s.PeerSources(ctx, "series/tmdb/1399/e63056"); len(sources) != 0 {
+	if sources, _ := s.PeerSources(ctx, "series/tmdb/1399/e63056", false); len(sources) != 0 {
 		t.Fatalf("still there: %+v", sources)
 	}
 }

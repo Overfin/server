@@ -30,7 +30,7 @@ func TestPeerLibraryWantedAgainBeforeAReading(t *testing.T) {
 	}
 	wantAll(t, a, bOnA.ID)
 	held := func() int {
-		src, err := stA.PeerSources(ctx, "movie/tmdb/949")
+		src, err := stA.PeerSources(ctx, "movie/tmdb/949", false)
 		if err != nil {
 			t.Fatal(err)
 		}

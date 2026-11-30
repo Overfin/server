@@ -81,7 +81,7 @@ func (p *Panel) categories(w http.ResponseWriter, r *http.Request, _ *session) {
 		ls = append(ls, choiceJSON{ID: l.ID, Name: textclean.Plain(item.Name, 64)})
 	}
 	// And those taken from paired servers, as the menu names them.
-	theirs, err := st.MenuLibraries(ctx)
+	theirs, err := st.MenuLibraries(ctx, false)
 	if err != nil {
 		p.fail(w, "listing libraries from paired servers", err)
 		return

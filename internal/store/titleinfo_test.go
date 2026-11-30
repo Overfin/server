@@ -93,11 +93,11 @@ func TestTitleInfos(t *testing.T) {
 	if len(copies["movie/tmdb/1"]) != 0 || len(copies["series/tmdb/1399"]) != 1 {
 		t.Errorf("copies: %v", copies)
 	}
-	eps, _ := s.SeasonEpisodes(ctx, TitleRef{Kind: "season", Source: "tmdb", ID: "1399", Season: 2})
+	eps, _ := s.SeasonEpisodes(ctx, TitleRef{Kind: "season", Source: "tmdb", ID: "1399", Season: 2}, false)
 	if !slices.Equal(eps, []int{1, 2}) {
 		t.Errorf("season 2's episodes: %v", eps)
 	}
-	seasons, _ := s.SeriesSeasons(ctx, TitleRef{Kind: "series", Source: "tmdb", ID: "1399"}, []SeasonInfo{{Number: 1}, {Number: 2}})
+	seasons, _ := s.SeriesSeasons(ctx, TitleRef{Kind: "series", Source: "tmdb", ID: "1399"}, []SeasonInfo{{Number: 1}, {Number: 2}}, false)
 	if !slices.Equal(seasons, []int{1, 2}) {
 		t.Errorf("seasons: %v", seasons)
 	}

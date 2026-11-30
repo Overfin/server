@@ -574,8 +574,9 @@ const PeerItemPrefix = "peer:"
 // show of them. Never for a series' seasons or episodes, nor for a profile
 // limited to some libraries or categories (rule 42: only what they have),
 // nor in a genre the server leaves out (they're judged as titles no
-// library has, rule 43: what isn't shown isn't counted). The arguments
-// returned go before the query's others.
+// library has, rule 43: what isn't shown isn't counted). For a profile
+// with an age limit, only trusted servers' (Access.TrustedOnly). The
+// arguments returned go before the query's others.
 func (s *Store) listedRows(ctx context.Context, q ListQuery) (string, []any, error) {
 	if q.ParentID != "" || q.Access.Limited() || (len(q.Kinds) > 0 && !slices.Contains(q.Kinds, "movie") && !slices.Contains(q.Kinds, "series")) {
 		return "catalog_items", nil, nil
@@ -597,7 +598,7 @@ func (s *Store) listedRows(ctx context.Context, q ListQuery) (string, []any, err
 			FROM catalog_items
 		UNION ALL SELECT '` + PeerItemPrefix + `' || t.peer_id || ':' || t.title_key, t.kind, t.title_key, substr(t.title_key, length(t.kind) + 7),
 			w.menu_id, NULL, NULL, t.title_key, t.added_at, NULL, NULL, NULL
-		FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND p.state = 'paired' AND p.suspended_at IS NULL
+		FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND ` + readPeer(q.Access.TrustedOnly()) + `
 		JOIN peer_wants w ON w.peer_id = t.peer_id AND w.library_id = t.library_id
 		WHERE t.kind IN ('movie', 'series') AND t.title_key LIKE t.kind || '/tmdb/%'
 			AND EXISTS (SELECT 1 FROM catalog_titles c WHERE c.kind = t.kind AND c.tmdb = substr(t.title_key, length(t.kind) + 7)

@@ -103,7 +103,7 @@ func (l Library) search(w http.ResponseWriter, r *http.Request) {
 		l.searchID(w, r, p, q, out)
 		return
 	}
-	keys, err := l.Provisioner.Store.SearchLibrary(ctx, query, 30)
+	keys, err := l.Provisioner.Store.SearchLibrary(ctx, query, 30, store.AccessOf(p).TrustedOnly())
 	if err != nil {
 		l.storeError(w, err)
 		return

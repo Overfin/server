@@ -398,7 +398,7 @@ func TestPeerTitlesListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantAll(t, a, bOnA.ID)
-	if src, err := stA.PeerSources(ctx, "movie/tmdb/949"); err != nil || len(src) != 1 || src[0].Peer != bOnA.ID || src[0].Name != "Bee" {
+	if src, err := stA.PeerSources(ctx, "movie/tmdb/949", false); err != nil || len(src) != 1 || src[0].Peer != bOnA.ID || src[0].Name != "Bee" {
 		t.Fatalf("Heat's sources on A: %+v %v", src, err)
 	}
 

@@ -249,14 +249,45 @@ func TestHeldByPeers(t *testing.T) {
 		t.Fatalf("seasons: %d, specials %d", got["series/tmdb/2/s1"].Have, got["series/tmdb/2/s0"].Have)
 	}
 	s1, _ := ParseTitleKey("series/tmdb/2/s1")
-	if eps, err := s.SeasonEpisodes(ctx, s1); err != nil || !slices.Equal(eps, []int{1, 2}) {
+	if eps, err := s.SeasonEpisodes(ctx, s1, false); err != nil || !slices.Equal(eps, []int{1, 2}) {
 		t.Fatalf("season 1's episodes: %v %v", eps, err)
 	}
-	if seasons, err := s.SeriesSeasons(ctx, s1.Series(), nil); err != nil || !slices.Equal(seasons, []int{0, 1}) {
+	if seasons, err := s.SeriesSeasons(ctx, s1.Series(), nil, false); err != nil || !slices.Equal(seasons, []int{0, 1}) {
 		t.Fatalf("seasons: %v %v", seasons, err)
 	}
 	if m, _ := s.TitlePeers(ctx, keys); len(m["movie/tmdb/1"]) != 1 || len(m["series/tmdb/2/s0"]) != 0 {
 		t.Fatalf("TitlePeers: %v", m)
+	}
+
+	// For a profile with an age limit, a server not trusted (as at first)
+	// holds nothing: our own episode alone, no season of its own.
+	if u, _ := s.UntrustedPeers(ctx); !u[p.ID] {
+		t.Fatalf("untrusted: %v", u)
+	}
+	series, season := s1.Series(), s1
+	if n, err := s.TrustedEpisodes(ctx, []TitleRef{series, season}); err != nil || n[series.Key()] != 1 || n[season.Key()] != 1 {
+		t.Fatalf("trusted episodes, none trusted: %v %v", n, err)
+	}
+	if eps, _ := s.SeasonEpisodes(ctx, s1, true); !slices.Equal(eps, []int{1}) {
+		t.Fatalf("season 1's episodes, none trusted: %v", eps)
+	}
+	if seasons, _ := s.SeriesSeasons(ctx, s1.Series(), nil, true); !slices.Equal(seasons, []int{1}) {
+		t.Fatalf("seasons, none trusted: %v", seasons)
+	}
+	if src, _ := s.PeerSources(ctx, "movie/tmdb/1", true); len(src) != 0 {
+		t.Fatalf("sources, none trusted: %v", src)
+	}
+	if err := s.SetPeerTrusted(ctx, p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.TrustedEpisodes(ctx, []TitleRef{series, season}); n[series.Key()] != 3 || n[season.Key()] != 2 {
+		t.Fatalf("trusted episodes: %v", n)
+	}
+	if src, _ := s.PeerSources(ctx, "movie/tmdb/1", true); len(src) != 1 {
+		t.Fatalf("sources, trusted: %v", src)
+	}
+	if trusted, _ := s.PeerTrusted(ctx, p.ID); !trusted {
+		t.Fatal("not trusted")
 	}
 }
 
@@ -271,7 +302,7 @@ func TestPeerListing(t *testing.T) {
 	p, _ := s.AddPeer(ctx, bytes.Repeat([]byte{3}, 32), "https://a.example.org", "A", nil)
 	s.SetPeerState(ctx, p.ID, PeerTheirs, PeerPaired)
 	s.SetPeerWants(ctx, p.ID, []PeerLibrary{{ID: "x", Name: "Films", Kind: "movies"}})
-	menu, _ := s.MenuLibraries(ctx)
+	menu, _ := s.MenuLibraries(ctx, false)
 	if len(menu) != 0 {
 		t.Fatalf("an entry holding nothing: %+v", menu)
 	}
@@ -280,7 +311,7 @@ func TestPeerListing(t *testing.T) {
 	s.SetTitleDetails(ctx, Title{Kind: "movie", TMDB: "1", Name: "One"}, []byte(`{}`), now)
 	s.SetTitleDetails(ctx, Title{Kind: "movie", TMDB: "2", Name: "Two", Keywords: []string{"Horror"}}, []byte(`{}`), now)
 	// 3: TMDB's page of it isn't kept, so it isn't listed.
-	menu, _ = s.MenuLibraries(ctx)
+	menu, _ = s.MenuLibraries(ctx, false)
 	if len(menu) != 1 || menu[0].Name != "Films (A)" || len(menu[0].ID) != 32 {
 		t.Fatalf("menu: %+v", menu)
 	}
@@ -325,7 +356,7 @@ func TestPeerListing(t *testing.T) {
 		t.Fatalf("genres with a left-out one: %+v %v", genres, err)
 	}
 	s.SetGenresLeftOut(ctx, GenresLeftOut{})
-	if got, err := s.SearchLibrary(ctx, "one", 10); err != nil || len(got) != 1 || got[0] != "movie/tmdb/1" {
+	if got, err := s.SearchLibrary(ctx, "one", 10, false); err != nil || len(got) != 1 || got[0] != "movie/tmdb/1" {
 		t.Fatalf("search: %v %v", got, err)
 	}
 	// Read again later: the entry and the arrival are kept.
@@ -333,7 +364,7 @@ func TestPeerListing(t *testing.T) {
 	s.SetPeerWants(ctx, p.ID, []PeerLibrary{{ID: "x", Name: "Movies", Kind: "movies"}, {ID: "y", Name: "Series", Kind: "tvshows"}})
 	s.SetPeerTitles(ctx, p.ID, []PeerTitle{{Key: "movie/tmdb/1", Kind: "movie", Library: "x"}, {Key: "movie/tmdb/2", Kind: "movie", Library: "x"},
 		{Key: "movie/tmdb/4", Kind: "movie", Library: "x"}})
-	again, _ := s.MenuLibraries(ctx)
+	again, _ := s.MenuLibraries(ctx, false)
 	if len(again) != 1 || again[0].ID != menu[0].ID || again[0].Name != "Movies (A)" {
 		t.Fatalf("menu again: %+v (was %+v)", again, menu)
 	}
@@ -350,7 +381,7 @@ func TestPeerListing(t *testing.T) {
 		t.Fatalf("latest: %v", got)
 	}
 	s.LabelPeerWant(ctx, p.ID, "x", "Theirs")
-	if again, _ := s.MenuLibraries(ctx); again[0].Name != "Theirs" {
+	if again, _ := s.MenuLibraries(ctx, false); again[0].Name != "Theirs" {
 		t.Fatalf("labelled: %+v", again)
 	}
 	if err := s.LabelPeerWant(ctx, p.ID, "nope", "x"); !errors.Is(err, ErrNotFound) {

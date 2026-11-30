@@ -87,6 +87,8 @@
     uncallable?: boolean;
     limits: Limits;
     theirLimits?: Limits;
+    // Profiles with an age limit get its titles.
+    trusted: boolean;
   }
   interface Code {
     id: string;
@@ -155,6 +157,7 @@
   let want = $state<string[]>([]);
   // Your names for the wanted libraries' entries on the site, by ID.
   let labels = $state<Record<string, string>>({});
+  let trusted = $state(false);
   let limits = $state<Limits>({ streams: 2, transcodes: 1, bitrateKbps: 0, downloads: 0, downloadsPerDay: 0, downloadKbps: 0, scansPerDay: 0 });
   // This server's keys: the next key shown once exported; changing the
   // key, or revoking it, in a window, with the next key pasted back when
@@ -384,6 +387,7 @@
       want = sh.theirs.filter((l) => l.picked).map((l) => l.id);
       labels = Object.fromEntries(sh.theirs.map((l) => [l.id, l.label ?? '']));
       limits = { ...sh.limits };
+      trusted = sh.trusted;
       sharing = sh;
       sharingWith = p;
     } catch (err) {
@@ -398,6 +402,7 @@
       offer,
       want,
       labels: Object.fromEntries(want.map((id) => [id, (labels[id] ?? '').trim()])),
+      trusted,
       limits: { streams: n(limits.streams), transcodes: n(limits.transcodes), bitrateKbps: n(limits.bitrateKbps), downloads: n(limits.downloads), downloadsPerDay: n(limits.downloadsPerDay), downloadKbps: n(limits.downloadKbps), scansPerDay: n(limits.scansPerDay) },
     });
     toast('Sharing saved.');
@@ -866,6 +871,9 @@
         {/each}
       </div>
     {/if}
+    <Setting label="Trusted for kids profiles" hint={`Off: profiles with an age limit see nothing ${sharingWith.name} holds. On, this server's own copies still come first for them.`}>
+      {#snippet children(ids)}<input type="checkbox" bind:checked={trusted} aria-labelledby={ids.label} aria-describedby={ids.hint} />{/snippet}
+    </Setting>
     {#if sharingWith.individual}
     <Setting label="Streams at once" hint={`What ${sharingWith.name}'s people may play from this server at the same time.`}>
       {#snippet children(ids)}<input type="number" min="0" max="50" bind:value={limits.streams} aria-labelledby={ids.label} aria-describedby={ids.hint} />{/snippet}

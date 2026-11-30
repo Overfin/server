@@ -210,7 +210,7 @@ func (l Library) libraries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !a.Limited() {
-		theirs, err := l.Provisioner.Store.MenuLibraries(r.Context())
+		theirs, err := l.Provisioner.Store.MenuLibraries(r.Context(), a.TrustedOnly())
 		if err != nil {
 			l.storeError(w, err)
 			return

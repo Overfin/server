@@ -122,10 +122,10 @@ func TestEpisodeTitleByEitherKey(t *testing.T) {
 		t.Errorf("an ID TMDB dropped: %+v", gone)
 	}
 	series := TitleRef{Kind: "series", Source: "tmdb", ID: "7"}
-	if ns, err := s.SeasonEpisodes(ctx, TitleRef{Kind: "season", Source: "tmdb", ID: "7", Season: 1}); err != nil || len(ns) != 2 {
+	if ns, err := s.SeasonEpisodes(ctx, TitleRef{Kind: "season", Source: "tmdb", ID: "7", Season: 1}, false); err != nil || len(ns) != 2 {
 		t.Errorf("season's episodes: %v %v", ns, err)
 	}
-	if ns, err := s.SeriesSeasons(ctx, series, nil); err != nil || len(ns) != 3 {
+	if ns, err := s.SeriesSeasons(ctx, series, nil, false); err != nil || len(ns) != 3 {
 		t.Errorf("series' seasons: %v %v", ns, err)
 	}
 	counted, err := s.TitleInfos(ctx, []string{series.Key(), "series/tmdb/7/s1"}, "2030-01-01", "")
@@ -230,7 +230,7 @@ func TestChoosingAnOrderOnlyRearranges(t *testing.T) {
 	if got := infos["series/tmdb/7/s2"].Have; got != 1 {
 		t.Errorf("season 2 has %d", got)
 	}
-	if ns, err := s.SeasonEpisodes(ctx, TitleRef{Kind: "season", Source: "tmdb", ID: "7", Season: 2}); err != nil || len(ns) != 1 || ns[0] != 1 {
+	if ns, err := s.SeasonEpisodes(ctx, TitleRef{Kind: "season", Source: "tmdb", ID: "7", Season: 2}, false); err != nil || len(ns) != 1 || ns[0] != 1 {
 		t.Errorf("season 2's episodes: %v %v", ns, err)
 	}
 	// Next comes by the order: after e101, at S1E2, e102 at S2E1.
@@ -251,7 +251,7 @@ func TestChoosingAnOrderOnlyRearranges(t *testing.T) {
 		t.Fatal(err)
 	}
 	files("after a pass", keys)
-	if ns, _ := s.SeasonEpisodes(ctx, TitleRef{Kind: "season", Source: "tmdb", ID: "7", Season: 2}); len(ns) != 1 || ns[0] != 1 {
+	if ns, _ := s.SeasonEpisodes(ctx, TitleRef{Kind: "season", Source: "tmdb", ID: "7", Season: 2}, false); len(ns) != 1 || ns[0] != 1 {
 		t.Errorf("after a pass: %v", ns)
 	}
 	if g, name, err := s.SeriesOrder(ctx, "7"); g != "abc" || name != "Production" || err != nil {

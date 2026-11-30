@@ -857,7 +857,8 @@ func (p *Panel) pairingProblem(w http.ResponseWriter, err error) {
 
 // sharing is what we offer a paired server and what we want of its
 // libraries: ours, each offered or not; theirs as it offers them now (or,
-// when it can't be reached, only those we want, as we last saw them).
+// when it can't be reached, only those we want, as we last saw them); and
+// whether profiles with an age limit get its titles (trusted).
 func (p *Panel) sharing(w http.ResponseWriter, r *http.Request, _ *session) {
 	eng := p.fed(w)
 	if eng == nil {
@@ -929,9 +930,14 @@ func (p *Panel) sharing(w http.ResponseWriter, r *http.Request, _ *session) {
 		outTheirs = append(outTheirs, lib{ID: l.ID, Name: l.Name, Kind: theirKinds[l.ID], Picked: l.Wanted, Gone: l.Gone,
 			Label: labels[l.ID], Shown: l.Name + " (" + peer.Name + ")"})
 	}
+	trusted, terr := p.Store.PeerTrusted(ctx, peer.ID)
+	if terr != nil {
+		p.fail(w, "reading a peer", terr)
+		return
+	}
 	out := map[string]any{"ours": outOurs, "theirs": outTheirs, "reachable": reachable,
 		"notSupported": errors.Is(err, msfp.ErrNotSupported), "uncallable": errors.Is(err, msfp.ErrUncallable),
-		"limits": limitsOf(peer.Limits)}
+		"limits": limitsOf(peer.Limits), "trusted": trusted}
 	if peer.TheirLimits != nil {
 		out["theirLimits"] = limitsOf(*peer.TheirLimits)
 	}
@@ -950,6 +956,9 @@ func (p *Panel) setSharing(w http.ResponseWriter, r *http.Request, s *session) {
 		// Labels are our names for wanted libraries' entries in the site's
 		// menu, by the other server's library ID ("" for its own names).
 		Labels map[string]string `json:"labels"`
+		// Trusted: profiles with an age limit get its titles (absent, as
+		// it was).
+		Trusted *bool `json:"trusted"`
 	}
 	if json.NewDecoder(r.Body).Decode(&req) != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request"})
@@ -969,6 +978,19 @@ func (p *Panel) setSharing(w http.ResponseWriter, r *http.Request, s *session) {
 		if err != nil {
 			p.fail(w, "setting a peer's limits", err)
 			return
+		}
+	}
+	if req.Trusted != nil {
+		was, err := p.Store.PeerTrusted(ctx, peer.ID)
+		if err == nil && was != *req.Trusted {
+			err = p.Store.SetPeerTrusted(ctx, peer.ID, *req.Trusted)
+		}
+		if err != nil {
+			p.fail(w, "trusting a peer", err)
+			return
+		}
+		if was != *req.Trusted {
+			p.Logger.Info("a peer's trust for profiles with an age limit set in the control panel", "peer", peer.ID, "trusted", *req.Trusted, "by", s.logID)
 		}
 	}
 	if err := eng.SetOffers(ctx, peer.ID, req.Offer); err != nil {

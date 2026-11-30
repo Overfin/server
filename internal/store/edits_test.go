@@ -165,10 +165,10 @@ func TestSearchEditedNames(t *testing.T) {
 	s.RefreshTitleKeys(ctx)
 	s.PutTitles(ctx, []Title{{Kind: "movie", TMDB: "1", Name: "Évasion"}, {Kind: "movie", TMDB: "2", Name: "Autre chose"}}, time.Now())
 	s.SetTitleEdit(ctx, "movie", "2", "name", "en-CA", "The Great Évasion", time.Now())
-	if got, _ := s.SearchLibrary(ctx, "evasion", 10); !slices.Equal(got, []string{"movie/tmdb/1", "movie/tmdb/2"}) {
+	if got, _ := s.SearchLibrary(ctx, "evasion", 10, false); !slices.Equal(got, []string{"movie/tmdb/1", "movie/tmdb/2"}) {
 		t.Errorf("évasion: %v", got)
 	}
-	if got, _ := s.SearchLibrary(ctx, "autre", 10); !slices.Equal(got, []string{"movie/tmdb/2"}) {
+	if got, _ := s.SearchLibrary(ctx, "autre", 10, false); !slices.Equal(got, []string{"movie/tmdb/2"}) {
 		t.Errorf("TMDB's name: %v", got)
 	}
 }

@@ -39,8 +39,13 @@ Overfin doesn't tie your friends to Overfin.
   through your server.
 - **Everything personal stays with you.** What they watch, where they
   stopped, their favorites, their list, their wishes: all kept on your
-  server only. Kids profiles see a paired server's titles only within
-  their age, as for yours.
+  server only.
+- **Kids profiles, only from servers you trust.** A profile with an age
+  limit sees nothing of a paired server's until you turn on "Trusted for
+  kids profiles" in its sharing (off by default): the other server says
+  what its titles are, and only you know whether to believe it. From a
+  trusted one, they get its titles within their age, as for yours, and
+  your own copies always play first.
 
 ## What the other server sees
 

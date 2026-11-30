@@ -39,9 +39,11 @@ type source struct {
 // sourcesOf lists where a film or an episode may play for p, in language
 // (a tag; "" for no preference), in the order playing picks: our copies
 // with it, paired servers' with it, our other copies, other paired
-// servers'. Ours are those p may see; paired servers' only for a profile
-// not limited to some libraries, within its ceiling and hidden tags, in
-// the order they were paired. Each copy and each paired server once.
+// servers'; for a profile with an age limit, all our copies first. Ours
+// are those p may see; paired servers' only for a profile not limited to
+// some libraries, within its ceiling and hidden tags (with an age limit,
+// trusted ones only), in the order they were paired. Each copy and each
+// paired server once.
 func (l Library) sourcesOf(ctx context.Context, p *store.Profile, id, language string) ([]source, error) {
 	ref, ok := titleRef(id)
 	if !ok || (ref.Kind != "movie" && ref.Kind != "episode" && ref.Kind != "item") {
@@ -85,17 +87,31 @@ func (l Library) sourcesOf(ctx context.Context, p *store.Profile, id, language s
 		}
 	}
 	var out []source
-	for _, with := range []bool{true, false} {
+	addOurs := func(with bool) {
 		for _, item := range ours {
 			if (language != "" && speaks(audio[item], language)) == with {
 				out = append(out, source{item: item})
 			}
 		}
+	}
+	addTheirs := func(with bool) {
 		for i, ps := range peers {
 			if (language != "" && speaks(ps.Audio, language)) == with {
 				out = append(out, source{peer: ps.Peer, theirs: &peers[i]})
 			}
 		}
+	}
+	if a.TrustedOnly() {
+		// A profile with an age limit: our copies always first.
+		addOurs(true)
+		addOurs(false)
+		addTheirs(true)
+		addTheirs(false)
+		return out, nil
+	}
+	for _, with := range []bool{true, false} {
+		addOurs(with)
+		addTheirs(with)
 	}
 	return out, nil
 }
@@ -114,7 +130,8 @@ func speaks(audio []string, language string) bool {
 // peerSources are the paired servers holding a film or an episode that a
 // profile with access a may play: none when it's limited to some
 // libraries or categories (paired servers' aren't among them); within its
-// ceiling and its hidden tags, by the title's (or its series') TMDB ID.
+// ceiling and its hidden tags, by the title's (or its series') TMDB ID;
+// with an age limit, only those the operator trusts (Access.TrustedOnly).
 func (l Library) peerSources(ctx context.Context, a *store.Access, ref store.TitleRef) ([]store.PeerSource, error) {
 	if a.Limited() || ref.TMDB() == "" {
 		return nil, nil
@@ -136,7 +153,7 @@ func (l Library) peerSources(ctx context.Context, a *store.Access, ref store.Tit
 			return nil, err
 		}
 	}
-	return st.PeerSources(ctx, ref.Key())
+	return st.PeerSources(ctx, ref.Key(), a.TrustedOnly())
 }
 
 // A paired server's copy as this server's players see it: MSFP's copy
