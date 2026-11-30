@@ -530,6 +530,24 @@ export function deviceEnv({ Hls } = {}) {
     quirks: [],
     rules: { noFile: [], audioNever: [], hdrMapped: false, hdrFromApp: false },
   };
+  // In Overfin's app with its own player (OverfinNative), that player
+  // plays: what it decodes is the answer, and it plays HLS and a file's
+  // audio tracks itself.
+  const native = nativePlayer();
+  if (native) {
+    env.native = true;
+    env.hls = 'native';
+    env.audioTracks = true;
+    env.canPlay = (type) => {
+      try { return native.canPlay(String(type)) || ''; } catch { return ''; }
+    };
+    env.mse = (type) => env.canPlay(type) === 'probably';
+    env.decode = (config) => Promise.resolve({
+      supported: env.canPlay(config?.video?.contentType || config?.audio?.contentType || '') === 'probably',
+      smooth: true,
+      powerEfficient: true,
+    });
+  }
   for (const q of QUIRKS) {
     let applies = false;
     try { applies = !!q.test(env); } catch { applies = false; }
@@ -542,6 +560,184 @@ export function deviceEnv({ Hls } = {}) {
     env.rules.hdrFromApp ||= !!o.hdrFromApp;
   }
   return env;
+}
+
+// ---- Overfin's app's own player ------------------------------------------------
+
+// nativePlayer is the app's player (Overfin's Android app with its own
+// engine), or null in a browser.
+function nativePlayer() {
+  const n = globalThis.OverfinNative;
+  return n && typeof n.canPlay === 'function' && typeof n.load === 'function' ? n : null;
+}
+
+const NATIVE_TAG = 'overfin-video';
+
+/**
+ * nativeVideo is the element to play in instead of <video> where Overfin's
+ * app plays with its own player: 'overfin-video', defined on first call,
+ * with the video element's properties, methods and events that the Player
+ * and a page use; '' in a browser (play in a <video>).
+ */
+export function nativeVideo() {
+  const native = nativePlayer();
+  const g = globalThis;
+  if (!native || !g.customElements || !g.HTMLElement) return '';
+  if (!g.customElements.get(NATIVE_TAG)) g.customElements.define(NATIVE_TAG, nativeVideoClass(native));
+  return NATIVE_TAG;
+}
+
+// nativeVideoClass is the element's class: its state is what the app last
+// reported (window.__overfinNative), its methods ask the app.
+function nativeVideoClass(native) {
+  const call = (name, ...args) => {
+    try { return native[name](...args); } catch { return undefined; }
+  };
+  return class OverfinVideo extends HTMLElement {
+    constructor() {
+      super();
+      this.s = { time: 0, duration: NaN, paused: true, ended: false, ready: 0, seeking: false, width: 0, height: 0,
+        buffered: 0, audio: 0, audioOn: -1, decodedAudio: 0, error: 0 };
+      this.source = '';
+      this.vol = 1;
+      this.mute = false;
+      this.autoplay = false;
+      this.playsInline = true;
+      this.crossOrigin = null;
+      this.tracksTarget = new EventTarget();
+    }
+
+    // The app reports to the element last put in the page (the next
+    // episode's player can come before the last one goes).
+    connectedCallback() {
+      this.style.display = this.style.display || 'block';
+      this.listener = (report) => this.heard(report);
+      globalThis.__overfinNative = this.listener;
+    }
+
+    disconnectedCallback() {
+      if (globalThis.__overfinNative === this.listener) {
+        if (this.source) call('stop');
+        globalThis.__overfinNative = null;
+      }
+      this.source = '';
+    }
+
+    // heard takes the app's report: { state: {...}, events: [names] }.
+    heard(report) {
+      if (!report || !this.source) return;
+      Object.assign(this.s, report.state || {});
+      for (const name of report.events || []) {
+        this.dispatchEvent(new Event(name));
+        // Subtitles: the element's tracks aren't a media element's, so
+        // nothing else tells them the time changed.
+        if (name === 'timeupdate' || name === 'seeked') {
+          for (const t of this.textTracks) if (t.mode !== 'disabled') t.dispatchEvent(new Event('cuechange'));
+        }
+      }
+    }
+
+    get src() { return this.source; }
+    set src(url) {
+      const abs = new URL(String(url), globalThis.location?.href).href;
+      this.source = abs;
+      this.s = { ...this.s, time: 0, duration: NaN, paused: !this.autoplay, ended: false, ready: 0, seeking: false,
+        width: 0, height: 0, buffered: 0, audio: 0, audioOn: -1, decodedAudio: 0, error: 0 };
+      call('load', abs, !!this.autoplay);
+      this.dispatchEvent(new Event('emptied'));
+      this.dispatchEvent(new Event('loadstart'));
+    }
+    getAttribute(name) { return name === 'src' ? this.source || null : super.getAttribute(name); }
+    removeAttribute(name) {
+      if (name === 'src') {
+        if (this.source) call('stop');
+        this.source = '';
+        return;
+      }
+      super.removeAttribute(name);
+    }
+    load() {
+      if (!this.source) call('stop');
+    }
+
+    get currentTime() { return this.s.time / 1000; }
+    set currentTime(seconds) {
+      const ms = Math.max(0, Math.round(Number(seconds) * 1000) || 0);
+      this.s.time = ms;
+      this.s.seeking = true;
+      call('seek', ms);
+      this.dispatchEvent(new Event('seeking'));
+    }
+    get duration() { return this.s.duration > 0 ? this.s.duration / 1000 : NaN; }
+    get paused() { return this.s.paused; }
+    get ended() { return this.s.ended; }
+    get seeking() { return this.s.seeking; }
+    get readyState() { return this.s.ready; }
+    get videoWidth() { return this.s.width; }
+    get videoHeight() { return this.s.height; }
+    get error() { return this.s.error ? { code: this.s.error, message: '' } : null; }
+    get buffered() {
+      const end = this.s.buffered / 1000;
+      const has = end > 0;
+      return { length: has ? 1 : 0, start: () => 0, end: () => end };
+    }
+    // The audio decoded so far, as Chromium's webkitAudioDecodedByteCount
+    // says it (the Player's check that the sound plays).
+    get webkitAudioDecodedByteCount() { return this.s.decodedAudio; }
+
+    get volume() { return this.vol; }
+    set volume(v) {
+      this.vol = Math.min(1, Math.max(0, Number(v) || 0));
+      call('volume', this.mute ? 0 : this.vol);
+      this.dispatchEvent(new Event('volumechange'));
+    }
+    get muted() { return this.mute; }
+    set muted(m) {
+      this.mute = !!m;
+      call('volume', this.mute ? 0 : this.vol);
+      this.dispatchEvent(new Event('volumechange'));
+    }
+
+    play() {
+      if (!this.source) return Promise.reject(new DOMException('no source', 'NotSupportedError'));
+      call('play');
+      return Promise.resolve();
+    }
+    pause() { call('pause'); }
+    canPlayType(type) { return call('canPlay', String(type)) || ''; }
+
+    // A file's audio tracks, in its order: turning one on plays it.
+    get audioTracks() {
+      const el = this;
+      const list = [];
+      for (let i = 0; i < this.s.audio; i++) {
+        list.push({
+          get enabled() { return el.s.audioOn === i; },
+          set enabled(on) {
+            if (on && el.s.audioOn !== i) {
+              el.s.audioOn = i;
+              call('audioTrack', i);
+            }
+          },
+        });
+      }
+      return list;
+    }
+
+    // Text tracks: the <track> elements the Player adds (shown in the page).
+    get textTracks() {
+      const tracks = Array.from(this.querySelectorAll('track')).map((t) => t.track);
+      const target = this.tracksTarget;
+      return Object.assign(tracks, {
+        addEventListener: (...a) => target.addEventListener(...a),
+        removeEventListener: (...a) => target.removeEventListener(...a),
+      });
+    }
+    append(...nodes) {
+      super.append(...nodes);
+      if (nodes.some((n) => n && n.tagName === 'TRACK')) this.tracksTarget.dispatchEvent(new Event('addtrack'));
+    }
+  };
 }
 
 // familyOf tells browsers apart where what they say isn't enough.

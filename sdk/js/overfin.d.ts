@@ -591,6 +591,8 @@ export interface DeviceEnv {
   canPlay(type: string): string;
   mse(type: string): boolean;
   decode(config: MediaDecodingConfiguration): Promise<MediaCapabilitiesDecodingInfo | null>;
+  /** Played by Overfin's app's own player (nativeVideo()), not the browser. */
+  native?: boolean;
   /** The QUIRKS that apply. */
   quirks: string[];
   rules: { noFile: string[]; audioNever: string[]; hdrMapped: boolean; hdrFromApp: boolean };
@@ -624,6 +626,12 @@ export const LEVELS: ['file', 'remux', 'audio', 'video', 'baseline'];
 export const REASONS: Reason[];
 export const BROWSER_TYPES: Record<string, string>;
 export function deviceEnv(options?: { Hls?: unknown }): DeviceEnv;
+/**
+ * The element to play in instead of <video> where Overfin's app plays with
+ * its own player ('overfin-video', with the video element's API), or ''
+ * in a browser.
+ */
+export function nativeVideo(): string;
 /**
  * Chooses the copy, its audio and its delivery for this device: own copies
  * that play as they are first (the best picture), then a paired server's,
