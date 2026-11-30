@@ -384,11 +384,11 @@ func TestUnidentifiedShowsOverfinsName(t *testing.T) {
 	if ti == nil || ti.Name != "Heat" || ti.Year != 1995 || ti.ItemKind != "movie" || ti.Poster != "" || ti.Backdrop != "" {
 		t.Fatalf("shown as %+v", ti)
 	}
-	found, err := st.SearchLibrary(ctx, "heat", 5)
+	found, err := st.SearchLibrary(ctx, "heat", 5, false)
 	if err != nil || len(found) != 1 || found[0] != key {
 		t.Errorf("searched: %v %v", found, err)
 	}
-	if found, _ := st.SearchLibrary(ctx, "jellyfin", 5); len(found) != 0 {
+	if found, _ := st.SearchLibrary(ctx, "jellyfin", 5, false); len(found) != 0 {
 		t.Errorf("found by Jellyfin's name: %v", found)
 	}
 }
