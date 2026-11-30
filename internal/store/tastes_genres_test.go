@@ -59,3 +59,24 @@ func TestLikedGenres(t *testing.T) {
 		t.Errorf("chosen: %v", got)
 	}
 }
+
+// KidsTitle: a children's genre and an age of 8 or under, both.
+func TestKidsTitle(t *testing.T) {
+	age := func(n int) *int { return &n }
+	for _, c := range []struct {
+		genres []int
+		age    *int
+		want   bool
+	}{
+		{[]int{10751}, age(0), true},
+		{[]int{18, 10762}, age(8), true},
+		{[]int{16}, age(6), true},
+		{[]int{16}, age(12), false},
+		{[]int{16}, nil, false},
+		{[]int{35}, age(0), false},
+	} {
+		if got := KidsTitle(c.genres, c.age); got != c.want {
+			t.Errorf("KidsTitle(%v, %v) = %v", c.genres, c.age, got)
+		}
+	}
+}

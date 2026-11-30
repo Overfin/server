@@ -26,12 +26,6 @@ const recommendedMost = 300
 // choose among.
 const recentPool = 200
 
-// kidsGenres are TMDB's genres a kids title has one of (with an age of
-// kidsAge at most): Family, Kids, Animation.
-var kidsGenres = []int{10751, 10762, 16}
-
-const kidsAge = 8
-
 func (l Library) recommended(w http.ResponseWriter, r *http.Request) {
 	if !onlyParams(w, r, "scope", "limit", "cursor") {
 		return
@@ -201,7 +195,7 @@ func (f fitter) score(t *store.TitleFacts) (float64, bool) {
 	if t == nil {
 		return 0, false
 	}
-	kidsTitle := t.Age != nil && *t.Age <= kidsAge && slices.ContainsFunc(t.Genres, func(g int) bool { return slices.Contains(kidsGenres, g) })
+	kidsTitle := store.KidsTitle(t.Genres, t.Age)
 	if kidsTitle && !f.kids && !f.kidsProfile {
 		return 0, false
 	}

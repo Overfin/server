@@ -24,6 +24,20 @@ import (
 // guidance is the age of a rating that only advises parents.
 const guidance = 8
 
+// kidsGenres are TMDB's genres of children's content ("Contenu pour
+// enfants"): Family, Kids (series), Animation.
+var kidsGenres = []int{10751, 10762, 16}
+
+// kidsAge is the oldest age children's content has.
+const kidsAge = 8
+
+// KidsTitle says whether a title is children's content: one of its genres
+// is a children's genre, and its age is kidsAge or under (a title of no
+// known age isn't). Recommendations and the valuation both go by it.
+func KidsTitle(genres []int, age *int) bool {
+	return age != nil && *age <= kidsAge && slices.ContainsFunc(genres, func(g int) bool { return slices.Contains(kidsGenres, g) })
+}
+
 // filmAges and tvAges are the ages of films' and series' ratings, by
 // country (ISO 3166-1) then rating, as TMDB writes them.
 var filmAges = map[string]map[string]int{

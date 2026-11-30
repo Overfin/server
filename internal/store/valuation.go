@@ -125,6 +125,9 @@ type ValuedTitle struct {
 	Episodes map[int]int64
 	// Genres are TMDB's genre IDs, the series' for a season.
 	Genres []int
+	// Age is the film's or the series' age (title_ages, the series' for a
+	// season); nil when unknown.
+	Age *int
 }
 
 // activeFor is how long an account counts after it was last used.
@@ -372,6 +375,20 @@ func (s *Store) describeValued(ctx context.Context, f *ValuationFacts, now time.
 	if err != nil {
 		return err
 	}
+	// The age of each film and series, by kind and TMDB ID.
+	ages := map[string]int{}
+	err = s.each(ctx, func(rows *sql.Rows) error {
+		var kind, tmdb string
+		var age int
+		if err := rows.Scan(&kind, &tmdb, &age); err != nil {
+			return err
+		}
+		ages[kind+"/"+tmdb] = age
+		return nil
+	}, `SELECT kind, tmdb, age FROM title_ages`)
+	if err != nil {
+		return err
+	}
 	// TMDB's page of each film and series, by kind and TMDB ID.
 	type top struct {
 		name               string
@@ -464,6 +481,9 @@ func (s *Store) describeValued(ctx context.Context, f *ValuationFacts, now time.
 			t.TVDB = f.pickTVDB[r.ID]
 		}
 		t.Genres = slices.Clone(genres[top.Kind+"/"+r.ID])
+		if age, ok := ages[top.Kind+"/"+r.ID]; ok {
+			t.Age = &age
+		}
 		if r.Kind == "movie" {
 			d, err := read("movie", r.ID)
 			if err != nil {

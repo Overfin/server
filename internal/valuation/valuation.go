@@ -472,14 +472,12 @@ func (a *average) of() float64 {
 	return a.total / a.n
 }
 
-// TMDB's genres for children: Family (films and series), Kids (series).
-var kidsGenres = []int{10751, 10762}
-
 // tastes measures how well each title fits what the active accounts like,
 // one voice each: what each said (when asked), and what it watches, the
 // latter counting more as its viewing grows. A title fits an account by
 // its kind (series or film) and by its genres; wanting kids' content (or
-// having a kids profile) adds the children's genres to those it likes.
+// having a kids profile) adds children's content (store.KidsTitle) to what
+// it likes.
 func tastes(f *store.ValuationFacts, views map[string]map[string]float64, active map[string]float64, dst map[string]float64) {
 	type taste struct {
 		watched float64         // full views, as counted for watch time
@@ -534,11 +532,6 @@ func tastes(f *store.ValuationFacts, views map[string]map[string]float64, active
 		for _, g := range said.LikedGenres() {
 			liked[g] = true
 		}
-		if kidsProfile[account] {
-			for _, g := range kidsGenres {
-				liked[g] = true
-			}
-		}
 		for key, t := range f.Titles {
 			isSeries := t.Episodes != nil
 			// By kind: what it said it prefers, and its share of each.
@@ -564,6 +557,9 @@ func tastes(f *store.ValuationFacts, views map[string]map[string]float64, active
 				if liked[g] {
 					genreSaid = 1
 				}
+			}
+			if kidsProfile[account] && store.KidsTitle(t.Genres, t.Age) {
+				genreSaid = 1
 			}
 			fit := trust*(kindWatched+genreWatched)/2 + (1-trust)*(kindSaid+genreSaid)/2
 			dst[key] += weight * fit

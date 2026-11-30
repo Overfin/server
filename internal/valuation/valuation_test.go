@@ -262,6 +262,8 @@ func TestRecentlyAdded(t *testing.T) {
 func TestTastes(t *testing.T) {
 	drama, comedy, family := film("1"), film("2"), film("3")
 	drama.Genres, comedy.Genres, family.Genres = []int{18}, []int{35}, []int{10751}
+	six := 6
+	family.Age = &six
 	show := season("4", 1, 10)
 	show.Genres = []int{18}
 
@@ -289,6 +291,20 @@ func TestTastes(t *testing.T) {
 	m = Measure(f, now)
 	if !(parts(t, m, family.Key)[Tastes] > parts(t, m, comedy.Key)[Tastes]) {
 		t.Errorf("a kids profile: %v", m.Titles)
+	}
+
+	// Children's content is store.KidsTitle's: an animated film for all
+	// ages is; a family film for 13 and up isn't.
+	cartoon, teen := film("5"), film("6")
+	zero, thirteen := 0, 13
+	cartoon.Genres, cartoon.Age = []int{16}, &zero
+	teen.Genres, teen.Age = []int{10751}, &thirteen
+	f = facts(1, comedy, cartoon, teen)
+	f.Profiles["k1"] = store.ValuationProfile{AccountID: "a1", Kids: true, Active: true}
+	m = Measure(f, now)
+	if !(parts(t, m, cartoon.Key)[Tastes] > parts(t, m, teen.Key)[Tastes]) ||
+		parts(t, m, teen.Key)[Tastes] != parts(t, m, comedy.Key)[Tastes] {
+		t.Errorf("children's content by genre and age: %v", m.Titles)
 	}
 
 	// Another profile that set "Contenu pour enfants": the same.
