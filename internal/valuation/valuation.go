@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"maps"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -70,10 +71,15 @@ func Weights(saved map[string]int) map[string]int {
 }
 
 const (
-	// halfLife is how fast viewing fades: half as much after it.
-	halfLife = 90 * 24 * time.Hour
-	// maxViews is the most views of one title an account counts for.
+	// halfLife is how fast viewing fades: half as much after it, once
+	// capped (maxViews).
+	halfLife = 365 * 24 * time.Hour
+	// maxViews is the most views of one title an account counts for: its
+	// latest ones.
 	maxViews = 3
+	// audienceViews is how much of a title an account must have watched
+	// (faded, as for watch time) to count in its audience.
+	audienceViews = 0.5
 	// kidsShare is what a kids profile's doings count for (children
 	// rewatch).
 	kidsShare = 0.5
@@ -181,8 +187,7 @@ func Measure(f *store.ValuationFacts, now time.Time) *Measured {
 	}
 
 	// Watch time, audience and following, from viewings.
-	views := map[string]map[string]float64{} // title → account → views, summed
-	audience := counted()
+	watches := map[string]map[string][]watch{} // title → account → what it watched of it
 	type follow struct {
 		last   time.Time
 		season int
@@ -226,12 +231,10 @@ func Measure(f *store.ValuationFacts, now time.Time) *Measured {
 		if at.IsZero() {
 			at = v.Updated
 		}
-		fade := math.Pow(0.5, math.Max(now.Sub(at).Hours(), 0)/halfLife.Hours())
-		if views[key] == nil {
-			views[key] = map[string]float64{}
+		if watches[key] == nil {
+			watches[key] = map[string][]watch{}
 		}
-		views[key][p.AccountID] += n * part * fade * share(p)
-		add(audience, key, p.AccountID, share(p))
+		watches[key][p.AccountID] = append(watches[key][p.AccountID], watch{n: n * part * share(p), fade: fading(now, at), share: share(p)})
 		if r.Kind == "episode" {
 			s := r.Series().Key()
 			if follows[s] == nil {
@@ -246,11 +249,25 @@ func Measure(f *store.ValuationFacts, now time.Time) *Measured {
 			follows[s][p.AccountID] = fl
 		}
 	}
-	for key, byAccount := range views {
-		for _, n := range byAccount {
-			raw[WatchTime][key] += math.Min(n, maxViews)
+	// Each account's views of a title: its latest maxViews, each faded by
+	// its age. It counts in the audience once that's audienceViews.
+	views := map[string]map[string]float64{} // title → account → views, capped and faded
+	audience := counted()
+	for key, byAccount := range watches {
+		views[key] = map[string]float64{}
+		for account, ws := range byAccount {
+			n := viewsOf(ws)
+			views[key][account] = n
+			raw[WatchTime][key] += n
 			if s, ok := seriesOf[key]; ok {
-				raw[WatchTime][s] += math.Min(n, maxViews) // a series' is its seasons'
+				raw[WatchTime][s] += n // a series' is its seasons'
+			}
+			if n >= audienceViews {
+				most := 0.0
+				for _, w := range ws {
+					most = max(most, w.share)
+				}
+				add(audience, key, account, most)
 			}
 		}
 	}
@@ -488,7 +505,6 @@ func tastes(f *store.ValuationFacts, views map[string]map[string]float64, active
 	for key, byAccount := range views {
 		t := f.Titles[key]
 		for account, n := range byAccount {
-			n = math.Min(n, maxViews)
 			w := watched[account]
 			if w == nil {
 				w = &taste{genres: map[int]float64{}}
@@ -565,6 +581,33 @@ func tastes(f *store.ValuationFacts, views map[string]map[string]float64, active
 			dst[key] += weight * fit
 		}
 	}
+}
+
+// watch is what an account watched of a title, one profile's viewing:
+// its views (a kids profile's at its share), how much they still count
+// (fading), and its profile's share.
+type watch struct {
+	n, fade, share float64
+}
+
+// fading is how much a view at at still counts, as of now: half after
+// halfLife, a quarter after twice that.
+func fading(now, at time.Time) float64 {
+	return math.Pow(0.5, math.Max(now.Sub(at).Hours(), 0)/halfLife.Hours())
+}
+
+// viewsOf is how many views an account's watches of a title count for:
+// its latest maxViews, each faded by its age (the cap first, then the
+// fading).
+func viewsOf(ws []watch) float64 {
+	slices.SortFunc(ws, func(a, b watch) int { return cmp.Compare(b.fade, a.fade) }) // latest first
+	left, n := float64(maxViews), 0.0
+	for _, w := range ws {
+		taken := math.Min(w.n, left)
+		left -= taken
+		n += taken * w.fade
+	}
+	return n
 }
 
 // share is what a profile's doings count for.

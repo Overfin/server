@@ -12,8 +12,8 @@
   route.wide = true;
 
   const criteria: Record<string, [string, string]> = {
-    watchTime: ['Watch time', 'How much it\'s watched, in full views: two people watching half count as one watching all. Recent viewing counts more, and one account counts for three views at most.'],
-    audience: ['Audience', 'How many accounts watched it, even a little.'],
+    watchTime: ['Watch time', 'How much it\'s watched, in full views: two people watching half count as one watching all. One account counts for its latest three views at most, and a view counts half as much after a year.'],
+    audience: ['Audience', 'How many accounts watched at least half of it, counted as for watch time.'],
     followed: ['Followed', 'For series: people who keep watching one.'],
     favorites: ['Favorites', 'How many accounts marked it a favorite.'],
     watchlist: ['Watchlist', 'How many accounts keep it to watch later.'],
