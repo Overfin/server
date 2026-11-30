@@ -399,7 +399,8 @@ func (s *Store) titleInfo(ctx context.Context, r TitleRef, today string, b *info
 			return nil, err
 		}
 	default:
-		// Not on TMDB (yet): known by its file only.
+		// Not on TMDB (yet): known by its file only, by the name and year
+		// Overfin read from its names (identify.Title), with no picture.
 		err := s.read.QueryRowContext(ctx, `SELECT name, coalesce(year, 0), kind FROM catalog_items WHERE title_key = ?
 			ORDER BY id LIMIT 1`, key).Scan(&t.Name, &t.Year, &t.ItemKind)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

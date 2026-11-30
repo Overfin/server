@@ -87,8 +87,11 @@ func (s *Store) SetService(ctx context.Context, a ServiceAccount) error {
 
 // CatalogItem is one title of the library, as the catalog indexes it.
 type CatalogItem struct {
-	ID            string
-	Kind          string // movie, series, season, episode
+	ID   string
+	Kind string // movie, series, season, episode
+	// Name and Year are what Overfin reads from its folder's and file's
+	// names (identify.Title), shown while TMDB doesn't know it; SortName,
+	// what Name sorts as.
 	Name          string
 	SortName      string
 	Year          int // 0 when unknown
@@ -894,7 +897,7 @@ func (s *Store) ItemDescription(ctx context.Context, id string) string {
 	var name, series sql.NullString
 	var year, season, episode sql.NullInt64
 	var kind string
-	// TMDB's names when known: Jellyfin's may be a folder's, with its tags.
+	// TMDB's names when known, else Overfin's reading of the file's.
 	err := s.read.QueryRowContext(ctx, `SELECT i.kind, coalesce(t.name, i.name), coalesce(t.year, i.year), i.season_number, i.episode_number,
 			coalesce(st.name, se.name)
 		FROM catalog_items i

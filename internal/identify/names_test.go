@@ -28,3 +28,41 @@ func TestParseNames(t *testing.T) {
 		}
 	}
 }
+
+// The name and year people see a title by while it isn't identified:
+// common folder and file forms, dots and underscores, a year, the ID tags
+// and the release's description dropped; a film's folder only when it
+// says more than a library's or a genre's name.
+func TestTitle(t *testing.T) {
+	type want struct {
+		name string
+		year int
+	}
+	for _, c := range []struct {
+		kind, folder, file string
+		want
+	}{
+		{"movie", "Heat (1995) [tmdbid-949]", "Heat (1995) [tmdbid-949] - Bluray-1080p.mkv", want{"Heat", 1995}},
+		{"movie", "Movies", "Heat.1995.1080p.BluRay.x264-SPARKS.mkv", want{"Heat", 1995}},
+		{"movie", "Action", "The_Thing_1982_720p.mkv", want{"The Thing", 1982}},
+		{"movie", "Le Parrain [imdbid-tt0068646]", "le.parrain.mkv", want{"Le Parrain", 0}},
+		{"movie", "Collateral", "", want{"Collateral", 0}},
+		{"movie", "", "Dune.Part.Two.2024.MULTi.2160p.WEB.H265-ABC.mkv", want{"Dune Part Two", 2024}},
+		{"movie", "Films", "The.Candidate.1080p.WEB-DL.mkv", want{"The Candidate", 0}},
+		{"series", "Dark (2017) [tvdbid-334824]", "", want{"Dark", 2017}},
+		{"series", "The_Office_US", "", want{"The Office US", 0}},
+		{"episode", "", "Dark.S01E02.Lies.1080p.WEB.H264-GRP.mkv", want{"Lies", 0}},
+		{"episode", "", "Dark - S01E02 - Lies [WEBDL-1080p].mkv", want{"Lies", 0}},
+		{"episode", "", "dark_s01e01-e02_secrets_2017.mkv", want{"secrets", 0}},
+		{"episode", "", "Dark 1x03 Past and Present.mkv", want{"Past and Present", 0}},
+		{"episode", "", "Dark.S01E04.1080p.WEB.mkv", want{"", 0}},
+		{"episode", "", "Dark.S01E05.mkv", want{"", 0}},
+		{"episode", "", "Dark - Episode 6.mkv", want{"", 0}},
+		{"season", "", "", want{"", 0}},
+	} {
+		name, year := Title(c.kind, c.folder, c.file)
+		if (want{name, year}) != c.want {
+			t.Errorf("%s %q %q: %q %d, want %+v", c.kind, c.folder, c.file, name, year, c.want)
+		}
+	}
+}

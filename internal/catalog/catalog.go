@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/msfp-io/msfp-go/wire"
+	"github.com/overfin/server/internal/identify"
 	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/textclean"
@@ -426,18 +427,12 @@ func convert(raw jellyfin.IndexItem) (store.CatalogItem, bool) {
 		return store.CatalogItem{}, false
 	}
 	it := store.CatalogItem{
-		ID:       id,
-		Kind:     kind,
-		Name:     textclean.Plain(raw.Name, 300),
-		SortName: textclean.Plain(raw.SortName, 300),
-		Year:     raw.ProductionYear,
-		Rating:   textclean.Plain(raw.OfficialRating, 32),
-		TMDB:     tmdbNumber(raw.ProviderIds["Tmdb"]),
-		IMDb:     matching(imdbID, raw.ProviderIds["Imdb"]),
-		TVDB:     matching(tvdbID, raw.ProviderIds["Tvdb"]),
-	}
-	if it.SortName == "" {
-		it.SortName = it.Name
+		ID:     id,
+		Kind:   kind,
+		Rating: textclean.Plain(raw.OfficialRating, 32),
+		TMDB:   tmdbNumber(raw.ProviderIds["Tmdb"]),
+		IMDb:   matching(imdbID, raw.ProviderIds["Imdb"]),
+		TVDB:   matching(tvdbID, raw.ProviderIds["Tvdb"]),
 	}
 	if kind == "season" || kind == "episode" {
 		it.SeriesID, _ = jellyfin.NormalizeID(raw.SeriesId)
@@ -475,6 +470,10 @@ func convert(raw jellyfin.IndexItem) (store.CatalogItem, bool) {
 		it.FileName = raw.FileName
 	}
 	it.FolderName, it.FileName = textclean.Plain(it.FolderName, 255), textclean.Plain(it.FileName, 255)
+	// Its name and year while TMDB doesn't know it: Overfin's reading of
+	// those names, never Jellyfin's.
+	it.Name, it.Year = identify.Title(kind, it.FolderName, it.FileName)
+	it.SortName = store.SortName(it.Name)
 	if len(raw.PremiereDate) >= 10 {
 		if _, err := time.Parse("2006-01-02", raw.PremiereDate[:10]); err == nil {
 			it.PremiereDate = raw.PremiereDate[:10]

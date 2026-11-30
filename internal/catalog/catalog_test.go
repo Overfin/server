@@ -306,9 +306,29 @@ func TestConvert(t *testing.T) {
 	it, ok := convert(jellyfin.IndexItem{RawItem: jellyfin.RawItem{Id: id(1), Type: "Movie", Name: "<script>x</script>Heat",
 		ProviderIds: map[string]string{"Tmdb": "949; DROP", "Imdb": "tt0113277"}},
 		LibraryId: id(900), FolderName: "Heat (1995)\x00", FileName: "Heat.mkv"})
-	if !ok || strings.Contains(it.Name, "<") || it.TMDB != "" || it.IMDb != "tt0113277" || it.SortName != it.Name ||
+	if !ok || it.Name != "Heat" || it.Year != 1995 || it.TMDB != "" || it.IMDb != "tt0113277" || it.SortName != "heat" ||
 		it.LibraryID != id(900) || it.FolderName != "Heat (1995)" || it.FileName != "Heat.mkv" {
 		t.Errorf("converted: %+v", it)
+	}
+	// The name and year are Overfin's reading of the folder's and the
+	// file's names, never Jellyfin's; a season has none.
+	for _, c := range []struct {
+		raw        jellyfin.IndexItem
+		name, sort string
+		year       int
+	}{
+		{jellyfin.IndexItem{RawItem: jellyfin.RawItem{Id: id(1), Type: "Movie", Name: "Jellyfin's", ProductionYear: 1999},
+			FolderName: "Films", FileName: "The.Thing.1982.1080p.BluRay.x264-GRP.mkv"}, "The Thing", "thing", 1982},
+		{jellyfin.IndexItem{RawItem: jellyfin.RawItem{Id: id(1), Type: "Series", Name: "Jellyfin's"},
+			FolderName: "Dark (2017) [tvdbid-334824]"}, "Dark", "dark", 2017},
+		{jellyfin.IndexItem{RawItem: jellyfin.RawItem{Id: id(1), Type: "Episode", Name: "Jellyfin's", ProductionYear: 2017},
+			FileName: "Dark.S01E02.Lies.1080p.WEB.mkv"}, "Lies", "lies", 0},
+		{jellyfin.IndexItem{RawItem: jellyfin.RawItem{Id: id(1), Type: "Season", Name: "Season 1"}}, "", "", 0},
+	} {
+		it, _ := convert(c.raw)
+		if it.Name != c.name || it.SortName != c.sort || it.Year != c.year {
+			t.Errorf("%s: %q %q %d, want %q %q %d", c.raw.Type, it.Name, it.SortName, it.Year, c.name, c.sort, c.year)
+		}
 	}
 	for raw, want := range map[string]string{"949": "949", "0949": "949", "0": "", "": ""} {
 		it, _ := convert(jellyfin.IndexItem{RawItem: jellyfin.RawItem{Id: id(1), Type: "Movie", Name: "Heat", ProviderIds: map[string]string{"Tmdb": raw}}})
@@ -341,5 +361,34 @@ func TestConvert(t *testing.T) {
 	if !it.SegmentsRead || len(it.Segments) != 2 || len(it.Segments[id(1)]) != 1 || it.Segments[id(1)][0] != (wire.CopySegment{Kind: "intro", EndMs: 60_000}) ||
 		it.Segments[id(2)][0].Kind != "outro" {
 		t.Errorf("segments: %+v", it.Segments)
+	}
+}
+
+// A file no one identified is shown by the name and year Overfin read
+// from its names, never Jellyfin's, with no picture.
+func TestUnidentifiedShowsOverfinsName(t *testing.T) {
+	s, lib, st, _ := setup(t)
+	ctx := context.Background()
+	lib.add(1, map[string]any{"Type": "Movie", "Name": "Jellyfin's name", "ProductionYear": 2001,
+		"FolderName": "Movies", "FileName": "Heat.1995.1080p.BluRay.x264-SPARKS.mkv", "ImageTags": map[string]string{"Primary": "abc"}})
+	s.once(ctx)
+	if err := st.RefreshTitleKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	key := "item/" + id(1)
+	infos, err := st.TitleInfos(ctx, []string{key}, "2026-10-21", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ti := infos[key]
+	if ti == nil || ti.Name != "Heat" || ti.Year != 1995 || ti.ItemKind != "movie" || ti.Poster != "" || ti.Backdrop != "" {
+		t.Fatalf("shown as %+v", ti)
+	}
+	found, err := st.SearchLibrary(ctx, "heat", 5)
+	if err != nil || len(found) != 1 || found[0] != key {
+		t.Errorf("searched: %v %v", found, err)
+	}
+	if found, _ := st.SearchLibrary(ctx, "jellyfin", 5); len(found) != 0 {
+		t.Errorf("found by Jellyfin's name: %v", found)
 	}
 }

@@ -5276,8 +5276,14 @@ components:
           examples: [movie, series, season, episode, other]
         name:
           type: string
+          description: >-
+            For a file no one identified, and its seasons and episodes, the
+            name the server reads from its folder's and file's names; empty
+            when they give none (a season, an episode named only by its
+            numbers).
         year:
           type: integer
+          description: For a file no one identified, the year its names give, if any.
         airDate:
           type: string
           format: date

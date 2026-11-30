@@ -13,8 +13,9 @@ type LibraryTitle struct {
 	ItemID    string
 	Kind      string // movie, series
 	LibraryID string
-	// Name and Year are Jellyfin's; FolderName and FileName, the last
-	// names of where it is; RuntimeMs, a film's length (0: unknown).
+	// Name and Year are Overfin's reading of its names (identify.Title);
+	// FolderName and FileName, the last names of where it is; RuntimeMs,
+	// a film's length (0: unknown).
 	Name                 string
 	Year                 int
 	FolderName, FileName string

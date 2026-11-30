@@ -104,3 +104,41 @@ func numberID(tag *regexp.Regexp, s string) string {
 	}
 	return ""
 }
+
+// episodeMark is where an episode's numbers are in its file's name:
+// "S01E02", "s1e2-e3", "S01E01E02", "1x02".
+var episodeMark = regexp.MustCompile(`(?i)(?:^|[\s._-])(?:s\d{1,4}[\s._-]?e\d{1,4}(?:[\s._-]?-?[\s._-]?e\d{1,4})*|\d{1,2}x\d{2,4})(?:$|[\s._-])`)
+
+// Title is the name and year people see a film, a series or an episode by
+// while it isn't identified, read by Overfin from its folder's and its
+// file's names, never Jellyfin's: a film's from its folder when that
+// carries a year or an ID ("Heat (1995) [tmdbid-949]"), else from its
+// file ("Heat.1995.1080p.BluRay.mkv" in "Movies"), else its folder's
+// name; a series' from its folder; an episode's from what its file's name
+// says after its numbers ("Show.S01E02.The.Title.1080p.mkv": "The
+// Title"), with no year. A season has none: its number names it.
+func Title(kind, folder, file string) (name string, year int) {
+	switch kind {
+	case "movie":
+		n, f := parse(folder), parse(file)
+		if n.name == "" || n.year == 0 && n.tmdb == "" && n.imdb == "" && n.tvdb == "" && f.name != "" {
+			n = f
+		}
+		return n.name, n.year
+	case "series":
+		n := parse(folder)
+		return n.name, n.year
+	case "episode":
+		file = extension.ReplaceAllString(strings.TrimSpace(file), "")
+		m := episodeMark.FindStringIndex(file)
+		if m == nil {
+			return "", 0
+		}
+		n := parse(file[m[1]:])
+		if words := strings.Fields(n.name); len(words) > 0 && isReleaseTag(words[0]) {
+			return "", 0
+		}
+		return n.name, 0
+	}
+	return "", 0
+}
