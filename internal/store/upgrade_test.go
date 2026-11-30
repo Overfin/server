@@ -178,3 +178,60 @@ func TestUpgradeKeepsListingWhileReread(t *testing.T) {
 		t.Fatalf("after: %+v %v", st, err)
 	}
 }
+
+// Seerr's removal (145) drops what was kept for it: its tables, columns
+// and settings. Wishes that went to Seerr go nowhere and wait again; under
+// Overtide, only the states Seerr gave go.
+func TestUpgradeDropsSeerr(t *testing.T) {
+	ctx := context.Background()
+	for _, to := range []string{"seerr", "overtide"} {
+		s := openAt(t, 144)
+		for _, q := range []string{
+			`INSERT INTO meta (name, value) VALUES ('seerr-url', X'61'), ('seerr-key', X'61'), ('seerr-wish-user', X'37'), ('requests-copied', X'31')`,
+			`INSERT INTO meta (name, value) VALUES ('wishes-to', CAST('` + to + `' AS BLOB)),
+				('features', CAST('{"limits":{},"wishes":{"to":"` + to + `","keptDays":60,"perDay":10}}' AS BLOB))`,
+			`INSERT INTO wish_states (title, state, seerr_request, updated_at) VALUES ('movie/tmdb/1', 'requested', NULL, 0),
+				('movie/tmdb/2', 'downloading', 7, 0), ('movie/tmdb/3', 'downloading', NULL, 0)`,
+			`INSERT INTO wish_sends (title, sent_at) VALUES ('movie/tmdb/1', 0)`,
+		} {
+			if _, err := s.db.ExecContext(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		count := func(q string) int {
+			var n int
+			if err := s.db.QueryRowContext(ctx, q).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		if n := count(`SELECT count(*) FROM sqlite_schema WHERE name IN ('requests', 'seerr_users', 'wish_sends')`); n != 0 {
+			t.Errorf("%s: %d of Seerr's tables kept", to, n)
+		}
+		if count(`SELECT count(*) FROM pragma_table_info('wish_states') WHERE name = 'seerr_request'`) != 0 ||
+			count(`SELECT count(*) FROM pragma_table_info('catalog_titles') WHERE name = 'status'`) != 0 {
+			t.Errorf("%s: Seerr's columns kept", to)
+		}
+		if n := count(`SELECT count(*) FROM meta WHERE name LIKE 'seerr-%' OR name IN ('wishes-to', 'requests-copied')`); n != 0 {
+			t.Errorf("%s: %d of Seerr's settings kept", to, n)
+		}
+		states, err := s.WishStates(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _, _ := s.Features(ctx)
+		want, wantStates := `{"limits":{},"wishes":{"to":"","keptDays":60}}`, 0
+		if to == "overtide" {
+			want, wantStates = `{"limits":{},"wishes":{"to":"overtide","keptDays":60}}`, 1
+		}
+		if string(raw) != want {
+			t.Errorf("%s: features %s", to, raw)
+		}
+		if len(states) != wantStates || (wantStates == 1 && states["movie/tmdb/3"].State != WishDownloading) {
+			t.Errorf("%s: states %+v", to, states)
+		}
+	}
+}

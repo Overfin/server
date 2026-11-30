@@ -47,7 +47,6 @@ import (
 	"github.com/overfin/server/internal/proof"
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/seal"
-	"github.com/overfin/server/internal/seerr"
 	"github.com/overfin/server/internal/server"
 	"github.com/overfin/server/internal/site"
 	"github.com/overfin/server/internal/store"
@@ -295,9 +294,10 @@ type options struct {
 	// template, when set, receives the ID of the test account's template
 	// (3 profiles).
 	template *string
-	// seerr, when set, connects discovery to it; store receives the store.
-	seerr *seerr.Client
-	store **store.Store
+	// discovery switches discovery on (as TMDB's token does); store
+	// receives the store.
+	discovery bool
+	store     **store.Store
 	// dbPath, when set, receives the database file's path.
 	dbPath *string
 	// tmdb, when set, is TMDB for the pages fetched when opened.
@@ -456,7 +456,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 	lib.Images = images.New(jf, 1<<20)
 	lib.Folders = api.NewFolderCache()
 	lib.Images.ArtworkDir = o.artworkDir
-	if o.seerr != nil {
+	if o.discovery {
 		extra = append(extra, &api.Discovery{Library: lib, Store: st})
 	}
 	if o.wishes {
@@ -539,7 +539,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 		mounts[i].Peers = mounts
 		extra = append(extra, mounts[i])
 	}
-	sessions.Offers = api.Offers{Discovery: o.seerr != nil, Wishes: o.wishes}
+	sessions.Offers = api.Offers{Discovery: o.discovery, Wishes: o.wishes}
 	if sessions.SetupOffers, err = api.SetupOffers(mounts); err != nil {
 		t.Fatal(err)
 	}

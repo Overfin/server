@@ -17,16 +17,14 @@ var fileTables = []struct{ table, column string }{
 }
 
 // titleTables keep, by title key, what people asked of a TMDB title
-// itself: a wish, a request, "not interested". A correction leaves them
+// itself: a wish, "not interested". A correction leaves them
 // on the title they were made for; they move only when TMDB merges the
 // title into another, the same film or series under a new ID (MoveGone).
 var titleTables = []struct{ table, column string }{
 	{"wishes", "title"},
 	{"wish_arrivals", "title"},
 	{"wish_states", "title"},
-	{"wish_sends", "title"},
 	{"not_interested", "title"},
-	{"requests", "title"},
 }
 
 // moveKeys moves what's kept of a title's files under its key (oldKey,

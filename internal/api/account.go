@@ -43,8 +43,8 @@ type Account struct {
 }
 
 // Offers says what the server offers that depends on its setup: discovery
-// (with TMDB or Seerr) and requests (with Seerr). Clients show only those,
-// without asking and getting "not found".
+// (with TMDB) and wishlists. Clients show only those, without asking and
+// getting "not found".
 type Offers struct {
 	Discovery bool `json:"discovery"`
 	// Wishes: each profile has a wishlist (/me/wishlist).

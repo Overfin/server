@@ -392,8 +392,8 @@ func TestPeerTitlesVideoMembers(t *testing.T) {
 			EpisodeNumber: n(3), LibraryID: "lib"},
 	}, 1)
 	s.db.ExecContext(ctx, `INSERT INTO own_episodes (series, season, episode, tmdb_id) VALUES ('1399', 1, 1, 63056), ('1399', 1, 2, 63057)`)
-	s.db.ExecContext(ctx, `INSERT INTO catalog_titles (kind, tmdb, name, overview, status, seen_at, imdb, tvdb)
-		VALUES ('movie', '603', 'The Matrix', '', 0, 0, 'tt0133093', NULL), ('series', '1399', 'GoT', '', 0, 0, 'tt0944947', '121361')`)
+	s.db.ExecContext(ctx, `INSERT INTO catalog_titles (kind, tmdb, name, overview, seen_at, imdb, tvdb)
+		VALUES ('movie', '603', 'The Matrix', '', 0, 'tt0133093', NULL), ('series', '1399', 'GoT', '', 0, 'tt0944947', '121361')`)
 	s.db.ExecContext(ctx, `INSERT INTO episode_imdb (series, tmdb_id, imdb, checked_at) VALUES ('1399', 63056, 'tt1480055', 0), ('1399', 63057, 'bad', 0)`)
 	if err := s.RefreshTitleKeys(ctx); err != nil {
 		t.Fatal(err)

@@ -457,57 +457,6 @@ func nullInt(n int) any {
 	return n
 }
 
-// ---- Seerr ----------------------------------------------------------------------
-
-// Seerr, as the control panel saved it: its address as is, its API key
-// sealed, bound to its row.
-const seerrKeyContext = "seerr api key"
-
-// Seerr returns Seerr's address and API key, and false when none is saved.
-func (s *Store) Seerr(ctx context.Context) (url, key string, ok bool, err error) {
-	var u, sealed []byte
-	err = s.read.QueryRowContext(ctx, `SELECT value FROM meta WHERE name = 'seerr-url'`).Scan(&u)
-	if err == nil {
-		err = s.read.QueryRowContext(ctx, `SELECT value FROM meta WHERE name = 'seerr-key'`).Scan(&sealed)
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", false, nil
-	}
-	if err != nil {
-		return "", "", false, err
-	}
-	k, err := s.box.Open(sealed, seerrKeyContext)
-	if err != nil {
-		return "", "", false, fmt.Errorf("store: Seerr's API key can't be read with this secret key: %w", err)
-	}
-	return string(u), string(k), true, nil
-}
-
-// SetSeerr saves Seerr's address and API key.
-func (s *Store) SetSeerr(ctx context.Context, url, key string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for name, value := range map[string][]byte{
-		"seerr-url": []byte(url),
-		"seerr-key": s.box.Seal([]byte(key), seerrKeyContext),
-	} {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO meta (name, value) VALUES (?, ?)
-			ON CONFLICT (name) DO UPDATE SET value = excluded.value`, name, value); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-// ForgetSeerr removes Seerr's settings: Overfin no longer uses it.
-func (s *Store) ForgetSeerr(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM meta WHERE name IN ('seerr-url', 'seerr-key')`)
-	return err
-}
-
 // CatalogByTMDB finds library titles of a kind (movie, series) by their
 // TMDB IDs: TMDB ID → item ID, for those the library has.
 func (s *Store) CatalogByTMDB(ctx context.Context, kind string, tmdbIDs []string) (map[string]string, error) {

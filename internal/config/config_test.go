@@ -87,6 +87,27 @@ func TestWishesToOverswellIsOvertide(t *testing.T) {
 	}
 }
 
+// A file still set up for Seerr, whose support was removed, fails to load,
+// naming the lines to delete.
+func TestSeerrLinesRefused(t *testing.T) {
+	for file, want := range map[string]string{
+		"to = \"seerr\"\nper_day = 10\n":   `delete wishes.to = "seerr" and wishes.per_day from the file`,
+		"to = \"seerr\"\n":                 `delete wishes.to = "seerr" from the file`,
+		"to = \"overtide\"\nper_day = 5\n": "delete wishes.per_day from the file",
+	} {
+		_, err := Load(writeFile(t, goodFile+"\n[wishes]\n"+file), env(goodEnv()))
+		if err == nil || !strings.Contains(err.Error(), "no longer supports Seerr") || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", file, err)
+		}
+	}
+	cfg, _ := Load(writeFile(t, goodFile), env(goodEnv()))
+	f := cfg.Features()
+	f.Wishes.To = "seerr"
+	if _, err := cfg.WithFeatures(f); err == nil {
+		t.Error("the panel's settings take Seerr")
+	}
+}
+
 func TestLoadRejects(t *testing.T) {
 	tests := []struct {
 		name    string

@@ -74,7 +74,7 @@
   when the internet is down, and a second gateway can face the internet
   from a VPS while nothing is opened at home.
 - **A setup wizard**, one step at a time: the default language, TMDB,
-  Intro Skipper, Seerr, and you, its first admin.
+  Intro Skipper, and you, its first admin.
 - **Categories** of your own (Films, Series, Anime, Kids…), made from
   rules (films or series, genres, original language, library, tags, for
   ages up to, except other categories), each in the site's menu with its
@@ -90,7 +90,7 @@
   a language TMDB has: Canada offers English and French, Switzerland
   German, French and Italian;
   those offered before stay until you turn them off), libraries, the GPU that converts videos (tested on your own files),
-  seek-bar previews (off by default: they take time and disk space; Overfin makes them itself, kept by file, so a file moved keeps them), email, Seerr, each title's metadata (how it's matched, its texts and artwork), what each title is
+  seek-bar previews (off by default: they take time and disk space; Overfin makes them itself, kept by file, so a file moved keeps them), email, each title's metadata (how it's matched, its texts and artwork), what each title is
   worth to your server (Valuation).
 - **Bringing people over** from another Jellyfin, their watch history
   included, with their old username and password, once. Nothing changes on
@@ -159,7 +159,7 @@ The rules are in [SECURITY.md](../SECURITY.md), the threats they answer in
 [THREAT_MODEL.md](../THREAT_MODEL.md). Remember they haven't been reviewed by
 anyone outside the project yet.
 
-## The features one by one, TMDB and Seerr
+## The features one by one, and TMDB
 Everything is built in. Accounts and profiles, the library, playback, the
 watchlist and invitations are always on; the rest is switched on in the
 control panel.
@@ -172,8 +172,8 @@ control panel.
 | Invitations | Invitations and invite templates | Always on |
 | Migration | Bringing Jellyfin accounts over | Switch |
 | Catalog | The library's index, matched to TMDB by Overfin | Always on |
-| Discovery | Trending, popular and upcoming titles, from TMDB | With a TMDB token or Seerr; kids profiles see what their age allows |
-| Wishlists | Each profile's films and seasons to get, taken in turns account by account | When the operator chooses where wishes go (Overtide or Seerr) |
+| Discovery | Trending, popular and upcoming titles, from TMDB | With a TMDB token; kids profiles see what their age allows |
+| Wishlists | Each profile's films and seasons to get, taken in turns account by account | When the operator sends wishes to Overtide |
 | Leaving soon | A title someone keeps for later or is partway through waits a week before an app (Overtide) removes it; those people see when it leaves, and a Last chance row on Home | With an app that removes titles and asks first |
 
 Everything people see about a title, its text and its images, comes from
@@ -205,8 +205,7 @@ takes hours to make them all, and the sizes take room on disk besides the
 originals (they can always be made again, so backups can skip them). The
 others (a person's, a title found by search) are fetched when first
 shown. TMDB's free API is for non-commercial
-use: a site that charges for access needs TMDB's commercial terms. Seerr,
-when connected, is a second source.
+use: a site that charges for access needs TMDB's commercial terms.
 
 IMDb's ratings can count in titles' values instead of TMDB's (Valuation,
 "Ratings from IMDb", off by default): they come from far more votes, and
@@ -230,17 +229,9 @@ regional series or a local hit, while titles that crossed borders have
 far more. A title whose language TMDB doesn't give stays. Upcoming isn't
 filtered, nor is anything the library already has.
 
-Wishes go where you choose (Features, Wishes): to Overtide, which fetches
-them in Overfin's turns, or to Seerr, where Overfin requests them itself, a
-few a day, as one Seerr user of its own named "Overfin" (give it the Request
-permission, and auto-approval if you like). Seerr never learns who wished
-for what, and people never need Seerr itself: keep it private on your
-network, reachable by Overfin and you only. Requests made before wishlists
-became wishes; the Seerr users that accounts had then stay in Seerr, for you to
-delete there. Switching from one to the other hands every open wish to the
-new one, in its next turns: what the old one said of them (requested,
-downloading, not found) is forgotten, and what it had started there goes on
-there.
+Wishes go where you choose (Features, Wishes): nowhere (no wishlist is
+offered), or to Overtide, which fetches them in Overfin's turns and never
+learns who wished for what. Overfin itself never contacts Radarr or Sonarr.
 
 
 ---

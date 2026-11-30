@@ -17,7 +17,7 @@
     followed: ['Followed', 'For series: people who keep watching one.'],
     favorites: ['Favorites', 'How many accounts marked it a favorite.'],
     watchlist: ['Watchlist', 'How many accounts keep it to watch later.'],
-    requested: ['Wished', 'How many accounts wished for it (or asked for it in Seerr); kept a while once it arrives, until they watched it.'],
+    requested: ['Wished', 'How many accounts wished for it; kept a while once it arrives, until they watched it.'],
     tastes: ['Tastes', 'How well it fits what people here like: what they watch (genres, series or films), and what they said when asked. What someone watches counts more and more over what they said.'],
     rating: ['Rating', 'IMDb\'s rating when IMDb\'s data is on and it has the title, TMDB\'s otherwise, compared with titles of the same kind: films with films, series with series. One from a few votes counts for little.'],
     newRelease: ['New release', 'How recent the film or the series is: its release, or its latest season\'s first air date.'],

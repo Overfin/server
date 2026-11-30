@@ -6,8 +6,8 @@ info:
     name: MIT
     identifier: MIT
   description: |
-    Overfin is a secure gateway in front of a Jellyfin server (and optionally
-    Seerr). Websites and apps use this API; they never talk to Jellyfin
+    Overfin is a secure gateway in front of a Jellyfin server. Websites and
+    apps use this API; they never talk to Jellyfin
     directly. See SECURITY.md and THREAT_MODEL.md for the rules behind it.
 
     ## Conventions
@@ -330,8 +330,7 @@ paths:
       summary: Delete the account and everything Overfin holds about it
       description: Owner profile only, and needs a fresh login. Everything
         Overfin holds about the account goes, watch history and wishlists
-        included. Before 0.8 the answer was 200 with what became of its
-        requests in Seerr.
+        included.
       tags: [account]
       responses:
         "204":
@@ -617,7 +616,7 @@ paths:
         most, each with what became of it; a series' seasons follow each
         other. Overfin takes turns between
         accounts, then between an account's profiles, and hands the titles to
-        what fetches them (Overtide or Seerr, as the operator chose), never
+        what fetches them (Overtide, when the operator chose it), never
         who wished them. A title that arrives leaves the wishlist for the
         watchlist, and is listed once in `arrived`. Offered when `offers.wishes`
         (`GET /me`); private to the profile.
@@ -3844,7 +3843,7 @@ paths:
   # ---- Catalog (TMDB plugin) -------------------------------------------------
   #
   # These exist only when the operator enables the TMDB catalog (`catalog` in
-  # `Info.features`). Overfin reads TMDB's data through Seerr and keeps it;
+  # `Info.features`). Overfin reads TMDB's data itself and keeps it;
   # browsers never contact TMDB. Kids profiles only see titles for their
   # age.
 
@@ -3973,12 +3972,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  # ---- Requests (Seerr plugin) -----------------------------------------------
-  #
-  # These exist only when the operator enables requests (`requests` in
-  # `Info.features`), which also needs the TMDB catalog. Kids profiles only
-  # request titles for their age. Approvals happen in Seerr
-  # itself, never here.
+  # ---- Problem reports (planned) ----------------------------------------------
 
   /issues:
     get:
@@ -3987,7 +3981,7 @@ paths:
       summary: The active profile's problem reports, with replies
       description: Only when the operator enables conversations
         (`issueConversations` in `Info.features`).
-      tags: [requests]
+      tags: [issues]
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
@@ -4013,7 +4007,7 @@ paths:
       description: |
         Sites can offer quick choices with `kind` and `reason`; `message` is
         optional. Without conversations enabled, a report is fire-and-forget.
-      tags: [requests]
+      tags: [issues]
       requestBody:
         required: true
         content:
@@ -4043,7 +4037,7 @@ paths:
       operationId: commentOnIssue
       summary: Reply in one of my problem reports
       description: Only when the operator enables conversations.
-      tags: [requests]
+      tags: [issues]
       requestBody:
         required: true
         content:
@@ -4893,7 +4887,7 @@ components:
           type: object
           description: >-
             What the server offers that depends on its setup: discovery
-            (with TMDB or Seerr) and wishlists (when the operator chose where
+            (with TMDB) and wishlists (when the operator chose where
             wishes go). Clients show only those, without asking and getting
             "not found". Since 0.5; wishes since 0.8, when requests went.
           required: [discovery, wishes]
@@ -5254,9 +5248,8 @@ components:
           $ref: "#/components/schemas/TitleSummary"
         state:
           type: string
-          enum: [waiting, requested, unreleased, notFound, downloading]
-          description: Waiting its turn; requested (handed to Seerr, which
-            hasn't started it yet); not out yet (with `releaseDate`, when
+          enum: [waiting, unreleased, notFound, downloading]
+          description: Waiting its turn; not out yet (with `releaseDate`, when
             known); not found yet, tried again at `nextTry`; or downloading.
         releaseDate:
           type: string

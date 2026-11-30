@@ -34,21 +34,10 @@ type appWishJSON struct {
 	Categories []string `json:"categories,omitempty"`
 }
 
-// toOvertide reports whether wishes go to an app (Overtide): with Seerr,
-// Overfin hands them over itself, and with none, there are none.
+// toOvertide reports whether wishes go to an app (Overtide): otherwise
+// they go nowhere, and there are none.
 func (p *Panel) toOvertide() bool {
 	return p.Features.Features().Wishes.To == config.WishesToOvertide
-}
-
-// wishesToOvertide notes that wishes go to Overtide: just switched from
-// Seerr, the wishes Seerr left are waiting again, for Overtide to take. It
-// answers the failure itself.
-func (p *Panel) wishesToOvertide(w http.ResponseWriter, r *http.Request) bool {
-	if _, err := p.Store.WishesGoTo(r.Context(), config.WishesToOvertide); err != nil {
-		p.fail(w, "reading where wishes went", err)
-		return false
-	}
-	return true
 }
 
 // activeWishes are the wishes turns are taken among: of profiles whose
@@ -102,9 +91,6 @@ func (p *Panel) appWishes(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []appWishJSON{}
 	if p.toOvertide() {
-		if !p.wishesToOvertide(w, r) {
-			return
-		}
 		order, err := p.wishOrder(r, limit)
 		if err != nil {
 			p.fail(w, "reading the wishes", err)
@@ -179,12 +165,8 @@ func (p *Panel) appWishStatus(w http.ResponseWriter, r *http.Request) {
 	if p.appKey(w, r, "wishes") == nil {
 		return
 	}
-	// Wishes going to Seerr are followed there: an app has none to report.
 	if !p.toOvertide() {
 		notFound(w, "Wishes don't go to an app")
-		return
-	}
-	if !p.wishesToOvertide(w, r) {
 		return
 	}
 	var req struct {

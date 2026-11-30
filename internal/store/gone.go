@@ -45,7 +45,7 @@ func (s *Store) SetGone(ctx context.Context, kind, old, now string, at time.Time
 // MoveGone moves everything kept under a title TMDB removed (kind/tmdb old)
 // to the one that took over (now), the same film or series under a new
 // ID, and keeps that it moved: what people did and asked of it (moveKeys,
-// and wishes, requests, "not interested"), an admin's texts and artwork
+// and wishes, "not interested"), an admin's texts and artwork
 // (title_edits), its arrivals and departures. The library's items move
 // through SetMatch and SetOverride, before.
 func (s *Store) MoveGone(ctx context.Context, kind, old, now string, at time.Time) error {

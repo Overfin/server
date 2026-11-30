@@ -28,8 +28,7 @@ type CollectionSource interface {
 // limits. Everything is fetched again within TMDB's six months.
 type Collections struct {
 	Store *store.Store
-	// Source is TMDB; nil when it isn't reachable (Seerr has no
-	// collections).
+	// Source is TMDB; nil when it isn't reachable.
 	Source func() CollectionSource
 	// Titles fetches the pages of the films no library has.
 	Titles *Titles

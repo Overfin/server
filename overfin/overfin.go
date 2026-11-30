@@ -53,7 +53,6 @@ import (
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/ratings"
 	"github.com/overfin/server/internal/seal"
-	"github.com/overfin/server/internal/seerr"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/tmdb"
 	"github.com/overfin/server/internal/watchlist"
@@ -280,10 +279,6 @@ func run(logger *slog.Logger) error {
 		logger.Info("the database copied before migrating it", "copy", copied)
 	}
 	logger.Info("database ready", "path", cfg.Storage.Path)
-	// Requests are gone: those still open become wishes, once.
-	if err := api.CopyRequests(context.Background(), db); err != nil {
-		return fmt.Errorf("copying requests onto wishlists: %w", err)
-	}
 	// Titles' ages from their ratings (the table of ages comes with
 	// Overfin), and kids profiles' ceilings from before ages, as ages.
 	if err := db.RefreshTitleAges(context.Background()); err != nil {
@@ -516,7 +511,7 @@ func run(logger *slog.Logger) error {
 			}
 		}
 		// TMDB's token, unless there's one: the step may be skipped, and
-		// Overfin then runs on Jellyfin's data.
+		// titles then have no names or pictures until a token is given.
 		if _, ok, err := db.TMDBToken(ctx); err == nil && !ok && cfg.Secrets.TMDBToken == "" {
 			setup.TMDB = func(ctx context.Context, token string) (string, error) {
 				token = strings.TrimSpace(token)
@@ -527,21 +522,6 @@ func run(logger *slog.Logger) error {
 					return "", err
 				}
 				return "TMDB takes the token.", nil
-			}
-		}
-		// Seerr, unless it's connected: the step may be skipped.
-		if _, _, ok, err := db.Seerr(ctx); err == nil && !ok {
-			setup.Seerr = func(ctx context.Context, url, key string) (string, error) {
-				url = strings.TrimRight(strings.TrimSpace(url), "/")
-				key = strings.TrimSpace(key)
-				_, notes, err := checkSeerr(ctx, url, key)
-				if err != nil {
-					return "", forPage(err)
-				}
-				if err := db.SetSeerr(ctx, url, key); err != nil {
-					return "", err
-				}
-				return "Seerr's API key works." + notes, nil
 			}
 		}
 		// Intro Skipper, unless it's there.
@@ -608,15 +588,6 @@ func run(logger *slog.Logger) error {
 			}
 		}
 	}
-	// Seerr, if the panel connected it. Settings sealed with a lost secret
-	// key can't be read: Overfin starts without it, and says so.
-	if url, key, ok, err := db.Seerr(ctx); err != nil {
-		logger.Warn("Seerr's settings can't be read: connect Seerr again in the control panel", "err", err)
-	} else if ok {
-		if c, err := seerr.New(url, key); err == nil {
-			sh.seerr, sh.seerrURL, sh.seerrKey = c, url, key
-		}
-	}
 	// TMDB is asked in the default language's regional tag; an install
 	// from before asked in two letters, and fetches its titles again once.
 	if changed, err := db.SyncTMDBLanguage(ctx); err != nil {
@@ -625,8 +596,8 @@ func run(logger *slog.Logger) error {
 		logger.Info("TMDB is asked in the default language's region now: titles are fetched again")
 	}
 	// TMDB itself, with the operator's own key, in the default language.
-	// Without one, Overfin runs on Jellyfin's data (and Seerr's, when it's
-	// connected).
+	// Without one, titles have no names or pictures, discovery is off and
+	// kids profiles see nothing.
 	tmdbToken := cfg.Secrets.TMDBToken
 	if tmdbToken == "" {
 		if k, ok, err := db.TMDBToken(ctx); err != nil {
@@ -642,7 +613,7 @@ func run(logger *slog.Logger) error {
 			logger.Warn("TMDB's token isn't a read access token: give it again in the control panel")
 		}
 	} else {
-		logger.Warn("no TMDB token: Overfin runs on Jellyfin's data; give one in the control panel (Server, TMDB)")
+		logger.Warn("no TMDB token: titles have no names or pictures, discovery is off and kids profiles see nothing; give one in the control panel (Server, TMDB)")
 	}
 	// What TMDB says about the library's titles, kept in the background
 	// (started below) and fetched on demand by the site's pages, which is
@@ -788,8 +759,6 @@ func run(logger *slog.Logger) error {
 			}()
 		}}
 	go cat.Run(ctx)
-	// Wishes, handed to Seerr when that's where they go.
-	go (&api.WishesToSeerr{Store: db, Setup: gw.wishSetup, Visible: gw.VisibleWishes, Logger: logger}).Run(ctx)
 	// Titles' certifications, for kids profiles: looked for every 10
 	// minutes, a tenth of a second apart.
 	sh.ratings = ratings.NewKeeper(gw.ratingSource, db, logger, 10*time.Minute, 100*time.Millisecond)
@@ -837,7 +806,7 @@ func run(logger *slog.Logger) error {
 	// The control panel: its own login, on its own listener, private
 	// addresses only; the site's accounts never open it.
 	{
-		p := &admin.Panel{Version: Version, Features: gw, Modules: gw, Jellyfin: gw, Libraries: newLibraries(gw), Transcoding: gw, Seerr: gw, Catalog: cat, Logger: logger,
+		p := &admin.Panel{Version: Version, Features: gw, Modules: gw, Jellyfin: gw, Libraries: newLibraries(gw), Transcoding: gw, Catalog: cat, Logger: logger,
 			TMDB: func() bool { return gw.tmdbSource() != nil }, TMDBTokens: gw, IntroSkipper: skipper,
 			Engine:     sh.fed.current,
 			Uncallable: gw,

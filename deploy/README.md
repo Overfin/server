@@ -47,7 +47,7 @@ share: nothing to pair.
 From your LAN, open `http://<the machine's LAN address>:8081`: the setup wizard asks, one
 step at a time, for the default language, a TMDB token (it says how to get
 one; for now the site can't be used without it), Intro Skipper (optional),
-Seerr (optional), a username and a password for the control panel, and
+a username and a password for the control panel, and
 your email and a password as the site's first admin. The wizard and the
 control panel answer only private addresses (your LAN, a VPN). That check
 relies on the visitor's real address reaching the container, which Docker

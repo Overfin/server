@@ -33,7 +33,7 @@ func TestCrossing(t *testing.T) {
 		t.Errorf("kept %v, want %v", got, want)
 	}
 
-	// Seen again in a list that doesn't say (Seerr's): still known.
+	// Seen again in a list that doesn't say: still known.
 	if err := s.PutTitles(ctx, []Title{{Kind: "movie", TMDB: "2", Name: "Regional"}}, now); err != nil {
 		t.Fatal(err)
 	}

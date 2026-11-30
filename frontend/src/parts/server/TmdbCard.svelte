@@ -30,7 +30,7 @@
   }
 
   async function removeKey() {
-    if (!(await ask('Without a token, the site can\'t be used for now: titles lose their names and pictures, and TMDB\'s data kept so far is removed unless Seerr gives it. Remove the token?', { yes: 'Remove', danger: true }))) return;
+    if (!(await ask('Without a token, the site can\'t be used for now: titles lose their names and pictures, and TMDB\'s data kept so far is removed. Remove the token?', { yes: 'Remove', danger: true }))) return;
     await setKey('');
   }
 

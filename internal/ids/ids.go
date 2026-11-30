@@ -15,7 +15,6 @@ const (
 	Session  = "sess"
 	Login    = "login"
 	Template = "tmpl"
-	Request  = "req"
 	User     = "user"
 	Code     = "code"
 )

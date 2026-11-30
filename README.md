@@ -58,7 +58,7 @@ internet: [how it's built, and why](docs/architecture.md).
   for their age.
 - **A catalog that looks the part**: artwork from TMDB, cast pages, search,
   trending titles, and wishlists for what you don't have: Overfin takes
-  turns between people, and Overtide or Seerr fetches.
+  turns between people, and Overtide fetches.
 - **Watching in the browser**, phones included: subtitles, audio tracks,
   previews while seeking, skip intro, next episode, and resume on any device.
   The player chooses the copy and how it plays on the device: the file
@@ -150,8 +150,8 @@ has reviewed them yet.
 - [Moving people over from Jellyfin](docs/moving-from-jellyfin.md)
 - [Federation](docs/federation.md): pairing with other servers, sharing
   libraries, limits.
-- [Features, in detail](docs/features.md): everything it does, TMDB and
-  Seerr, building your own client.
+- [Features, in detail](docs/features.md): everything it does, TMDB,
+  building your own client.
 - [Other apps](docs/apps-api.md): the API Overtide reads.
 - [Useful to know](docs/operations.md): checks, reloads, recovery.
 - [Development](docs/development.md)
@@ -193,4 +193,4 @@ Each country's languages, and their countries' names, come from
 Unicode, Inc.): its notice is in full in `internal/lang/countries.go`.
 
 Overfin is an independent project, not affiliated with or endorsed by the
-Jellyfin project, Seerr or TMDB.
+Jellyfin project or TMDB.

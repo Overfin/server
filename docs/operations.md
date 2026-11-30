@@ -19,8 +19,8 @@
   images, how each was made, never who asked or for what), to see where speed is lost.
 - **`-recover-tokens`** (with Docker the container won't start without its
   key: `docker compose run --rm -it backend -recover-tokens`) gets you going again if the secret key is lost
-  (PINs and logins are reset, history is kept; TMDB's token, Seerr's key
-  and the SMTP password set in the panel are given again there, a new webhook
+  (PINs and logins are reset, history is kept; TMDB's token and the SMTP
+  password set in the panel are given again there, a new webhook
   key is made in Notices, and
   pending registrations start over). It asks you to hand Overfin's Jellyfin
   over again, with an administrator's login, which nobody has once Overfin

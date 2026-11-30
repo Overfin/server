@@ -61,10 +61,6 @@ export interface Catalog {
   error?: string;
 }
 
-export interface Seerr {
-  url: string;
-}
-
 export interface Ratings {
   token: { set: boolean; inEnv: boolean };
   source: boolean;

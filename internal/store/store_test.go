@@ -564,7 +564,7 @@ func TestCatalogTitles(t *testing.T) {
 	if got := names("all"); got != "Arrival,Heat" {
 		t.Errorf("after the purge: %s", got)
 	}
-	// Disconnected from Seerr: all of it goes.
+	// TMDB's token removed: all of it goes.
 	if err := s.ForgetTMDB(ctx); err != nil || names("all") != "" {
 		t.Errorf("forgotten: %v %s", err, names("all"))
 	}

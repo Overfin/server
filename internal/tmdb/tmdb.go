@@ -1,8 +1,7 @@
 // Package tmdb is Overfin's access to TMDB's data: titles, their details
 // and certifications, each country's scales of certifications, and
 // discovery's lists. It comes from TMDB itself, with the operator's own
-// token (Client), or through Seerr (package seerr); both are a Source,
-// and the rest of Overfin doesn't know which it uses.
+// token (Client).
 //
 // Everything here is checked and in plain text: IDs, image paths (rule
 // 10), names and certifications.
@@ -57,17 +56,14 @@ type Title struct {
 	// checked, and fetched only from TMDB's fixed image host.
 	Poster   string
 	Backdrop string
-	// Status is Seerr's media status: 0 when it has none (always, from
-	// TMDB itself), 4 partly available, 5 available.
-	Status int
 	// OriginalName is its name in its own language, and Language that
-	// language (ISO 639-1); "" when TMDB doesn't say (Seerr's lists).
+	// language (ISO 639-1); "" when TMDB doesn't say.
 	OriginalName, Language string
 	// ListGenres are its genres by TMDB's numbers, as lists and searches
 	// carry them; nil from a title's page (Details names them).
 	ListGenres []int
 	// Votes is how many of TMDB's users rated it, as lists and searches
-	// carry it; 0 when they don't (Seerr's lists).
+	// carry it; 0 when they don't.
 	Votes int
 }
 
@@ -117,10 +113,10 @@ func ValidID(id int) bool { return id > 0 && id <= 9_999_999_999 }
 // imagePath is what a TMDB image path may look like (rule 10).
 var imagePath = regexp.MustCompile(`^/[A-Za-z0-9]{8,64}\.(jpg|png)$`)
 
-// MakeTitle checks and cleans a title as TMDB (or Seerr) gives it: kind is
+// MakeTitle checks and cleans a title as TMDB gives it: kind is
 // "movie" or "series", date its release or first air date. ok is false
 // when it isn't a title.
-func MakeTitle(id int, kind, name, date, overview, poster, backdrop string, status int) (Title, bool) {
+func MakeTitle(id int, kind, name, date, overview, poster, backdrop string) (Title, bool) {
 	if (kind != "movie" && kind != "series") || !ValidID(id) {
 		return Title{}, false
 	}
@@ -138,9 +134,6 @@ func MakeTitle(id int, kind, name, date, overview, poster, backdrop string, stat
 	}
 	if imagePath.MatchString(backdrop) {
 		t.Backdrop = backdrop
-	}
-	if status >= 0 && status <= 6 {
-		t.Status = status
 	}
 	return t, true
 }
@@ -200,7 +193,7 @@ type Scale struct {
 	Order         int
 }
 
-// MakeScales checks the scales TMDB (or Seerr) gives, by country.
+// MakeScales checks the scales TMDB gives, by country.
 func MakeScales(raw map[string][]Scale) map[string][]Certification {
 	out := map[string][]Certification{}
 	for cc, levels := range raw {

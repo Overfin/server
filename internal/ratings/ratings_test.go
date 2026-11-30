@@ -29,7 +29,7 @@ func (f *fakeSource) Release(ctx context.Context, kind string, id int) (*tmdb.Re
 	f.asked[id]++
 	switch {
 	case f.fail[id]:
-		return nil, errors.New("seerr: answered 500")
+		return nil, errors.New("tmdb: answered 500")
 	case f.unknown[id]:
 		return nil, ErrUnknown
 	}

@@ -137,8 +137,7 @@ export class Overfin {
   copyHistory(username, password) { return this.request('POST', '/me/history/copy', { username, password }); }
   /**
    * Deletes the account and everything Overfin holds about it. Owner only;
-   * needs a fresh login (step-up). Resolves with null (before 0.8, with
-   * what became of its requests in Seerr).
+   * needs a fresh login (step-up). Resolves with null.
    */
   deleteAccount() { return this.request('DELETE', '/me'); }
   /**
@@ -301,7 +300,7 @@ export class Overfin {
   profileWishing(profileId) { return this.request('GET', `/profiles/${enc(profileId)}/wishing`); }
   setProfileWishing(profileId, on) { return this.request('PUT', `/profiles/${enc(profileId)}/wishing`, { on }); }
 
-  // ---- Discovery (when the server has Seerr connected) ----------------------
+  // ---- Discovery (when the server has a TMDB token) -------------------------
 
   /**
    * A page of trending, popular or upcoming titles. list: 'trending',

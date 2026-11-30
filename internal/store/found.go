@@ -44,7 +44,7 @@ func (s *Store) TitlesToFind(ctx context.Context, before time.Time, limit int) (
 
 // SetFound records what TMDB said a film's or a series' other ID names
 // (tmdb "": nothing). Found, the index's items get the TMDB ID, and what
-// profiles did with the title, and its requests, move to its new key.
+// profiles did with the title moves to its new key.
 func (s *Store) SetFound(ctx context.Context, t FindTarget, tmdb string, at time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -64,11 +64,9 @@ func (s *Store) SetFound(ctx context.Context, t FindTarget, tmdb string, at time
 		}
 		// The title's key, and its seasons' and episodes', change with it.
 		old, now := t.Kind+"/"+t.Source+"/"+t.External, t.Kind+"/tmdb/"+tmdb
-		for _, table := range []string{"profile_titles", "requests"} {
-			if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE `+table+` SET title = ? || substr(title, ?)
-				WHERE title = ? OR title LIKE ? ESCAPE '\'`, now, len(old)+1, old, likePrefix(old+"/")); err != nil {
-				return err
-			}
+		if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE profile_titles SET title = ? || substr(title, ?)
+			WHERE title = ? OR title LIKE ? ESCAPE '\'`, now, len(old)+1, old, likePrefix(old+"/")); err != nil {
+			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {

@@ -90,15 +90,6 @@ type Jellyfin interface {
 	SetJellyfinAccess(ctx context.Context, open bool) (name, password string, err error)
 }
 
-// Seerr is where the panel reads and changes Seerr's connection.
-type Seerr interface {
-	// Seerr is its address; empty when it isn't connected.
-	Seerr() string
-	// SetSeerr tests and applies an address and key (empty key: keep it);
-	// both empty disconnects it. Its error says what's wrong in plain words.
-	SetSeerr(ctx context.Context, url, key string) (string, error)
-}
-
 // Catalog says where the catalog's index stands.
 type Catalog interface {
 	Status(ctx context.Context) (catalog.Status, error)
@@ -135,10 +126,8 @@ type Panel struct {
 	Transcoding Transcoding
 	// Catalog, when set, shows where the catalog's index stands.
 	Catalog Catalog
-	// Seerr, when set, shows and changes Seerr's connection.
-	Seerr Seerr
-	// TMDB, when set, says whether Overfin has a source for TMDB's data
-	// (TMDB itself, or Seerr).
+	// TMDB, when set, says whether Overfin reaches TMDB (with the
+	// operator's token).
 	TMDB func() bool
 	// Engine is federation now, the MSFP engine: nil (or a nil func)
 	// without the site's address.
@@ -175,8 +164,7 @@ type Panel struct {
 	// those the server leaves out.
 	TMDBGenres func(ctx context.Context, kind string) ([]tmdb.Genre, error)
 	Store      *store.Store
-	// Provisioner is the one in effect now: Seerr and the features change
-	// live.
+	// Provisioner is the one in effect now: the features change live.
 	Provisioner func() *provision.Provisioner
 	// Directory, when set, tells who the people behind accounts are. It
 	// keeps what it read briefly (connector.Cache).
@@ -277,8 +265,6 @@ func (p *Panel) handler() http.Handler {
 	mux.HandleFunc("PUT /admin/api/features", p.signedIn(p.setFeatures))
 	mux.HandleFunc("GET /admin/api/jellyfin", p.signedIn(p.jellyfin))
 	mux.HandleFunc("GET /admin/api/catalog", p.signedIn(p.catalog))
-	mux.HandleFunc("GET /admin/api/seerr", p.signedIn(p.seerr))
-	mux.HandleFunc("PUT /admin/api/seerr", p.signedIn(p.setSeerr))
 	mux.HandleFunc("GET /admin/api/ratings", p.signedIn(p.ratings))
 	mux.HandleFunc("PUT /admin/api/ratings", p.signedIn(p.setRatings))
 	mux.HandleFunc("GET /admin/api/genres-left-out", p.signedIn(p.genres))
@@ -778,37 +764,6 @@ func (p *Panel) catalog(w http.ResponseWriter, r *http.Request, s *session) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
-}
-
-func (p *Panel) seerr(w http.ResponseWriter, r *http.Request, s *session) {
-	if p.Seerr == nil {
-		http.NotFound(w, r)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"url": p.Seerr.Seerr()})
-}
-
-func (p *Panel) setSeerr(w http.ResponseWriter, r *http.Request, s *session) {
-	if p.Seerr == nil {
-		http.NotFound(w, r)
-		return
-	}
-	var req struct {
-		URL string `json:"url"`
-		Key string `json:"key"`
-	}
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "not a valid request"})
-		return
-	}
-	summary, err := p.Seerr.SetSeerr(r.Context(), req.URL, req.Key)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"summary": summary, "url": p.Seerr.Seerr()})
 }
 
 // ratingsJSON is where Overfin's own ratings stand: the ratings country,

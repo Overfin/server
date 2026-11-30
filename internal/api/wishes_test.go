@@ -101,7 +101,6 @@ func TestWishlist(t *testing.T) {
 		set        store.WishState
 		state, try string
 	}{
-		{store.WishState{State: store.WishRequested, SeerrRequest: 7}, "requested", ""},
 		{store.WishState{State: store.WishNotFound, NextTry: next}, "notFound", "2027-02-03T03:05:06Z"},
 		{store.WishState{State: store.WishNotFound}, "notFound", ""},
 		{store.WishState{State: store.WishDownloading}, "downloading", ""},

@@ -240,8 +240,8 @@ func TestPeerKeyFollowsOwnIMDb(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.db.ExecContext(ctx, `INSERT INTO catalog_titles (kind, tmdb, name, overview, status, seen_at, imdb)
-		VALUES ('movie', '500', 'Old', '', 0, 0, 'tt0000005'), ('movie', '600', 'New', '', 0, 0, 'tt0000005')`)
+	s.db.ExecContext(ctx, `INSERT INTO catalog_titles (kind, tmdb, name, overview, seen_at, imdb)
+		VALUES ('movie', '500', 'Old', '', 0, 'tt0000005'), ('movie', '600', 'New', '', 0, 'tt0000005')`)
 	if err := s.SetPeerTitles(ctx, peer.ID, []PeerTitle{{Key: "movie/tmdb/500", Kind: "movie", Library: "l"}}); err != nil {
 		t.Fatal(err)
 	}

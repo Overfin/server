@@ -271,35 +271,6 @@ func TestSetupIntroSkipper(t *testing.T) {
 	}
 }
 
-// Seerr's step: optional, its address and key both needed.
-func TestSetupSeerr(t *testing.T) {
-	s, _ := newSetup()
-	var got string
-	s.Seerr = func(_ context.Context, url, key string) (string, error) {
-		if key != "good" {
-			return "", Problem("Seerr refuses this API key.")
-		}
-		got = url
-		return "Seerr's API key works. No default Sonarr is connected in Seerr.", nil
-	}
-	h := s.Handler()
-	if body := get(h, local); !strings.Contains(body, `{"id":"seerr","done":false,"optional":true}`) {
-		t.Errorf("what it asks: %s", body)
-	}
-	for body, want := range map[string]string{
-		`{"url":"http://seerr:5055","key":""}`:    "Give Seerr's address",
-		`{"url":"http://seerr:5055","key":"bad"}`: "refuses",
-	} {
-		if rec := post(h, local, "seerr", body); rec.Code != 422 || !strings.Contains(rec.Body.String(), want) || got != "" {
-			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
-		}
-	}
-	rec := post(h, local, "seerr", `{"url":"http://seerr:5055","key":"good"}`)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "No default Sonarr") || got != "http://seerr:5055" {
-		t.Errorf("good: %d %s", rec.Code, rec.Body)
-	}
-}
-
 // No code (the wizard answers private addresses only), and the control
 // panel's own login is a step.
 func TestSetupPanelLogin(t *testing.T) {

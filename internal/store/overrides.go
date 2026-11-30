@@ -18,7 +18,7 @@ import (
 // stopped, favourites, their tracks) moves to the title it really is,
 // added up with what they did there already (moveKeys), unless another
 // copy is still the old title: then it's that one's. What they asked of
-// the old title (wishes, requests, "not interested") stays with it.
+// the old title (wishes, "not interested") stays with it.
 // ErrNotFound when the item isn't a film or a series of the index.
 func (s *Store) SetOverride(ctx context.Context, itemID, tmdb string, at time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)

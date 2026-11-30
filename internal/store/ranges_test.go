@@ -112,7 +112,7 @@ func TestTitleChangesOfIDsAndWith(t *testing.T) {
 	}
 	// The series' IDs: given, changed, the same again, then gone.
 	before := changes("series/tmdb/1")
-	exec(`INSERT INTO catalog_titles (kind, tmdb, name, overview, status, seen_at, imdb) VALUES ('series', '1', 'A', '', 0, 0, 'tt0000001')`)
+	exec(`INSERT INTO catalog_titles (kind, tmdb, name, overview, seen_at, imdb) VALUES ('series', '1', 'A', '', 0, 'tt0000001')`)
 	exec(`UPDATE catalog_titles SET tvdb = '81189' WHERE tmdb = '1'`)
 	exec(`UPDATE catalog_titles SET tvdb = '81189', name = 'B' WHERE tmdb = '1'`)
 	exec(`DELETE FROM catalog_titles WHERE tmdb = '1'`)
@@ -120,7 +120,7 @@ func TestTitleChangesOfIDsAndWith(t *testing.T) {
 		t.Errorf("the series' IDs: %d changes, want 3", got)
 	}
 	// A title nobody holds: nothing noted.
-	exec(`INSERT INTO catalog_titles (kind, tmdb, name, overview, status, seen_at, imdb) VALUES ('movie', '9', 'M', '', 0, 0, 'tt0000009')`)
+	exec(`INSERT INTO catalog_titles (kind, tmdb, name, overview, seen_at, imdb) VALUES ('movie', '9', 'M', '', 0, 'tt0000009')`)
 	if got := changes("movie/tmdb/9"); got != 0 {
 		t.Errorf("a title not in the libraries: %d changes", got)
 	}

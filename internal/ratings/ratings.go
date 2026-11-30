@@ -4,7 +4,7 @@
 // in the background. Kids profiles are held to them (SECURITY.md rule 41).
 //
 // TMDB's data comes from TMDB itself, with the operator's own token (no
-// key is shipped: SECURITY.md rule 80), or through Seerr.
+// key is shipped: SECURITY.md rule 80).
 package ratings
 
 import (
@@ -31,8 +31,7 @@ type Source interface {
 // ErrUnknown: TMDB doesn't know the title.
 var ErrUnknown = errors.New("ratings: unknown title")
 
-// TMDB is TMDB's data, from either source (TMDB itself or Seerr), as a
-// Source.
+// TMDB is TMDB's data, as a Source.
 type TMDB struct{ Source tmdb.Source }
 
 func (t TMDB) Scales(ctx context.Context, kind string) (map[string][]store.RatingLevel, error) {
@@ -94,7 +93,7 @@ func (k *Keeper) clock() time.Time {
 	return time.Now()
 }
 
-// Wake asks for a pass now, for example right after Seerr was connected.
+// Wake asks for a pass now, for example right after TMDB's token was set.
 func (k *Keeper) Wake() {
 	select {
 	case k.wake <- struct{}{}:
@@ -143,8 +142,8 @@ func (k *Keeper) Once(ctx context.Context) error {
 			k.Logger.Info("ratings: titles' certifications fetched", "titles", fetched)
 		}
 	}()
-	// A title Seerr fails on is left for the next pass, and the others go
-	// on; ten failures in a row mean Seerr itself is unwell, and the pass
+	// A title TMDB fails on is left for the next pass, and the others go
+	// on; ten failures in a row mean TMDB itself is unwell, and the pass
 	// stops there.
 	failed := map[store.RatedTitle]bool{}
 	var lastErr error

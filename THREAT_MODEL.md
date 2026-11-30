@@ -1,14 +1,14 @@
 # Threat model
 
 Overfin sits between the internet and a Jellyfin server of its own (plus
-TMDB and Seerr, both optional). It protects Jellyfin from strangers, and users from strangers and from
+TMDB, with the operator's own token). It protects Jellyfin from strangers, and users from strangers and from
 each other. Numbers in brackets refer to the rules in
 [SECURITY.md](SECURITY.md).
 
 ## Trust boundaries
 
 ```
-internet ──▶ reverse proxy ──▶ gateway ◀══ link ══ backend ──▶ Jellyfin / Seerr / TMDB
+internet ──▶ reverse proxy ──▶ gateway ◀══ link ══ backend ──▶ Jellyfin / TMDB
  untrusted     operator's,      the first   (opened   the        trusted code,
                optional         boundary    by the    boundary   untrusted data
                (TLS, identity)              backend)
@@ -32,8 +32,8 @@ in front) or a remote one, over the link [119, 120].
 | Overfin's gateway, to its backend | Partly: it may be compromised, so the backend checks every session itself and trusts only the client address it gives [123, 126] |
 | Other Overfin servers (federation) | No: each proves who it is and gets only what was shared with it [94, 96] |
 | Other sites on the same domain (sibling subdomains) | No |
-| Jellyfin, Seerr and TMDB as services | Yes |
-| Data from Jellyfin, Seerr and TMDB (metadata, files, subtitles, images) | No |
+| Jellyfin and TMDB as services | Yes |
+| Data from Jellyfin and TMDB (metadata, files, subtitles, images) | No |
 | The operator | Yes, by design |
 
 ## Attackers
@@ -111,7 +111,7 @@ Nothing is enforced by the UI.
 
 ## Case 3: untrusted upstream data
 
-Jellyfin, Seerr and TMDB are trusted, but much of what they serve isn't.
+Jellyfin and TMDB are trusted, but much of what they serve isn't.
 Metadata comes from internet providers and TMDB's contributors, subtitles from
 subtitle sites, and media files (with their embedded titles, chapters,
 subtitles and attachments) from anywhere.
@@ -205,9 +205,6 @@ server the operator doesn't fully trust. Suppose an attacker controls it.
   which keeps this harmless [45], but operators should know.
 - **Kids profiles are only as strong as the PINs on the adult profiles.** PINs
   are optional; without them, a child can switch to an adult profile.
-- **Deleting an account doesn't delete everything elsewhere.** What
-  Overfin holds goes, but the Seerr users that accounts had before wishlists
-  stay in Seerr until the operator deletes them there [66].
 - **Catalog searches reach TMDB.** With the TMDB catalog enabled, what users
   search for in the catalog is sent from the server to TMDB. Browsers never
   contact TMDB, but the operator's server does [64, 79].
@@ -221,7 +218,7 @@ server the operator doesn't fully trust. Suppose an attacker controls it.
 
 ## Out of scope
 
-- **A compromised Jellyfin, Seerr or TMDB.** Overfin can't protect those
+- **A compromised Jellyfin or TMDB.** Overfin can't protect those
   services themselves, but rules 10–18 keep a compromised upstream from automatically
   compromising Overfin and its users (a file played as it is aside, see Known
   limitations).

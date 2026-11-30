@@ -40,7 +40,7 @@ network security expert. So the rules come in two kinds:
     by default: copying history from another server (rule 87), apps
     reading totals (rule 85), notices (rule 68), IMDb's datasets
     (rule 115), how many wrong PINs block a profile (rule 34, 3 to 10),
-    wishes sent to Seerr a day (rule 48), the password's digit and special
+    the password's digit and special
     character (rule 105), and whether a copied setup link signs its person
     in at once (rule 108).
   - **Paired servers on this machine** (rule 136): refused; the operator
@@ -57,7 +57,7 @@ Every rule not named here is a hard rule.
 
 ### Upstream access
 
-1. Browsers and apps never reach Jellyfin, Seerr or TMDB through Overfin:
+1. Browsers and apps never reach Jellyfin or TMDB through Overfin:
    Overfin calls them through typed functions, no route passes requests
    through, the route registrar refuses catch-all patterns, and no route
    leads to Jellyfin's dashboard.
@@ -88,8 +88,8 @@ Every rule not named here is a hard rule.
    settings at each start (rule 113); provisioning, including a new token
    for Overfin's account when Jellyfin refuses the old one; and the
    control panel.
-8. Seerr calls use Seerr's API key, acting as Overfin's own Seerr user
-   (rule 70). No client ever chooses who acts for it upstream.
+8. (Removed with Seerr support, 2026-11-24.) No client ever chooses who
+   acts for it upstream.
 9. Upstream tokens never reach a browser or an app, stream addresses and
    playlists included. A play's answer and a previews answer carry no
    address at all: the player builds them from the ticket, under this
@@ -97,7 +97,7 @@ Every rule not named here is a hard rule.
 
 ### Upstream data
 
-Jellyfin, Seerr and TMDB are trusted services serving untrusted data:
+Jellyfin and TMDB are trusted services serving untrusted data:
 metadata comes from the internet, and media files can be written by
 anyone. Paired servers are not trusted at all (rule 94).
 
@@ -113,7 +113,7 @@ anyone. Paired servers are not trusted at all (rule 94).
     library folder that passes rule 78's checks and sniffs to a type
     that is probed (rule 141). Jellyfin's remote sources and `.strm`
     files never get a copy, so they never play.
-12. Overfin follows no redirect from any server it calls: Jellyfin, Seerr,
+12. Overfin follows no redirect from any server it calls: Jellyfin,
     TMDB, IMDb, the identity provider, paired servers, the notice webhook.
 13. Answers from upstream have size and time limits.
     - Exception: media streams, Jellyfin's or a paired server's, must start
@@ -331,7 +331,7 @@ anyone. Paired servers are not trusted at all (rule 94).
 48. These are rate-limited: sign-in, registration, forgotten passwords,
     PINs, search, copying history, new accounts, TMDB lookups of titles not
     kept (120 a minute per account), the apps API (120 calls a minute per
-    key). Wishes go to Seerr at most `wishes.per_day` a day.
+    key).
 49. When an account reaches its stream limit, its oldest stream stops and
     that device is told why, once the new one has started (refused, the
     new one stops nothing); the operator can choose to refuse the new
@@ -434,7 +434,7 @@ anyone. Paired servers are not trusted at all (rule 94).
     site shows only each film's and series' rank (its place by value
     among what the profile may see), never a score or what makes it up.
 62. No analytics, no telemetry, no calls home. Overfin contacts only what
-    the operator set up: Jellyfin, Seerr, TMDB, IMDb, the identity
+    the operator set up: Jellyfin, TMDB, IMDb, the identity
     provider, the email server, the notice webhook, paired servers, and
     Let's Encrypt for the gateway's own certificate (`OVERFIN_DOMAIN`).
 63. Client addresses are used in memory (limits) and never stored or
@@ -446,9 +446,7 @@ anyone. Paired servers are not trusted at all (rule 94).
     activity.
     - Exception: a wish's state may hint that someone else wished for the
       title (rule 72).
-66. Deleting an account deletes everything Overfin holds about it. The Seerr
-    users that accounts had before wishlists stay in Seerr for the operator to delete;
-    Overfin no longer uses them.
+66. Deleting an account deletes everything Overfin holds about it.
 67. Overfin offers no hooks for extra data collection. Operators who want
     more collect it with their own tools.
 68. Notices are off by default. They carry account events only, never what
@@ -465,11 +463,7 @@ anyone. Paired servers are not trusted at all (rule 94).
     likes or messages. Operators who want them build them in their own
     backend, signing people in with the same identity provider.
 70. Overfin's Jellyfin users have opaque names (`overfin-service-…`),
-    never real names or emails. Wishes sent to Seerr go
-    as one Seerr user of Overfin's own, named "Overfin", whose address is on
-    `.invalid` and as whom no one can sign in: Seerr learns what was wished
-    for, never who wished it. Seerr users from before wishlists hold the
-    accounts' names: keep Seerr private until they're deleted there.
+    never real names or emails.
 71. Search words and other personal input travel in request bodies, never
     in the API's addresses.
     - Exception: the site's own search page keeps the words in its address,
@@ -532,12 +526,11 @@ anyone. Paired servers are not trusted at all (rule 94).
     upcoming, titles' details and ratings, search words, titles found by
     IMDb or TheTVDB ID (a search by ID too), and posters from TMDB's image
     server. Nothing about who's
-    asking is sent. Without TMDB, it asks Seerr, which asks TMDB.
+    asking is sent. Without a TMDB token, it asks nothing.
 80. No TMDB token is shipped: each server uses its own, kept sealed (or
     given in the environment) and sent only to TMDB, as a bearer header,
-    never in an address. Seerr's API key is kept sealed too. TMDB's data
-    is kept five months at most without being fetched again, and deleted
-    when its last source is removed.
+    never in an address. TMDB's data is kept five months at most without
+    being fetched again, and deleted when the token is removed.
 
 ### Administration
 
@@ -783,7 +776,7 @@ anyone. Paired servers are not trusted at all (rule 94).
        undone by it.
      - Closing it gives every administrator a new password nobody knows;
        Jellyfin then ends their sign-ins. Other users and other apps' keys
-       (Seerr's) are never touched.
+       are never touched.
      - Exception: when closing fails, access stays open. Overfin says so in
        its log at every start and in the panel; it closes again only from
        the panel.
@@ -1125,7 +1118,7 @@ keeps the promises above meaningful.
   other the operator runs. Until Overfin has set a fresh Jellyfin up, its
   setup is open to whoever reaches it first: keep it reachable only by
   Overfin until then.
-- Keep Jellyfin and Seerr off the internet: ideally, reachable only from
+- Keep Jellyfin off the internet: ideally, reachable only from
   Overfin's host and the operator's admin network. Overfin's rules protect
   only what goes through Overfin.
 - Publish the backend's listener (the panel, the setup page, Jellyfin's

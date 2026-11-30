@@ -28,9 +28,8 @@ type LogoSource interface {
 // pass and deletes the old ones; until then they're fetched when shown.
 type Logos struct {
 	Store *store.Store
-	// Source is TMDB answering in a language; nil when TMDB itself isn't
-	// reachable. Seerr, the other source of TMDB's data, gives no title's
-	// images, so without TMDB the titles wait on the list.
+	// Source is TMDB answering in a language; nil when TMDB isn't
+	// reachable, and then the titles wait on the list.
 	Source func(language string) LogoSource
 	Logger *slog.Logger
 	// Every is how long it waits before trying again the titles left,

@@ -42,7 +42,6 @@ import (
 	"github.com/overfin/server/internal/proof"
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/ratings"
-	"github.com/overfin/server/internal/seerr"
 	"github.com/overfin/server/internal/server"
 	"github.com/overfin/server/internal/site"
 	"github.com/overfin/server/internal/store"
@@ -75,11 +74,6 @@ type shared struct {
 	// jellyfinSaved: Jellyfin's settings are the setup page's, in the
 	// database, not the configuration's, so the panel may change them.
 	jellyfinSaved bool
-	// seerr is Seerr, when the panel connected it (nil otherwise); with
-	// it, discovery is on. Changed under the gateway's lock.
-	seerr    *seerr.Client
-	seerrURL string
-	seerrKey string
 	// emails writes Overfin's emails, from its templates or the operator's.
 	emails *emails.Writer
 	// notices tells the operator about account events.
@@ -92,7 +86,7 @@ type shared struct {
 	// fed is federation, the MSFP engine, for the whole run.
 	fed fedHost
 	// tmdb is TMDB itself, with the operator's token: TMDB's data comes
-	// from it first, from Seerr otherwise.
+	// from it alone, and without it there's none.
 	tmdb *tmdb.Client
 	// lists keeps discovery's lists from TMDB, in the background.
 	lists *catalog.Lists
@@ -243,7 +237,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	// The gateway's prefetch of new titles' artwork (backend only).
 	prefetch := http.HandlerFunc(lib.PrefetchArtwork)
 	prefetchArtwork.Store(&prefetch)
-	// Discovery, when there's a source for TMDB's data.
+	// Discovery, with TMDB.
 	var disc *api.Discovery
 	if sh.source() != nil {
 		disc = &api.Discovery{Library: lib, Store: db}
@@ -440,7 +434,7 @@ func newGateway(path string, cfg *config.Config, sh *shared) (*gateway, error) {
 }
 
 // forgetTMDB deletes TMDB's data, its kept images too: Overfin no longer
-// gets any, from TMDB or through Seerr.
+// gets any.
 func (g *gateway) forgetTMDB(ctx context.Context) error {
 	if err := g.sh.db.ForgetTMDB(ctx); err != nil {
 		return err
@@ -824,13 +818,10 @@ func (g *gateway) applySettings(ctx context.Context) error {
 }
 
 // source is where TMDB's data comes from: TMDB itself, with the operator's
-// token, or else Seerr, when it's connected; nil when there's neither.
+// token; nil without one.
 func (sh *shared) source() tmdb.Source {
 	if sh.tmdb != nil {
 		return sh.tmdb
-	}
-	if sh.seerr != nil {
-		return sh.seerr
 	}
 	return nil
 }
@@ -844,7 +835,7 @@ func (g *gateway) tmdbSource() tmdb.Source {
 
 // titleSource is where the library's titles are described: TMDB itself.
 // textSource is TMDB answering in a language, for titles' texts; nil when
-// TMDB isn't reachable (Seerr's lists come in Seerr's language only).
+// TMDB isn't reachable.
 func (g *gateway) textSource(language string) catalog.TitleSource {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -857,7 +848,7 @@ func (g *gateway) textSource(language string) catalog.TitleSource {
 }
 
 // logoSource is TMDB answering in a language, for titles' logos; nil when
-// TMDB isn't reachable (Seerr gives no title's images).
+// TMDB isn't reachable.
 func (g *gateway) logoSource(language string) catalog.LogoSource {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -878,8 +869,7 @@ func (g *gateway) titleSource() catalog.TitleSource {
 	return nil
 }
 
-// episodeIMDbSource is TMDB, for episodes' IMDb IDs; nil without it
-// (Seerr can't say them).
+// episodeIMDbSource is TMDB, for episodes' IMDb IDs; nil without it.
 func (g *gateway) episodeIMDbSource() catalog.EpisodeIMDbSource {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -889,8 +879,7 @@ func (g *gateway) episodeIMDbSource() catalog.EpisodeIMDbSource {
 	return nil
 }
 
-// collectionSource is TMDB, for collections; nil without it (Seerr has
-// none).
+// collectionSource is TMDB, for collections; nil without it.
 func (g *gateway) collectionSource() catalog.CollectionSource {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -919,125 +908,6 @@ func (g *gateway) ratingSource() ratings.Source {
 	return nil
 }
 
-// Seerr is Seerr's address, when it's connected.
-func (g *gateway) Seerr() string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.sh.seerrURL
-}
-
-// SetSeerr connects Seerr, or changes its address or key (an empty key
-// keeps the current one, for the same address only: the key never goes to
-// another server), tested first and applied at once; with neither, it
-// disconnects Seerr. Errors say what's wrong in plain words.
-func (g *gateway) SetSeerr(ctx context.Context, url, key string) (string, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	url = strings.TrimRight(strings.TrimSpace(url), "/")
-	if key = strings.TrimSpace(key); key == "" {
-		if url != "" && g.sh.seerrURL != "" && url != g.sh.seerrURL {
-			return "", problem("At a new address, Seerr's API key is needed again.")
-		}
-		key = g.sh.seerrKey
-	}
-	var client *seerr.Client
-	var notes string
-	if url != "" {
-		var err error
-		if client, notes, err = checkSeerr(ctx, url, key); err != nil {
-			return "", err
-		}
-	}
-
-	// Build with the new Seerr first: nothing changes if that fails.
-	old, oldURL, oldKey := g.sh.seerr, g.sh.seerrURL, g.sh.seerrKey
-	if client == nil {
-		key = ""
-	}
-	g.sh.seerr, g.sh.seerrURL, g.sh.seerrKey = client, url, key
-	b, err := build(g.cfg, g.sh)
-	if err == nil {
-		if client == nil {
-			// TMDB's data goes with it, as its terms ask, unless it comes
-			// from TMDB itself.
-			if err = g.sh.db.ForgetSeerr(ctx); err == nil && g.sh.tmdb == nil {
-				err = g.forgetTMDB(ctx)
-			}
-		} else {
-			err = g.sh.db.SetSeerr(ctx, url, key)
-		}
-	}
-	if err != nil {
-		g.sh.seerr, g.sh.seerrURL, g.sh.seerrKey = old, oldURL, oldKey
-		return "", err
-	}
-	g.current.Store(b)
-	if client == nil {
-		g.sh.logger.Info("Seerr disconnected in the control panel")
-		if g.sh.tmdb != nil {
-			return "Seerr is disconnected.", nil
-		}
-		return "Seerr is disconnected: discovery is off.", nil
-	}
-	g.sh.logger.Info("Seerr connected in the control panel", "seerr", url)
-	if g.sh.lists != nil {
-		g.sh.lists.Wake() // discovery's lists, read now
-	}
-	if g.sh.ratings != nil {
-		g.sh.ratings.Wake()
-	}
-	if g.sh.tmdb != nil {
-		return "Seerr, at " + url + ": its API key works." + notes, nil
-	}
-	return "Seerr, at " + url + ": its API key works. Discovery is on." + notes, nil
-}
-
-// checkSeerr is Seerr at url, once it takes key, and what it still misses
-// to do its job, as sentences each starting with a space ("" when
-// nothing). Its errors say what's wrong in plain words.
-func checkSeerr(ctx context.Context, url, key string) (*seerr.Client, string, error) {
-	client, err := seerr.New(url, key)
-	if err != nil {
-		return nil, "", problem("That isn't an address: use http://… or https://….")
-	}
-	switch _, err := client.Check(ctx); {
-	case errors.Is(err, seerr.ErrUnauthorized):
-		return nil, "", problem("Seerr refuses this API key. It's in Seerr's settings, under General.")
-	case err != nil:
-		return nil, "", problemf("Seerr: can't reach it at %s (%v). It's reached from where Overfin runs: "+
-			"in a container, localhost is the container itself", url, err)
-	}
-	r, err := client.Ready(ctx)
-	if err != nil {
-		return client, " Its settings couldn't be read, so Overfin can't tell whether it's ready.", nil
-	}
-	return client, seerrNotes(r), nil
-}
-
-// seerrNotes says what Seerr misses to do its job.
-func seerrNotes(r seerr.Readiness) string {
-	var notes []string
-	switch {
-	case !r.Initialized || r.MediaServer == "":
-		notes = append(notes, "Its own setup isn't finished: open Seerr and run it, so it knows which titles you have.")
-	case r.MediaServer != "jellyfin":
-		notes = append(notes, "It learns which titles you have from "+map[string]string{"plex": "Plex", "emby": "Emby"}[r.MediaServer]+
-			", which works only if that server sees the same media.")
-	}
-	switch {
-	case r.Radarr == 0 && r.Sonarr == 0:
-		notes = append(notes, "No default Radarr or Sonarr is connected in Seerr: requests are only stored, nothing fetches them.")
-	case r.Radarr == 0:
-		notes = append(notes, "No default Radarr is connected in Seerr: film requests are only stored.")
-	case r.Sonarr == 0:
-		notes = append(notes, "No default Sonarr is connected in Seerr: series requests are only stored.")
-	}
-	if len(notes) == 0 {
-		return ""
-	}
-	return " " + strings.Join(notes, " ")
-}
-
 // TMDBToken says whether TMDB has the operator's key, and whether the
 // environment gives it (then only the environment changes it).
 func (g *gateway) TMDBToken() (set, inEnv bool) {
@@ -1047,8 +917,7 @@ func (g *gateway) TMDBToken() (set, inEnv bool) {
 }
 
 // SetTMDBToken tests and saves the operator's TMDB token, and uses it at once;
-// "" removes it, and TMDB's data with it unless Seerr gives it too, as
-// TMDB's terms ask. Errors say what's wrong in plain words.
+// "" removes it, and TMDB's data with it, as TMDB's terms ask. Errors say what's wrong in plain words.
 func (g *gateway) SetTMDBToken(ctx context.Context, token string) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -1070,7 +939,7 @@ func (g *gateway) SetTMDBToken(ctx context.Context, token string) (string, error
 	if err == nil {
 		err = g.sh.db.SetTMDBToken(ctx, token)
 	}
-	if err == nil && client == nil && g.sh.seerr == nil {
+	if err == nil && client == nil {
 		err = g.forgetTMDB(ctx)
 	}
 	if err != nil {
@@ -1089,21 +958,13 @@ func (g *gateway) SetTMDBToken(ctx context.Context, token string) (string, error
 	}
 	if client == nil {
 		g.sh.logger.Info("TMDB's token removed in the control panel")
-		return "No TMDB token: Overfin runs on Jellyfin's data.", nil
+		return "No TMDB token: titles have no names or pictures, discovery is off and kids profiles see nothing.", nil
 	}
 	g.sh.logger.Info("TMDB's token set in the control panel")
 	return "TMDB takes the token: titles, artwork and ratings come now.", nil
 }
 
 // Features returns the feature settings in effect.
-// wishSetup says where wishes go, how many a day go to Seerr, and the
-// Seerr connected, as things are now.
-func (g *gateway) wishSetup() (string, int, *seerr.Client) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.cfg.Wishes.To, g.cfg.Wishes.PerDay, g.sh.seerr
-}
-
 func (g *gateway) Features() config.Features {
 	g.mu.Lock()
 	defer g.mu.Unlock()

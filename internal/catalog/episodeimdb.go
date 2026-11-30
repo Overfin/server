@@ -15,8 +15,7 @@ import (
 // TMDB often adds it a while after the episode airs.
 const noneAgain = 30 * 24 * time.Hour
 
-// EpisodeIMDbSource is TMDB itself, asked for an episode's IMDb ID. Seerr,
-// the other source of TMDB's data, can't say it.
+// EpisodeIMDbSource is TMDB itself, asked for an episode's IMDb ID.
 type EpisodeIMDbSource interface {
 	EpisodeIMDb(ctx context.Context, seriesID, season, episode int) (string, error)
 }

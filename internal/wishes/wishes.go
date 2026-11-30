@@ -3,7 +3,7 @@
 // oldest goes first, then the next, and so on, round after round; inside
 // an account, its profiles take turns too, so more profiles don't mean
 // more turns. Each turn takes the highest wish of that profile that can be
-// tried now. A fetcher (Overtide or Seerr) gets the titles in that order,
+// tried now. The fetcher (Overtide) gets the titles in that order,
 // and never who wished them.
 package wishes
 
@@ -104,14 +104,13 @@ func Order(wishes []store.Wish, states map[string]store.WishState, turns map[str
 				return now.After(out.AddDate(0, 0, 1))
 			}
 			return now.Sub(st.Updated) > unreleasedAgain
-		case st.State == store.WishDownloading && st.SeerrRequest == 0:
+		case st.State == store.WishDownloading:
 			// The app said it's downloading, and nothing since: offered
 			// again after a while, so a download that never arrived (or
-			// that the app forgot) doesn't hold the wish for good. One
-			// handed to Seerr is followed there instead (its request).
+			// that the app forgot) doesn't hold the wish for good.
 			return now.Sub(st.Updated) > downloadingAgain
 		}
-		return false // requested, or downloading in Seerr
+		return false
 	}
 	// take gives a profile's highest wish that can be tried, if any.
 	take := func(p *profile) (string, bool) {

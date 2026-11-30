@@ -227,15 +227,12 @@ burn_in = false
 # required = "off"
 
 # [wishes]
-# Where the titles people wish for go: "" (nowhere: no wishlist is offered),
-# "overtide" (it fetches them, in Overfin's turns) or "seerr" (Overfin
-# requests them there itself, as a user named Overfin).
+# Where the titles people wish for go: "" (nowhere: no wishlist is offered)
+# or "overtide" (it fetches them, in Overfin's turns).
 # to = ""
 # How long, in days, an arrived wish weighs in the values while those who
 # wished for it haven't watched it.
 # kept_days = 60
-# With Seerr, how many wishes Overfin requests there in 24 hours.
-# per_day = 10
 
 # [plugins]
 # The features switched on, besides those always on (accounts and profiles,

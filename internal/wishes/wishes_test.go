@@ -89,14 +89,12 @@ func TestUnreleasedComesBack(t *testing.T) {
 }
 
 // A title the app said is downloading comes back after two weeks without
-// word: a download that never arrived doesn't hold the wish for good. One
-// handed to Seerr is followed there, through its request.
+// word: a download that never arrived doesn't hold the wish for good.
 func TestDownloadingComesBack(t *testing.T) {
-	w := wishlist([]string{"a", "p", "m1", "m2", "m3"})
+	w := wishlist([]string{"a", "p", "m1", "m2"})
 	states := map[string]store.WishState{
 		"m1": {State: store.WishDownloading, Updated: now.AddDate(0, 0, -15)},
 		"m2": {State: store.WishDownloading, Updated: now.AddDate(0, 0, -13)},
-		"m3": {State: store.WishDownloading, Updated: now.AddDate(0, 0, -40), SeerrRequest: 7},
 	}
 	same(t, Order(w, states, nil, now, 10), "a:m1")
 }

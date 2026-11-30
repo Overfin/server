@@ -110,25 +110,38 @@ type OIDC struct {
 // Enabled reports whether an OpenID Connect provider is configured.
 func (o OIDC) Enabled() bool { return o.Issuer != "" }
 
+// seerrLines refuses a file still set up for Seerr, whose support was
+// removed (2026-11-24), naming the lines to delete.
+func seerrLines(meta toml.MetaData, wishesTo string) error {
+	var lines []string
+	if wishesTo == "seerr" {
+		lines = append(lines, `wishes.to = "seerr"`)
+	}
+	if meta.IsDefined("wishes", "per_day") {
+		lines = append(lines, "wishes.per_day")
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return fmt.Errorf("config: Overfin no longer supports Seerr: delete %s from the file (without wishes.to, wishes go nowhere)",
+		strings.Join(lines, " and "))
+}
+
 // Wishes are the wishlists' settings (ROADMAP: "Wishlists, replacing
 // requests").
 type Wishes struct {
-	// To is where wished titles go: "" (nowhere: no wishlist is offered),
-	// "overtide" or "seerr", never both. "overswell", Overtide's adding as
-	// a separate app (2026-10-30 to 11-05), is read as "overtide".
+	// To is where wished titles go: "" (nowhere: no wishlist is offered)
+	// or "overtide". "overswell", Overtide's adding as a separate app
+	// (2026-10-30 to 11-05), is read as "overtide".
 	To string `toml:"to" json:"to"`
 	// KeptDays is how long an arrived wish keeps its weight in the score
 	// while the people who wished it haven't watched it.
 	KeptDays int `toml:"kept_days" json:"keptDays"`
-	// PerDay is how many wishes a day go to Seerr, which has no pace of its
-	// own; Overtide keeps its own.
-	PerDay int `toml:"per_day" json:"perDay"`
 }
 
 // Wishing values.
 const (
 	WishesToOvertide = "overtide"
-	WishesToSeerr    = "seerr"
 	// wishesToOverswell is WishesToOvertide's former name.
 	wishesToOverswell = "overswell"
 )
@@ -496,7 +509,7 @@ func defaults() Config {
 			OriginalFile:         "on",
 		},
 		OIDC:   OIDC{FreshForMinutes: 5, RecheckMinutes: 10, GroupsClaim: "groups"},
-		Wishes: Wishes{KeptDays: 60, PerDay: 10},
+		Wishes: Wishes{KeptDays: 60},
 		Site:   Site{Serve: "builtin", CSP: DefaultCSP},
 	}
 }
@@ -532,6 +545,9 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 		if cfg.Site.URL == "" {
 			cfg.Site.URL = "https://" + cfg.HTTPS.Domain
 		}
+	}
+	if err := seerrLines(meta, cfg.Wishes.To); err != nil {
+		return nil, err
 	}
 	// A misspelled key would otherwise be silently ignored.
 	if undecoded := meta.Undecoded(); len(undecoded) > 0 {
@@ -772,14 +788,11 @@ func (c *Config) validate() error {
 	if c.Wishes.To == wishesToOverswell {
 		c.Wishes.To = WishesToOvertide
 	}
-	if c.Wishes.To != "" && c.Wishes.To != WishesToOvertide && c.Wishes.To != WishesToSeerr {
-		add("wishes.to must be \"\", \"overtide\" or \"seerr\", got %q", c.Wishes.To)
+	if c.Wishes.To != "" && c.Wishes.To != WishesToOvertide {
+		add("wishes.to must be \"\" or \"overtide\", got %q", c.Wishes.To)
 	}
 	if c.Wishes.KeptDays < 1 || c.Wishes.KeptDays > 365 {
 		add("wishes.kept_days must be between 1 and 365")
-	}
-	if c.Wishes.PerDay < 1 || c.Wishes.PerDay > 100 {
-		add("wishes.per_day must be between 1 and 100")
 	}
 	c.settleModules(add)
 

@@ -4,14 +4,13 @@
 <script lang="ts">
   import { PageHead, Loading } from '@overfin/ui';
   import { api } from '../lib/api';
-  import type { Catalog, IntroSkipper, Jellyfin, Languages, Mail, MailTemplates, Previews, Ratings, Seerr, Transcoding } from '../lib/types-server';
+  import type { Catalog, IntroSkipper, Jellyfin, Languages, Mail, MailTemplates, Previews, Ratings, Transcoding } from '../lib/types-server';
   import JellyfinCard from '../parts/server/JellyfinCard.svelte';
   import TranscodingCard from '../parts/server/TranscodingCard.svelte';
   import PreviewsCard from '../parts/server/PreviewsCard.svelte';
   import CatalogCard from '../parts/server/CatalogCard.svelte';
   import MailCard from '../parts/server/MailCard.svelte';
   import EmailsCard from '../parts/server/EmailsCard.svelte';
-  import SeerrCard from '../parts/server/SeerrCard.svelte';
   import LanguagesCard from '../parts/server/LanguagesCard.svelte';
   import TmdbCard from '../parts/server/TmdbCard.svelte';
   import GenresCard from '../parts/server/GenresCard.svelte';
@@ -24,7 +23,6 @@
     previews: Previews | null;
     mail: Mail | null;
     catalog: Catalog | null;
-    seerr: Seerr | null;
     ratings: Ratings | null;
     languages: Languages | null;
     skipper: IntroSkipper | null;
@@ -38,19 +36,18 @@
   const get = <T,>(path: string) => api<T>('GET', path).catch(() => null);
 
   async function load() {
-    const [jellyfin, transcoding, previews, mail, catalog, seerr, ratings, languages, skipper, templates] = await Promise.all([
+    const [jellyfin, transcoding, previews, mail, catalog, ratings, languages, skipper, templates] = await Promise.all([
       get<Jellyfin>('/admin/api/jellyfin'),
       get<Transcoding>('/admin/api/transcoding'),
       get<Previews>('/admin/api/previews'),
       get<Mail>('/admin/api/mail'),
       get<Catalog>('/admin/api/catalog'),
-      get<Seerr>('/admin/api/seerr'),
       get<Ratings>('/admin/api/ratings'),
       get<Languages>('/admin/api/languages'),
       get<IntroSkipper>('/admin/api/intro-skipper'),
       get<MailTemplates>('/admin/api/mail/templates'),
     ]);
-    data = { jellyfin, transcoding, previews, mail, catalog, seerr, ratings, languages, skipper, templates };
+    data = { jellyfin, transcoding, previews, mail, catalog, ratings, languages, skipper, templates };
     version++;
   }
 
@@ -78,7 +75,6 @@
         {/if}
       {/if}
       {#if data.templates}<EmailsCard t={data.templates} m={data.mail} />{/if}
-      {#if data.seerr}<SeerrCard sr={data.seerr} {reload} />{/if}
       {#if data.languages}<LanguagesCard l={data.languages} {reload} />{/if}
       {#if data.ratings}<TmdbCard rt={data.ratings} {reload} />{/if}
       {#if data.ratings?.source}<GenresCard />{/if}

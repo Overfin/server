@@ -17,7 +17,6 @@ type Title struct {
 	Overview string
 	Poster   string // TMDB image paths, checked by the caller
 	Backdrop string
-	Status   int // Seerr's media status
 	// Details is the title's page (genres, cast, seasons) as JSON; empty
 	// until someone opens it.
 	Details   []byte
@@ -68,11 +67,11 @@ func (s *Store) PutTitles(ctx context.Context, titles []Title, at time.Time) err
 	}
 	defer tx.Rollback()
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO catalog_titles
-		(kind, tmdb, name, year, overview, poster, backdrop, status, seen_at, sort_name, search_name, list_language, list_votes)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(kind, tmdb, name, year, overview, poster, backdrop, seen_at, sort_name, search_name, list_language, list_votes)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (kind, tmdb) DO UPDATE SET name = excluded.name, year = excluded.year,
 			overview = excluded.overview, poster = excluded.poster, backdrop = excluded.backdrop,
-			status = excluded.status, seen_at = excluded.seen_at, sort_name = excluded.sort_name,
+			seen_at = excluded.seen_at, sort_name = excluded.sort_name,
 			search_name = excluded.search_name,
 			list_language = coalesce(excluded.list_language, list_language),
 			list_votes = coalesce(excluded.list_votes, list_votes)`)
@@ -82,7 +81,7 @@ func (s *Store) PutTitles(ctx context.Context, titles []Title, at time.Time) err
 	defer stmt.Close()
 	for _, t := range titles {
 		if _, err := stmt.ExecContext(ctx, t.Kind, t.TMDB, t.Name, nullInt(t.Year), t.Overview,
-			nullString(t.Poster), nullString(t.Backdrop), t.Status, at.Unix(), SortName(t.Name), Fold(t.Name),
+			nullString(t.Poster), nullString(t.Backdrop), at.Unix(), SortName(t.Name), Fold(t.Name),
 			nullString(t.ListLanguage), nullInt(t.ListVotes)); err != nil {
 			return err
 		}
@@ -200,14 +199,14 @@ func genreNamesFromTexts(ctx context.Context, tx *sql.Tx, t Title) error {
 }
 
 const titleColumns = `t.kind, t.tmdb, t.name, coalesce(t.year, 0), t.overview, coalesce(t.poster, ''),
-	coalesce(t.backdrop, ''), t.status, t.details, t.seen_at, coalesce(t.details_at, 0),
+	coalesce(t.backdrop, ''), t.details, t.seen_at, coalesce(t.details_at, 0),
 	coalesce((SELECT i.id FROM catalog_items i WHERE i.kind = t.kind AND i.tmdb = t.tmdb ORDER BY i.id LIMIT 1), ''),
 	coalesce(t.rating, 0), coalesce(t.rating_votes, 0)`
 
 func scanTitle(row interface{ Scan(...any) error }) (*Title, error) {
 	var t Title
 	var seen, details int64
-	if err := row.Scan(&t.Kind, &t.TMDB, &t.Name, &t.Year, &t.Overview, &t.Poster, &t.Backdrop, &t.Status,
+	if err := row.Scan(&t.Kind, &t.TMDB, &t.Name, &t.Year, &t.Overview, &t.Poster, &t.Backdrop,
 		&t.Details, &seen, &details, &t.ItemID, &t.Rating, &t.Votes); err != nil {
 		return nil, err
 	}

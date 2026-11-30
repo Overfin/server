@@ -191,8 +191,7 @@ func (p *Panel) metadataImages(w http.ResponseWriter, r *http.Request, _ *sessio
 	writeJSON(w, http.StatusOK, out)
 }
 
-// ErrNoTMDB: TitleImages has no TMDB to ask (Overfin uses Seerr's, or
-// none).
+// ErrNoTMDB: TitleImages has no TMDB to ask (no token).
 var ErrNoTMDB = errors.New("admin: no TMDB to ask")
 
 // tmdbImages asks TMDB for a title's images; false (and answered) when it

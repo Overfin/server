@@ -7,13 +7,11 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/overfin/server/internal/seerr"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -151,14 +149,10 @@ func TestCollectionImagesAccess(t *testing.T) {
 	expect("owner, upcoming", map[string]int{"/loneposter12.jpg": 200, "/adultfuture1.jpg": 200, "/strayposter1.jpg": 404})
 }
 
-// A film not out yet, listed on a collection's page, can't be requested.
-func TestUpcomingNotRequested(t *testing.T) {
-	fake := &fakeSeerrRequests{users: map[int]map[string]any{}, requests: map[int]map[string]any{}}
-	seerrSrv := httptest.NewServer(fake)
-	defer seerrSrv.Close()
-	client, _ := seerr.New(seerrSrv.URL, "key")
+// A film not out yet, listed on a collection's page, is marked upcoming.
+func TestUpcomingInCollection(t *testing.T) {
 	var st *store.Store
-	srv, _ := newServerWith(t, options{seerr: client, store: &st})
+	srv, _ := newServerWith(t, options{store: &st})
 	ctx := context.Background()
 	now := time.Now()
 	st.PutCatalog(ctx, []store.CatalogItem{{ID: fmt.Sprintf("%032x", 1), Kind: "movie", Name: "Heat", SortName: "heat", TMDB: "1",
@@ -173,11 +167,5 @@ func TestUpcomingNotRequested(t *testing.T) {
 	var page struct{ Items []struct{ Upcoming bool } }
 	if code := get(t, srv, "/api/v1/collections/collection_100", &page); code != 200 || len(page.Items) != 2 || !page.Items[1].Upcoming {
 		t.Fatalf("saga: %d %+v", code, page.Items)
-	}
-	if code, body := post(t, srv, "/api/v1/requests", `{"titleId":"title_movie_tmdb_5"}`); code != 404 {
-		t.Errorf("requesting a film not out yet: %d %s", code, body)
-	}
-	if len(fake.requests) != 0 {
-		t.Errorf("Seerr asked: %v", fake.requests)
 	}
 }

@@ -24,7 +24,6 @@ import (
 	"github.com/overfin/server/internal/keys"
 	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/seal"
-	"github.com/overfin/server/internal/seerr"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -348,84 +347,8 @@ func TestSetJellyfin(t *testing.T) {
 	}
 }
 
-// The panel connects and disconnects Seerr; discovery follows at once.
-func TestSetSeerr(t *testing.T) {
-	seerrSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Api-Key") != "seerr-key" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		switch r.URL.Path {
-		case "/api/v1/status":
-			io.WriteString(w, `{"version":"3.5.0"}`)
-		case "/api/v1/auth/me":
-			io.WriteString(w, `{"id":1}`)
-		}
-	}))
-	defer seerrSrv.Close()
-
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "overfin.db")
-	cfgPath := filepath.Join(dir, "overfin.toml")
-	os.WriteFile(cfgPath, []byte(strings.ReplaceAll(baseConfig, "%DB%", dbPath)), 0o600)
-	cfg, err := config.Load(cfgPath, env("a"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	k, _ := keys.Derive(cfg.Secrets.Key)
-	box, _ := seal.New(k.TokenEncryption)
-	db, err := store.Open(context.Background(), dbPath, box)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	sh, err := newShared(cfg, db, nil, k, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	g, err := newGateway(cfgPath, cfg, sh)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	if code := status(g, "/api/v1/discover"); code != 404 {
-		t.Fatalf("discover before Seerr: %d", code)
-	}
-	if _, err := g.SetSeerr(ctx, seerrSrv.URL, "wrong"); err == nil || !strings.Contains(err.Error(), "refuses this API key") {
-		t.Errorf("wrong key: %v", err)
-	}
-	if _, err := g.SetSeerr(ctx, seerrSrv.URL+"/", "seerr-key"); err != nil {
-		t.Fatalf("connect: %v", err)
-	}
-	if g.Seerr() != seerrSrv.URL || status(g, "/api/v1/discover") == 404 {
-		t.Errorf("after connecting: %q, discover %d", g.Seerr(), status(g, "/api/v1/discover"))
-	}
-	if url, key, ok, _ := db.Seerr(ctx); !ok || url != seerrSrv.URL || key != "seerr-key" {
-		t.Errorf("saved: %q %q %v", url, key, ok)
-	}
-	db.PutTitles(ctx, []store.Title{{Kind: "movie", TMDB: "1", Name: "x"}}, time.Now())
-	// An empty key keeps the current one.
-	if _, err := g.SetSeerr(ctx, seerrSrv.URL, ""); err != nil {
-		t.Errorf("same key: %v", err)
-	}
-	// But not for another address: the key would go to another server.
-	if _, err := g.SetSeerr(ctx, "http://elsewhere.example:5055", ""); err == nil || !strings.Contains(err.Error(), "needed again") {
-		t.Errorf("new address, no key: %v", err)
-	}
-	// Disconnected: discovery is gone, and so are the settings.
-	if _, err := g.SetSeerr(ctx, "", ""); err != nil || status(g, "/api/v1/discover") != 404 {
-		t.Errorf("disconnect: %v", err)
-	}
-	if _, _, ok, _ := db.Seerr(ctx); ok {
-		t.Error("settings kept after disconnecting")
-	}
-	if ti, _ := db.TitleByTMDB(ctx, "movie", "1"); ti != nil {
-		t.Error("TMDB's data kept after disconnecting")
-	}
-}
-
 // The panel sets and removes the operator's TMDB token: tested by TMDB, kept
-// sealed, and TMDB's data removed with it.
+// sealed, and TMDB's data removed with it; discovery follows at once.
 func TestSetTMDBToken(t *testing.T) {
 	const token = "eyJhbGciOiJIUzI1NiJ9.eyJ0ZXN0Ijp0cnVlfQ.test-signature-for-overfin"
 	tmdbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -468,6 +391,9 @@ func TestSetTMDBToken(t *testing.T) {
 	if set, inEnv := g.TMDBToken(); set || inEnv {
 		t.Fatalf("before: %v %v", set, inEnv)
 	}
+	if code := status(g, "/api/v1/discover"); code != 404 {
+		t.Fatalf("discover before the token: %d", code)
+	}
 	if _, err := g.SetTMDBToken(ctx, "0123456789abcdef0123456789abcdef"); err == nil || !strings.Contains(err.Error(), "isn't a TMDB read access token") {
 		t.Errorf("an API key: %v", err)
 	}
@@ -482,7 +408,7 @@ func TestSetTMDBToken(t *testing.T) {
 	if _, err := g.SetTMDBToken(ctx, " "+token+"\n"); err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	if set, _ := g.TMDBToken(); !set || g.tmdbSource() == nil {
+	if set, _ := g.TMDBToken(); !set || g.tmdbSource() == nil || status(g, "/api/v1/discover") == 404 {
 		t.Error("token not used")
 	}
 	if kept, _, _ := db.TMDBToken(ctx); kept != token {
@@ -492,7 +418,7 @@ func TestSetTMDBToken(t *testing.T) {
 	if _, err := g.SetTMDBToken(ctx, ""); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
-	if set, _ := g.TMDBToken(); set {
+	if set, _ := g.TMDBToken(); set || status(g, "/api/v1/discover") != 404 {
 		t.Error("removed token still used")
 	}
 	if _, ok, _ := db.TMDBToken(ctx); ok {
@@ -500,20 +426,6 @@ func TestSetTMDBToken(t *testing.T) {
 	}
 	if ti, _ := db.TitleByTMDB(ctx, "movie", "1"); ti != nil {
 		t.Error("TMDB's data kept after removing the token")
-	}
-}
-
-func TestSeerrNotes(t *testing.T) {
-	for r, want := range map[seerr.Readiness]string{
-		{Initialized: true, MediaServer: "jellyfin", Radarr: 1, Sonarr: 2}: "",
-		{Radarr: 1, Sonarr: 1}: " Its own setup isn't finished",
-		{Initialized: true, MediaServer: "plex", Radarr: 1, Sonarr: 1}: " It learns which titles you have from Plex",
-		{Initialized: true, MediaServer: "jellyfin"}:                   " No default Radarr or Sonarr",
-		{Initialized: true, MediaServer: "jellyfin", Radarr: 1}:        " No default Sonarr",
-	} {
-		if got := seerrNotes(r); (want == "" && got != "") || !strings.HasPrefix(got, want) {
-			t.Errorf("%+v: %q", r, got)
-		}
 	}
 }
 

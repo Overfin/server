@@ -12,7 +12,7 @@ import (
 )
 
 // Lists keeps discovery's lists (trending, popular and upcoming films and
-// series) and the titles in them, from TMDB (itself, or through Seerr), in
+// series) and the titles in them, from TMDB, in
 // Overfin's database, so discovery is answered from there, at once, and
 // TMDB is asked in the background only.
 type Lists struct {
@@ -47,7 +47,7 @@ func (l *Lists) clock() time.Time {
 }
 
 // Wake asks for the lists to be read again now, for example right after
-// Seerr was connected.
+// TMDB's token was set.
 func (l *Lists) Wake() {
 	select {
 	case l.wake <- struct{}{}:
@@ -128,7 +128,7 @@ func (l *Lists) read(ctx context.Context, s tmdb.Source, list, kind string) erro
 // StoreTitle is a title from TMDB as the catalog keeps it.
 func StoreTitle(t tmdb.Title) store.Title {
 	return store.Title{Kind: t.Kind, TMDB: strconv.Itoa(t.TMDBID), Name: t.Name, Year: t.Year, Overview: t.Overview,
-		Poster: t.Poster, Backdrop: t.Backdrop, Status: t.Status, ListGenres: t.ListGenres,
+		Poster: t.Poster, Backdrop: t.Backdrop, ListGenres: t.ListGenres,
 		ListLanguage: t.Language, ListVotes: t.Votes}
 }
 

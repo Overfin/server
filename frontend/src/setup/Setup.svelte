@@ -24,7 +24,7 @@
     survey?: Survey;
   }
 
-  const skippedNames: Record<string, string> = { tmdb: 'TMDB', introskipper: 'Intro Skipper', seerr: 'Seerr' };
+  const skippedNames: Record<string, string> = { tmdb: 'TMDB', introskipper: 'Intro Skipper' };
 
   let setup = $state<{ steps: Step[]; languages?: { tag: string; name: string }[] }>({ steps: [] });
   let at = $state(0);
@@ -41,8 +41,6 @@
   let jfPassword = $state('');
   let dedicated = $state(false);
   let tmdbToken = $state('');
-  let seerrUrl = $state('');
-  let seerrKey = $state('');
   let email = $state('');
   let password = $state('');
   let panelUser = $state('');
@@ -176,13 +174,6 @@
         return false;
       }
       notes.introskipper = `Intro Skipper ${p.status.version} is installed and active.`;
-      return 'stay';
-    },
-    seerr: async () => {
-      const ans = await post('seerr', { url: seerrUrl, key: seerrKey });
-      if (!ans) return false;
-      seerrKey = '';
-      notes.seerr = ans.summary;
       return 'stay';
     },
     panel: async () => {
@@ -336,23 +327,6 @@
         <p>Overfin adds its repository to its Jellyfin, installs version <span>{skipperVersion}</span> (the one Overfin is tested with, checked before it's installed), and restarts Jellyfin. It takes under a minute. Episodes are then analysed in the background.</p>
         <p class="hint">It's made by the Intro Skipper project, not by Overfin or Jellyfin.</p>
         {#if notes.introskipper}<p class="notice">{notes.introskipper}</p>{/if}
-      {:else if step.id === 'seerr'}
-        <div class="card-head"><div>
-          <h2>Requests, with Seerr <span class="badge plain info">Optional</span></h2>
-          <p>With Seerr, people can ask for titles you don't have; with Radarr and Sonarr behind it, those titles arrive by themselves. Overfin gives each account its own Seerr user, and sends their requests through it.</p>
-        </div></div>
-        <ol class="how">
-          <li><a href="https://docs.seerr.dev/" target="_blank" rel="noopener">Install Seerr</a> and run its setup, with a Jellyfin that sees the same media: another one, or Overfin's own once you open its access in the control panel.</li>
-          <li>In Seerr, connect Radarr and Sonarr: they fetch what's requested.</li>
-          <li>In Seerr, set what new users may do: permissions, auto-approval, limits. Every account gets those.</li>
-          <li>Give Overfin Seerr's address and its API key (in Seerr's settings, under General).</li>
-        </ol>
-        <div class="fields">
-          <label class="field"><span>Seerr's address, as Overfin reaches it</span><input bind:value={seerrUrl} disabled={locked} autocomplete="off" spellcheck="false" placeholder="http://seerr:5055" /></label>
-          <label class="field"><span>Its API key</span><input type="password" bind:value={seerrKey} disabled={locked} autocomplete="off" spellcheck="false" /></label>
-        </div>
-        <p class="hint">You can connect it later in the control panel.</p>
-        {#if notes.seerr}<p class="notice">{notes.seerr}</p>{/if}
       {:else if step.id === 'panel'}
         <div class="card-head"><div>
           <h2>The control panel's login</h2>

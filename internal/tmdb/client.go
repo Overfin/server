@@ -376,10 +376,10 @@ type rawTitle struct {
 }
 
 func (r rawTitle) title(kind string) (Title, bool) {
-	t, ok := MakeTitle(r.ID, kind, r.Title, r.ReleaseDate, r.Overview, r.PosterPath, r.BackdropPath, 0)
+	t, ok := MakeTitle(r.ID, kind, r.Title, r.ReleaseDate, r.Overview, r.PosterPath, r.BackdropPath)
 	original := r.OriginalTitle
 	if kind == "series" {
-		t, ok = MakeTitle(r.ID, kind, r.Name, r.FirstAirDate, r.Overview, r.PosterPath, r.BackdropPath, 0)
+		t, ok = MakeTitle(r.ID, kind, r.Name, r.FirstAirDate, r.Overview, r.PosterPath, r.BackdropPath)
 		original = r.OriginalName
 	}
 	t.OriginalName = textclean.Plain(original, 300)

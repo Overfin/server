@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
@@ -16,75 +14,56 @@ import (
 
 	"github.com/overfin/server/internal/catalog"
 	"github.com/overfin/server/internal/ratings"
-	"github.com/overfin/server/internal/seerr"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/tmdb"
 )
 
-// fakeSeerr answers discovery: two films trending (949, in the library;
-// 100, missing) and a series mixed in, and their details.
-func fakeSeerr(t *testing.T) *seerr.Client {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Api-Key") != "seerr-key" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		film := func(id int, poster string) map[string]any {
-			return map[string]any{"id": id, "mediaType": "movie", "title": fmt.Sprintf("Film %d <i>!</i>", id),
-				"releaseDate": "1995-12-15", "overview": "A film.", "posterPath": poster}
-		}
-		switch r.URL.Path {
-		case "/api/v1/discover/movies/upcoming":
-			json.NewEncoder(w).Encode(map[string]any{"page": 1, "totalPages": 1, "results": []any{
-				film(777, "/poster777abcdef.jpg"), film(778, "/poster778abcdef.jpg"),
-			}})
-		case "/api/v1/discover/trending":
-			json.NewEncoder(w).Encode(map[string]any{"page": 1, "totalPages": 1, "results": []any{
-				film(949, "/poster949abcdef.jpg"), film(100, "../../etc/passwd"),
-				map[string]any{"id": 1399, "mediaType": "tv", "name": "A series"},
-			}})
-		case "/api/v1/movie/949", "/api/v1/movie/555":
-			id := 949
-			if strings.HasSuffix(r.URL.Path, "555") {
-				id = 555 // in no list: opened from a link
-			}
-			d := film(id, "/poster949abcdef.jpg")
-			d["releases"] = map[string]any{"results": []any{map[string]any{"iso_3166_1": "US",
-				"release_dates": []any{map[string]any{"certification": "G"}, map[string]any{"certification": ""}}}}}
-			d["genres"] = []any{map[string]any{"name": "Crime"}}
-			d["credits"] = map[string]any{"cast": []any{
-				map[string]any{"name": "Al Pacino", "character": "Hanna", "profilePath": "/pacino12345.jpg"},
-				map[string]any{"name": "Val Kilmer", "profilePath": "../../etc/passwd"},
-			}}
-			json.NewEncoder(w).Encode(d)
-		case "/api/v1/movie/100":
-			json.NewEncoder(w).Encode(map[string]any{"id": 100, "releases": map[string]any{"results": []any{
-				map[string]any{"iso_3166_1": "US", "release_dates": []any{map[string]any{"certification": "PG"}}}}}})
-		case "/api/v1/certifications/movie":
-			io.WriteString(w, `{"certifications":{"US":[{"certification":"G","meaning":"All ages","order":1},
-				{"certification":"PG","order":2}],"bad":[{"certification":"X","order":1}]}}`)
-		case "/api/v1/certifications/tv":
-			io.WriteString(w, `{"certifications":{"US":[{"certification":"TV-Y","order":1}]}}`)
-		default:
-			if strings.HasPrefix(r.URL.Path, "/api/v1/discover/") {
-				json.NewEncoder(w).Encode(map[string]any{"page": 1, "totalPages": 1, "results": []any{}})
-				return
-			}
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	c, err := seerr.New(srv.URL, "seerr-key")
-	if err != nil {
-		t.Fatal(err)
+// fakeTMDB answers discovery as TMDB would: two films trending (949, in
+// the library; 100, missing, with an unsafe poster) and a series, two
+// films upcoming, and their certifications.
+type fakeTMDB struct{}
+
+func discoveredFilm(id int, poster string) tmdb.Title {
+	t, _ := tmdb.MakeTitle(id, "movie", fmt.Sprintf("Film %d <i>!</i>", id), "1995-12-15", "A film.", poster, "")
+	return t
+}
+
+func (fakeTMDB) Discover(_ context.Context, list, kind string, page int) (*tmdb.Page, error) {
+	out := &tmdb.Page{Page: page, TotalPages: 1}
+	switch {
+	case list == "upcoming" && kind == "movie":
+		out.Titles = []tmdb.Title{discoveredFilm(777, "/poster777abcdef.jpg"), discoveredFilm(778, "/poster778abcdef.jpg")}
+	case list == "trending" && kind == "movie":
+		out.Titles = []tmdb.Title{discoveredFilm(949, "/poster949abcdef.jpg"), discoveredFilm(100, "../../etc/passwd")}
+	case list == "trending" && kind == "series":
+		series, _ := tmdb.MakeTitle(1399, "series", "A series", "", "", "", "")
+		out.Titles = []tmdb.Title{series}
 	}
-	return c
+	return out, nil
+}
+
+func (fakeTMDB) Certifications(_ context.Context, kind string) (map[string][]tmdb.Certification, error) {
+	if kind == "series" {
+		return tmdb.MakeScales(map[string][]tmdb.Scale{"US": {{Certification: "TV-Y", Order: 1}}}), nil
+	}
+	return tmdb.MakeScales(map[string][]tmdb.Scale{"US": {{Certification: "G", Meaning: "All ages", Order: 1}, {Certification: "PG", Order: 2}},
+		"bad": {{Certification: "X", Order: 1}}}), nil
+}
+
+func (fakeTMDB) Release(_ context.Context, kind string, id int) (*tmdb.Release, error) {
+	switch {
+	case kind == "movie" && (id == 949 || id == 555):
+		return &tmdb.Release{Ratings: tmdb.Ratings{"US": {"G"}}, Released: "1995-12-15", AtHome: "1996-06-01"}, nil
+	case kind == "movie" && id == 100:
+		return &tmdb.Release{Ratings: tmdb.Ratings{"US": {"PG"}}}, nil
+	}
+	return nil, tmdb.ErrNotFound
 }
 
 func TestDiscover(t *testing.T) {
 	var st *store.Store
-	s := fakeSeerr(t)
-	srv, fake := newServerWith(t, options{seerr: s, store: &st})
+	s := fakeTMDB{}
+	srv, fake := newServerWith(t, options{discovery: true, store: &st})
 	fake.partnerSeesAll = true // the kids profile below
 	// The library has film 949: item 3 (which the fake Jellyfin serves).
 	if err := st.PutCatalog(context.Background(), []store.CatalogItem{
@@ -159,7 +138,7 @@ func TestDiscover(t *testing.T) {
 		}
 	}
 
-	// An image ID with a path Seerr never gave is refused before TMDB is
+	// An image ID with a path TMDB never gave is refused before TMDB is
 	// asked for anything.
 	if code := get(t, srv, "/api/v1/images/tmdbart_poster_inventedpath1_jpg", nil); code != 404 {
 		t.Errorf("invented image path: %d", code)
@@ -210,8 +189,8 @@ func TestDiscover(t *testing.T) {
 // release isn't known yet stays out.
 func TestDiscoverUpcoming(t *testing.T) {
 	var st *store.Store
-	s := fakeSeerr(t)
-	srv, _ := newServerWith(t, options{seerr: s, store: &st})
+	s := fakeTMDB{}
+	srv, _ := newServerWith(t, options{discovery: true, store: &st})
 	ctx := context.Background()
 	st.SetCatalogState(ctx, store.CatalogState{Pass: 1})
 	st.SetTitlesShown(ctx, "released")
@@ -246,8 +225,8 @@ func TestDiscoverUpcoming(t *testing.T) {
 // other libraries.
 func TestLibraryLimitedSeesNoMissingTitles(t *testing.T) {
 	var st *store.Store
-	s := fakeSeerr(t)
-	srv, fake := newServerWith(t, options{seerr: s, store: &st})
+	s := fakeTMDB{}
+	srv, fake := newServerWith(t, options{discovery: true, store: &st})
 	fake.partnerSeesAll = true // the second profile below
 	ctx := context.Background()
 	films := fmt.Sprintf("%032x", 0xf1)
@@ -308,7 +287,7 @@ func TestLibraryLimitedSeesNoMissingTitles(t *testing.T) {
 // make it short, and its cursor goes on after the last one looked at.
 func TestDiscoverFullPages(t *testing.T) {
 	var st *store.Store
-	srv, _ := newServerWith(t, options{seerr: fakeSeerr(t), store: &st})
+	srv, _ := newServerWith(t, options{discovery: true, store: &st})
 	ctx := context.Background()
 	st.SetCatalogState(ctx, store.CatalogState{Pass: 1})
 	st.SetTitlesShown(ctx, "all")

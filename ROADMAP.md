@@ -29,6 +29,11 @@ servers. The apps hold the experience, and nothing else.
   until it's used needs no switch, and an outside service is on once it's
   configured.
 - **Overfin over Jellyfin.** Overfin owns people; Jellyfin plays media.
+- **No Seerr (since 2026-11-24).** Seerr lists libraries only through a
+  media server, and Overfin used it only to request titles, which the
+  wishlists do. TMDB, with the operator's own token, is the only source of
+  titles, lists and ratings (none without it), and wishes go to Overtide or
+  nowhere: Overfin never contacts Radarr or Sonarr.
 - **TMDB describes titles, everywhere.** Everything people see about a
   title, its text (name, overview, genres, cast, episode names) and its
   images, comes from TMDB, in the language set in the panel. Nothing shown
@@ -1074,8 +1079,7 @@ built on Overfin without changing it:
   (size, duration, container, codecs, resolution), hashed with a key of the
   server's own, so it can't be compared between servers or reveal which
   release someone has. The service stores both; when the fingerprint no
-  longer matches, the site shows the post as about an earlier copy. Problem
-  reports proper stay with Seerr's issues (the requests plugin).
+  longer matches, the site shows the post as about an earlier copy.
 - It stores no metadata; sites fetch titles and posters from Overfin.
 - **Visibility:** before showing anything that names a title, the site looks
   it up through Overfin as the viewer, and hides it on `not-found`. A kids
