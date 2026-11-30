@@ -44,13 +44,12 @@ type LibraryTitle struct {
 func (s *Store) LibraryTitles(ctx context.Context) ([]LibraryTitle, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT i.id, i.kind, coalesce(i.library_id, ''), i.name, coalesce(i.year, 0),
 			coalesce(i.folder_name, ''), coalesce(i.file_name, ''), coalesce(i.runtime_ms, 0),
-			coalesce(i.tmdb, ''), coalesce(i.jellyfin_tmdb, ''), o.item_id IS NOT NULL,
+			coalesce(i.tmdb, ''), coalesce(i.jellyfin_tmdb, ''), EXISTS (`+fixesOf("i.id")+`),
 			coalesce(t.name, ''), coalesce(t.year, 0), t.details,
 			EXISTS (SELECT 1 FROM title_edits e WHERE e.kind = i.kind AND e.tmdb = i.tmdb),
 			coalesce(m.source = 'overfin' AND NOT m.sure, 0), coalesce(m.reasons, '[]'), coalesce(m.candidates, '[]')
 		FROM catalog_items i
 		LEFT JOIN title_matches m ON m.item_id = i.id
-		LEFT JOIN title_overrides o ON o.item_id = i.id
 		LEFT JOIN catalog_titles t ON t.kind = i.kind AND t.tmdb = i.tmdb
 		WHERE i.kind IN ('movie', 'series')
 		ORDER BY i.sort_name`)

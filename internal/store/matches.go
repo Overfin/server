@@ -9,7 +9,7 @@ import (
 )
 
 // Overfin's own matching of the libraries' films and series to TMDB titles
-// (migration 072). An admin's choice (title_overrides) comes first, a
+// (migration 072). An admin's choice (title_fixes) comes first, a
 // match next, Jellyfin's last.
 
 // MatchTarget is a film or a series to match: what its files say.
@@ -57,7 +57,7 @@ type Match struct {
 // since.
 func (s *Store) ToMatch(ctx context.Context, limit int) ([]MatchTarget, error) {
 	return s.matchTargets(ctx, `WHERE i.kind IN ('movie', 'series')
-			AND NOT EXISTS (SELECT 1 FROM title_overrides o WHERE o.item_id = i.id)
+			AND NOT EXISTS (`+fixesOf("i.id")+`)
 			AND (m.item_id IS NULL OR m.folder_name IS NOT i.folder_name OR (i.kind = 'movie' AND m.file_name IS NOT i.file_name))
 		ORDER BY i.id LIMIT ?`, limit)
 }
@@ -67,7 +67,7 @@ func (s *Store) ToMatch(ctx context.Context, limit int) ([]MatchTarget, error) {
 func (s *Store) matchTargets(ctx context.Context, where string, args ...any) ([]MatchTarget, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT i.id, i.kind, coalesce(i.folder_name, ''), coalesce(i.file_name, ''),
 			coalesce(i.runtime_ms, 0), i.audio_languages, coalesce(i.imdb, ''),
-			EXISTS (SELECT 1 FROM title_overrides o WHERE o.item_id = i.id)
+			EXISTS (`+fixesOf("i.id")+`)
 		FROM catalog_items i LEFT JOIN title_matches m ON m.item_id = i.id `+where, args...)
 	if err != nil {
 		return nil, err
@@ -142,7 +142,7 @@ func (s *Store) SetMatch(ctx context.Context, itemID string, m Match, folderName
 	var kind string
 	var oldKey sql.NullString
 	var overridden bool
-	err = tx.QueryRowContext(ctx, `SELECT kind, title_key, EXISTS (SELECT 1 FROM title_overrides WHERE item_id = id)
+	err = tx.QueryRowContext(ctx, `SELECT kind, title_key, EXISTS (`+fixesOf("catalog_items.id")+`)
 		FROM catalog_items WHERE id = ? AND kind IN ('movie', 'series')`, itemID).Scan(&kind, &oldKey, &overridden)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound

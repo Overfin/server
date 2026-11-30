@@ -283,6 +283,16 @@ func (s *Store) PutCopy(ctx context.Context, c IndexedCopy) error {
 	} else if err != nil {
 		return err
 	}
+	// The hand fix of the film or the series it's a file of follows its
+	// files (fixFollows).
+	title, err := fileTitle(ctx, tx, c.ItemID)
+	if err != nil {
+		return err
+	}
+	had, _, err := fixOf(ctx, tx, title)
+	if err != nil {
+		return err
+	}
 	// One row per version; another ID for it (its file's bytes replaced)
 	// is noted as a change of the title (title_changes_copy_update).
 	if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_copies (copy_id, item_id, source_id, position, place, fingerprint,
@@ -306,7 +316,14 @@ func (s *Store) PutCopy(ctx context.Context, c IndexedCopy) error {
 	if err := summarizeCopies(ctx, tx, c.ItemID); err != nil {
 		return err
 	}
-	return tx.Commit()
+	retitled, err := s.fixFollows(ctx, tx, title, had != 0)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil || !retitled {
+		return err
+	}
+	return s.RefreshTitleKeys(ctx)
 }
 
 // SetCopyLayout keeps a version's previews' layout (nil: none), when it
@@ -360,6 +377,22 @@ func (s *Store) ForgetIndexedCopies(ctx context.Context, seen map[[2]string]bool
 	}
 	defer tx.Rollback()
 	items := map[string]bool{}
+	// The films and series they're files of, and whether each had a hand
+	// fix: it follows the files that stay (fixFollows).
+	titles := map[string]bool{}
+	for _, k := range gone {
+		title, err := fileTitle(ctx, tx, k[0])
+		if err != nil {
+			return err
+		}
+		if _, seen := titles[title]; title != "" && !seen {
+			fix, _, err := fixOf(ctx, tx, title)
+			if err != nil {
+				return err
+			}
+			titles[title] = fix != 0
+		}
+	}
 	for _, k := range gone {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_copies WHERE item_id = ? AND source_id = ?`, k[0], k[1]); err != nil {
 			return err
@@ -371,7 +404,18 @@ func (s *Store) ForgetIndexedCopies(ctx context.Context, seen map[[2]string]bool
 			return err
 		}
 	}
-	return tx.Commit()
+	retitled := false
+	for title, had := range titles {
+		changed, err := s.fixFollows(ctx, tx, title, had)
+		if err != nil {
+			return err
+		}
+		retitled = retitled || changed
+	}
+	if err := tx.Commit(); err != nil || !retitled {
+		return err
+	}
+	return s.RefreshTitleKeys(ctx)
 }
 
 // setCopySegments replaces an item's skip markers, by source, in tx, and
