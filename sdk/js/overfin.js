@@ -601,7 +601,7 @@ function nativeVideoClass(native) {
       this.source = '';
       this.vol = 1;
       this.mute = false;
-      this.autoplay = false;
+      this.auto = null;
       this.playsInline = true;
       this.crossOrigin = null;
       this.tracksTarget = new EventTarget();
@@ -636,6 +636,10 @@ function nativeVideoClass(native) {
         }
       }
     }
+
+    // autoplay as a video's: the attribute, or the property set.
+    get autoplay() { return this.auto ?? this.hasAttribute('autoplay'); }
+    set autoplay(on) { this.auto = !!on; }
 
     get src() { return this.source; }
     set src(url) {
