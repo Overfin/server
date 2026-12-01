@@ -1,0 +1,450 @@
+// Package walk keeps the files of Overfin's libraries: what each library's
+// folders hold (path, size, date), from Linux's file events (inotify) as
+// they happen, and from a walk of the folders now and then, which catches
+// what events can't see (a change made from another machine on a network
+// share). It reads names and sizes only, never a file's content.
+//
+// A file still being written (its size or date changed in the last
+// Settle) waits until it's still; partial downloads (.part, .!qB) and
+// hidden files are left out. A file a walk no longer finds is removed only
+// once a second walk confirms it: a network share's hiccup can make a
+// folder look empty.
+package walk
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Library is a library to keep: its ID and folders.
+type Library struct {
+	ID      string
+	Folders []string
+}
+
+// File is a file of a library: its library, the library folder it's in
+// (Root), its path from there with "/" between names (Rel), its size and
+// date.
+type File struct {
+	Library, Root, Rel string
+	Size               int64
+	Mod                time.Time
+}
+
+// Path is the file's full path.
+func (f File) Path() string { return filepath.Join(f.Root, filepath.FromSlash(f.Rel)) }
+
+// Title is the folder (or the loose file) a file's title is in: the
+// first name of its path in its library folder.
+func (f File) Title() string {
+	if i := strings.IndexByte(f.Rel, '/'); i >= 0 {
+		return f.Rel[:i]
+	}
+	return f.Rel
+}
+
+// Change says a library's files changed: all its files now, and the
+// titles (Title) that gained, lost or changed one.
+type Change struct {
+	Library Library
+	Files   []File
+	Titles  []string
+}
+
+// Walker keeps the libraries' files.
+type Walker struct {
+	// Libraries are the libraries to keep, asked at each walk.
+	Libraries func(ctx context.Context) ([]Library, error)
+	// Changed is told of each library whose files changed, one at a time.
+	Changed func(ctx context.Context, c Change)
+	// Every is how often the folders are walked (the events' safety net);
+	// Settle, how long a file must stay unchanged to be counted.
+	Every, Settle time.Duration
+	Logger        *slog.Logger
+	now           func() time.Time
+
+	mu    sync.Mutex
+	libs  []Library
+	files map[string]File // by full path: the files counted
+	// seen are the files found but still changing, by full path, with
+	// when they were last seen to change.
+	seen map[string]seenFile
+	// missing are the files a walk didn't find, once: removed if the next
+	// walk doesn't either.
+	missing map[string]bool
+	events  *events
+	wake    chan struct{}
+}
+
+type seenFile struct {
+	file    File
+	changed time.Time
+}
+
+func (w *Walker) clock() time.Time {
+	if w.now != nil {
+		return w.now()
+	}
+	return time.Now()
+}
+
+// Files are a library's files counted now, by path.
+func (w *Walker) Files(library string) []File {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []File
+	for _, f := range w.files {
+		if f.Library == library {
+			out = append(out, f)
+		}
+	}
+	slices.SortFunc(out, func(a, b File) int { return strings.Compare(a.Rel, b.Rel) })
+	return out
+}
+
+// Run keeps the files until ctx ends: a walk now (the files' first
+// count), then events as they come, and a walk every Every.
+func (w *Walker) Run(ctx context.Context) {
+	w.mu.Lock()
+	w.files, w.seen, w.missing = map[string]File{}, map[string]seenFile{}, map[string]bool{}
+	w.wake = make(chan struct{}, 1)
+	w.mu.Unlock()
+	ev, err := newEvents()
+	if err != nil {
+		w.Logger.Warn("file events unavailable: the libraries are walked only", "err", err)
+	} else {
+		w.events = ev
+		defer ev.close()
+		go ev.read(ctx, w.Wake)
+	}
+	last := time.Time{}
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		full := w.clock().Sub(last) >= w.Every || (w.events != nil && w.events.overflowed())
+		var err error
+		if full {
+			err = w.walk(ctx)
+			if err == nil {
+				last = w.clock()
+			}
+		} else {
+			err = w.dirty(ctx)
+		}
+		if err != nil && ctx.Err() == nil {
+			w.Logger.Warn("walking the libraries", "err", err)
+		}
+		// Files still changing are looked at again once they may be still.
+		wait := w.Every - w.clock().Sub(last)
+		if w.pending() {
+			wait = min(wait, w.Settle)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(max(wait, time.Second)):
+		case <-w.wake:
+			// A burst of events comes as one: a moment to gather them.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}
+}
+
+// Wake has the walker look at what events said now.
+func (w *Walker) Wake() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (w *Walker) pending() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.seen) > 0
+}
+
+// skip says a name isn't a file of the library: hidden, or a partial
+// download.
+func skip(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".!qB") ||
+		strings.HasSuffix(name, ".!ut") || strings.HasSuffix(name, ".crdownload")
+}
+
+// walk walks every library folder: their files counted again, folders
+// watched, files gone removed once confirmed.
+func (w *Walker) walk(ctx context.Context) error {
+	libs, err := w.Libraries(ctx)
+	if err != nil {
+		return err
+	}
+	found := map[string]File{}
+	var dirs []string
+	for _, lib := range libs {
+		for _, root := range lib.Folders {
+			err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if err != nil {
+					if path == root {
+						return err
+					}
+					return nil // unreadable now: the next walk
+				}
+				if path != root && skip(d.Name()) {
+					if d.IsDir() {
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if d.IsDir() {
+					dirs = append(dirs, path)
+					return nil
+				}
+				if !d.Type().IsRegular() {
+					return nil
+				}
+				f, ok := fileOf(lib.ID, root, path)
+				if ok {
+					found[path] = f
+				}
+				return nil
+			})
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				// A library folder that can't be read now (a share down):
+				// its files stay as they were.
+				w.Logger.Warn("a library folder can't be read now", "library", lib.ID, "err", err)
+				w.mu.Lock()
+				for p, f := range w.files {
+					if f.Root == root {
+						found[p] = f
+					}
+				}
+				w.mu.Unlock()
+			}
+		}
+	}
+	if w.events != nil {
+		w.events.watch(dirs)
+	}
+	w.mu.Lock()
+	w.libs = libs
+	changed := w.apply(found, nil, true)
+	w.mu.Unlock()
+	w.tell(ctx, changed)
+	return nil
+}
+
+// dirty looks again at the folders events named: their files counted
+// again, new folders walked and watched.
+func (w *Walker) dirty(ctx context.Context) error {
+	var dirs []string
+	if w.events != nil {
+		dirs = w.events.dirty()
+	}
+	w.mu.Lock()
+	libs := w.libs
+	w.mu.Unlock()
+	found := map[string]File{}
+	looked := map[string]bool{}
+	var watch []string
+	for _, dir := range dirs {
+		lib, root, ok := libraryOf(libs, dir)
+		if !ok {
+			continue
+		}
+		looked[dir] = true
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue // gone, or unreadable: its parent says which
+		}
+		for _, e := range entries {
+			path := filepath.Join(dir, e.Name())
+			if skip(e.Name()) {
+				continue
+			}
+			if e.IsDir() {
+				// A new folder (a series, a season) and what it already holds.
+				filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+					if err != nil || skip(d.Name()) && p != path {
+						if err == nil && d.IsDir() {
+							return filepath.SkipDir
+						}
+						return nil
+					}
+					if d.IsDir() {
+						watch = append(watch, p)
+						looked[p] = true
+					} else if d.Type().IsRegular() {
+						if f, ok := fileOf(lib, root, p); ok {
+							found[p] = f
+						}
+					}
+					return nil
+				})
+				continue
+			}
+			if e.Type().IsRegular() {
+				if f, ok := fileOf(lib, root, path); ok {
+					found[path] = f
+				}
+			}
+		}
+	}
+	if w.events != nil {
+		w.events.watch(watch)
+	}
+	// Files still changing are looked at again, named by an event or not.
+	w.mu.Lock()
+	var waiting []seenFile
+	for _, s := range w.seen {
+		waiting = append(waiting, s)
+	}
+	w.mu.Unlock()
+	for _, s := range waiting {
+		p := s.file.Path()
+		if _, ok := found[p]; ok {
+			continue
+		}
+		if f, ok := fileOf(s.file.Library, s.file.Root, p); ok {
+			found[p] = f
+		} else {
+			looked[filepath.Dir(p)] = true // gone before it was still
+		}
+	}
+	w.mu.Lock()
+	changed := w.apply(found, looked, false)
+	w.mu.Unlock()
+	w.tell(ctx, changed)
+	return nil
+}
+
+// libraryOf is the library and library folder a folder is in.
+func libraryOf(libs []Library, dir string) (string, string, bool) {
+	for _, l := range libs {
+		for _, root := range l.Folders {
+			if dir == root || strings.HasPrefix(dir, root+string(filepath.Separator)) {
+				return l.ID, root, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// fileOf is the file at path, as the library counts it.
+func fileOf(library, root, path string) (File, bool) {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return File{}, false
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return File{}, false
+	}
+	return File{Library: library, Root: root, Rel: filepath.ToSlash(rel), Size: info.Size(), Mod: info.ModTime()}, true
+}
+
+// apply counts what was found: from a whole walk (full: a file not found
+// is removed once two walks in a row miss it), or from the folders looked
+// at again (looked: a file of theirs not found is gone). New and changed
+// files are counted once still for Settle. It says the titles that
+// changed, by library. w.mu is held.
+func (w *Walker) apply(found map[string]File, looked map[string]bool, full bool) map[string]map[string]bool {
+	now := w.clock()
+	changed := map[string]map[string]bool{}
+	mark := func(f File) {
+		if changed[f.Library] == nil {
+			changed[f.Library] = map[string]bool{}
+		}
+		changed[f.Library][f.Title()] = true
+	}
+	for p, f := range found {
+		delete(w.missing, p)
+		old, counted := w.files[p]
+		if counted && old.Size == f.Size && old.Mod.Equal(f.Mod) {
+			delete(w.seen, p)
+			continue
+		}
+		s, waiting := w.seen[p]
+		if !waiting || s.file.Size != f.Size || !s.file.Mod.Equal(f.Mod) {
+			// New or still changing: counted once still for Settle.
+			w.seen[p] = seenFile{file: f, changed: now}
+			if now.Sub(f.Mod) < w.Settle {
+				continue
+			}
+			// Written long ago (found on a first walk): counted at once.
+		} else if now.Sub(s.changed) < w.Settle {
+			continue
+		}
+		delete(w.seen, p)
+		w.files[p] = f
+		mark(f)
+	}
+	for p, f := range w.files {
+		if _, ok := found[p]; ok {
+			continue
+		}
+		gone := false
+		switch {
+		case full && w.missing[p]:
+			gone = true
+		case full:
+			w.missing[p] = true
+		case looked[filepath.Dir(p)]:
+			gone = true
+		}
+		if gone {
+			delete(w.files, p)
+			delete(w.missing, p)
+			mark(f)
+		}
+	}
+	for p := range w.seen {
+		if _, ok := found[p]; !ok && (full || looked[filepath.Dir(p)]) {
+			delete(w.seen, p)
+		}
+	}
+	return changed
+}
+
+// tell tells Changed of each library whose titles changed.
+func (w *Walker) tell(ctx context.Context, changed map[string]map[string]bool) {
+	if w.Changed == nil {
+		return
+	}
+	w.mu.Lock()
+	libs := w.libs
+	w.mu.Unlock()
+	for _, lib := range libs {
+		titles := changed[lib.ID]
+		if len(titles) == 0 {
+			continue
+		}
+		list := make([]string, 0, len(titles))
+		for t := range titles {
+			list = append(list, t)
+		}
+		slices.Sort(list)
+		w.Changed(ctx, Change{Library: lib, Files: w.Files(lib.ID), Titles: list})
+	}
+}
+
+// ErrNoEvents is a system without file events.
+var ErrNoEvents = errors.New("walk: no file events")
