@@ -1750,7 +1750,8 @@ export class Player {
       this.texts.set(t.id, { el, url: t.url, parts: new Map(), seen: new Set() });
     }
     const startAt = (pb.positionMs || 0) / 1000;
-    const Hls = this.options.Hls || globalThis.Hls;
+    // Overfin's app's own player plays HLS itself: the address goes to it.
+    const Hls = this.env?.native ? null : this.options.Hls || globalThis.Hls;
     if (pb.stream.protocol === 'hls' && Hls && Hls.isSupported()) {
       const hls = this.hls = new Hls({ startPosition: startAt });
       hls.on(Hls.Events.ERROR, (_, data) => {
@@ -1799,10 +1800,12 @@ export class Player {
    */
   async setAudioTrack(id) {
     this.choice.audioTrack = id;
-    // The file playing has that track, and the browser switches tracks:
-    // no new play.
+    // The file playing has that track, the device plays it as it is, and
+    // switches tracks: no new play. A track it can't decode (TrueHD, say)
+    // is a new play, the sound converted.
     const now = this.playback;
-    if (now?.delivery?.kind === 'file' && this.switchFileAudio(now, id)) {
+    const track = (now?.copy?.audioTracks || []).find((t) => t.id === id) || null;
+    if (now?.delivery?.kind === 'file' && this.env && audioPlays(track, this.env).ok && this.switchFileAudio(now, id)) {
       now.audioTrack = id;
       now.forcedTrack = forcedFor(now.copy, id, now.subtitles || [])?.id;
       this.showSubtitles();
