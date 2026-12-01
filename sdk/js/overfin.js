@@ -403,10 +403,13 @@ export const BROWSER_TYPES = {
 // The video codecs a browser may decode as they are (registry tokens), and
 // the audio ones; any other is converted.
 const VIDEO_CODECS = ['h264', 'hevc', 'av1', 'vp9', 'vp8'];
-const AUDIO_CODECS = ['aac', 'mp3', 'ac3', 'eac3', 'opus', 'flac', 'vorbis', 'alac'];
+// DTS, TrueHD and MP2 play only in Overfin's app's own player (FFmpeg's
+// decoders): browsers never (the lossless-audio quirk, and none plays MP2).
+const AUDIO_CODECS = ['aac', 'mp3', 'ac3', 'eac3', 'opus', 'flac', 'vorbis', 'alac', 'dts', 'truehd', 'mlp', 'mp2'];
 // The codecs string of an audio codec whose copy may leave it out (MSFP
 // video, section 3.5: the registry's fixed codes).
-const FIXED_AUDIO = { ac3: 'ac-3', eac3: 'ec-3', flac: 'fLaC', opus: 'Opus', alac: 'alac', mp3: 'mp4a.40.34', vorbis: 'vorbis' };
+const FIXED_AUDIO = { ac3: 'ac-3', eac3: 'ec-3', flac: 'fLaC', opus: 'Opus', alac: 'alac', mp3: 'mp4a.40.34', vorbis: 'vorbis',
+  dts: 'dtsc', truehd: 'mlpa', mlp: 'mlpa', mp2: 'mp2' };
 // What segments carry as they are (MSFP's default segment formats, msfp-go
 // wire.DefaultSegments): fragmented MP4, and MPEG-TS.
 const MP4_CARRIES = ['h264', 'hevc', 'av1', 'vp9', 'aac', 'ac3', 'eac3', 'opus', 'flac', 'alac', 'mp3'];
@@ -461,10 +464,17 @@ export const QUIRKS = [
   },
   {
     id: 'lossless-audio',
-    test: () => true,
+    test: (env) => !env.native,
     override: { audioNever: ['truehd', 'mlp', 'dts', 'dtsuhd', 'pcm_'] },
     date: '2026-11-22',
     found: 'no browser plays TrueHD, DTS or PCM in a video, whatever it says (Overfin\'s plan, section 7.1)',
+  },
+  {
+    id: 'app-player-audio',
+    test: (env) => !!env.native,
+    override: { audioNever: ['dtsuhd', 'pcm_'] },
+    date: '2026-11-30',
+    found: 'Overfin\'s app\'s own player decodes TrueHD and DTS (FFmpeg), not DTS:X\'s own format (DTS-UHD); PCM in a video untried',
   },
   {
     id: 'webos-browser',

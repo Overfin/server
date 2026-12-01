@@ -1761,3 +1761,31 @@ test('placeCue gives a cue its line, position and align', () => {
   assert.equal(mid.position, 10);
   assert.deepEqual(placeCue({ line: 'auto' }), { line: 'auto' });
 });
+
+test("Overfin's app's own player plays TrueHD and DTS as they are; a browser has them converted", async () => {
+  const decodes = ['hev1', 'hvc1', 'avc1', 'mp4a.40.2', 'ac-3', 'ec-3', 'mlpa', 'dtsc'];
+  globalThis.OverfinNative = {
+    canPlay: (t) => {
+      const m = /codecs="([^"]*)"/.exec(t);
+      if (!m) return /mpegurl/i.test(t) ? 'probably' : 'maybe';
+      const list = m[1].split(',').map((c) => c.trim()).filter(Boolean);
+      return list.length && list.every((c) => decodes.some((d) => c.startsWith(d))) ? 'probably' : '';
+    },
+    load() {},
+  };
+  let app;
+  try { app = deviceEnv(); } finally { delete globalThis.OverfinNative; }
+  assert.ok(app.native);
+  assert.ok(app.quirks.includes('app-player-audio') && !app.quirks.includes('lossless-audio'));
+  const hevc = { codec: 'hevc', codecs: 'hev1.1.6.L120.90' };
+  for (const codec of ['truehd', 'dts']) {
+    const c = copy({ video: hevc, audio: [{ codec, channels: 8, language: 'en', default: true }] });
+    const d = await chooseDelivery([c], app, noMemory);
+    assert.deepEqual([d.delivery, d.converts], ['file', { video: false, audio: false }], codec);
+    const web = await chooseDelivery([c], chrome(), { encoders, ...noMemory });
+    assert.equal(web.converts.audio, true, codec);
+  }
+  // DTS:X's own format (DTS-UHD) isn't FFmpeg's: converted in the app too.
+  const uhd = copy({ video: hevc, audio: [{ codec: 'dtsuhd', channels: 8, language: 'en', default: true }] });
+  assert.equal((await chooseDelivery([uhd], app, { encoders, ...noMemory })).converts.audio, true);
+});
