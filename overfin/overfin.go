@@ -808,10 +808,38 @@ func run(logger *slog.Logger) error {
 	}
 	// The library's artwork, kept on disk next to the database.
 	go (&catalog.LibraryArtwork{Store: db, Images: sh.images, Logger: logger, Every: time.Hour}).Run(ctx)
-	// Episodes TMDB has no picture for: a frame of their video, from
-	// Overfin's plugin.
+	// Episodes TMDB has no picture for: a frame of their video, taken by
+	// Overfin with the image's ffmpeg, from the main version's file
+	// (the one whose ID is the item's), opened through the libraries'
+	// checks.
 	go (&catalog.EpisodeFrames{Store: db, Jellyfin: sh.jf, Images: sh.images, Logger: logger, Every: time.Hour,
-		Admin: sh.service.Admin,
+		Frame: func(ctx context.Context, item string, at float64) ([]byte, error) {
+			id, err := jellyfin.NormalizeID(item)
+			if err != nil {
+				return nil, err
+			}
+			v, err := sh.jf.VideoFileOf(ctx, gw.adminAuth(), id, id)
+			if err != nil {
+				return nil, err
+			}
+			libs, err := libraryFolders(ctx)
+			if err != nil {
+				return nil, err
+			}
+			file, err := libs.Open(v.Path)
+			if err != nil {
+				return nil, err
+			}
+			defer file.Close()
+			hdr := false
+			for _, s := range v.Streams {
+				if s.Type == "Video" && !s.IsExternal {
+					hdr = s.VideoRange == "HDR"
+					break
+				}
+			}
+			return previews.Frame(ctx, os.Getenv("JELLYFIN_FFMPEG"), file.File, at, hdr)
+		},
 		Service: func(ctx context.Context) (jellyfin.Auth, error) {
 			a, _, err := sh.service.Auth(ctx)
 			return a, err

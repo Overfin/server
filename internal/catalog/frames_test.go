@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -47,8 +46,8 @@ func frameJPEG(t *testing.T, v uint8, ramp bool) []byte {
 	return b.Bytes()
 }
 
-// framesJellyfin is a fake Jellyfin with Overfin's plugin for frames: a
-// frame by the moment asked (seconds, rounded down), an item's intro, and
+// framesJellyfin is a fake Jellyfin with an item's intro, and Overfin's
+// frames (frame): one by the moment asked (seconds, rounded down), and
 // the moments asked, in order.
 type framesJellyfin struct {
 	mu     sync.Mutex
@@ -65,21 +64,21 @@ func (j *framesJellyfin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			items = append(items, *j.intro)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"Items": items})
-	case strings.HasPrefix(r.URL.Path, "/Overfin/Frame/"):
-		at, _ := strconv.ParseFloat(r.URL.Query().Get("at"), 64)
-		j.mu.Lock()
-		j.asked = append(j.asked, int(at))
-		f, ok := j.frames[int(at)]
-		j.mu.Unlock()
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "image/jpeg")
-		w.Write(f)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// frame is a frame by the moment asked, as previews.Frame gives it.
+func (j *framesJellyfin) frame(_ context.Context, _ string, at float64) ([]byte, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.asked = append(j.asked, int(at))
+	f, ok := j.frames[int(at)]
+	if !ok {
+		return nil, errors.New("no frame there")
+	}
+	return f, nil
 }
 
 // framesDB reads each test store's database, read only.
@@ -105,7 +104,7 @@ func framesSetup(t *testing.T, j *framesJellyfin) (*EpisodeFrames, *store.Store)
 	framesDB[st] = db
 	return &EpisodeFrames{
 		Store: st, Jellyfin: jf, Images: images.New(jf, 1<<20),
-		Admin:   func() jellyfin.Auth { return jellyfin.Auth{Token: "admin", DeviceID: "a"} },
+		Frame:   j.frame,
 		Service: func(context.Context) (jellyfin.Auth, error) { return jellyfin.Auth{Token: "svc", DeviceID: "s"}, nil },
 		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)), Every: time.Hour,
 	}, st
@@ -203,7 +202,7 @@ func TestFrameChoice(t *testing.T) {
 		t.Error("the best of the bad ones wasn't kept")
 	}
 
-	// No frame at all (the plugin fails each time): noted with none.
+	// No frame at all (ffmpeg fails each time): noted with none.
 	j3 := &framesJellyfin{frames: map[int][]byte{}}
 	f3, st3 := framesSetup(t, j3)
 	if ok, err := f3.one(ctx, c); err != nil || ok {

@@ -14,7 +14,7 @@ import (
 )
 
 // EpisodeFrames gives library episodes TMDB has no picture for a frame of
-// their video, taken by Overfin's plugin, one at a time, in the
+// their video, taken by Overfin itself (Frame), one at a time, in the
 // background.
 //
 // The moment: 30 seconds after the intro ends, when the intro is marked,
@@ -27,9 +27,10 @@ type EpisodeFrames struct {
 	Store    *store.Store
 	Jellyfin *jellyfin.Client
 	Images   *images.Pipeline
-	// Admin is Overfin's key on its Jellyfin, which the plugin answers;
-	// Service, the account that reads the intro's place.
-	Admin   func() jellyfin.Auth
+	// Frame takes a frame of an item's main version at a moment
+	// (seconds): a JPEG (previews.Frame).
+	Frame func(ctx context.Context, item string, at float64) ([]byte, error)
+	// Service is the account that reads the intro's place.
 	Service func(context.Context) (jellyfin.Auth, error)
 	Logger  *slog.Logger
 	// Every is how often it looks for episodes to do.
@@ -105,7 +106,7 @@ func (f *EpisodeFrames) one(ctx context.Context, c store.FrameCandidate) (bool, 
 	var best []byte
 	bestContrast := -1.0
 	for _, at := range f.moments(ctx, c) {
-		raw, err := f.Jellyfin.Frame(ctx, f.Admin(), c.Item, at.Seconds())
+		raw, err := f.Frame(ctx, c.Item, at.Seconds())
 		if err != nil {
 			if ctx.Err() != nil {
 				return false, ctx.Err()

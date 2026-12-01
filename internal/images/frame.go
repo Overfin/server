@@ -11,7 +11,7 @@ import (
 // frameSample is the width of the copy a frame's light is measured on.
 const frameSample = 32
 
-// Frame makes a frame of a video Overfin's own: raw (from Overfin's plugin,
+// Frame makes a frame of a video Overfin's own: raw (from ffmpeg, previews.Frame,
 // untrusted) checked and decoded as every image from outside is (in a
 // worker, when the backend has them), encoded again no wider than the
 // widest still served. It also says how the frame looks: its mean

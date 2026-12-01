@@ -956,8 +956,8 @@ nothing beyond what that needs.
 - **Jellyfin companion plugin**, only where the Jellyfin API falls short.
   Started: it's required and shipped in the backend's image. It only
   shrinks: subtitles in stretches of two minutes, read from that point of
-  the file (text and PGS), started there and are now read by Overfin
-  itself; episode frames are next to move.
+  the file (text and PGS), and episode frames started there and are now
+  Overfin's own. It keeps the index's reads and deliveries.
 - **Example clients**, beside overfin-web: small sites in common
   frameworks, showing how to build on the API and the SDK.
 - ~~**Custom categories**~~ Done, first step (0.6): the operator makes

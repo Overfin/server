@@ -1085,7 +1085,12 @@ anyone. Paired servers are not trusted at all (rule 94).
      itself as a descriptor, the file protocol only, one stream mapped.
      Each stretch covers at most 10 minutes, within a 30-second time limit
      and an output cap, four at once; what comes out is checked again
-     before it's served (rule 17).
+     before it's served (rule 17). A frame of an episode TMDB has no
+     picture for is taken the same way: ffmpeg given the checked file
+     as a descriptor, the file protocol only, the first video stream,
+     one frame at most 1920 pixels wide, within 30 seconds and 10 MiB,
+     at the lowest priority, one at a time; the JPEG it makes is decoded
+     and encoded again before it's kept (rule 16).
 
 ### Deliveries
 

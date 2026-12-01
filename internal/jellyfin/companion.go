@@ -26,22 +26,6 @@ func (c *Client) PluginInfo(ctx context.Context, admin Auth) (plugin, server str
 	return info.Plugin, info.Jellyfin, err
 }
 
-// MaxFrame is the most a frame from Overfin's plugin may weigh.
-const MaxFrame = 10 << 20
-
-// Frame fetches one frame of an item's video at a moment (seconds) from
-// Overfin's plugin: a JPEG at most 1920 pixels wide, HDR mapped to standard
-// range. Its main version: the one whose ID is the item's.
-func (c *Client) Frame(ctx context.Context, admin Auth, item string, at float64) ([]byte, error) {
-	id, err := NormalizeID(item)
-	if err != nil {
-		return nil, err
-	}
-	q := url.Values{}
-	q.Set("at", strconv.FormatFloat(at, 'f', 3, 64))
-	return c.readSmall(ctx, streamClient, admin, "/Overfin/Frame/"+id+"/"+id, q, MaxFrame)
-}
-
 // IndexItem is an item as Overfin's plugin gives it for the index: Jellyfin's
 // own field names for what the index keeps, the library it's in, and never a
 // path, only a film's file name and its folder's name, or a series' folder
