@@ -863,6 +863,11 @@ async function planCopy(copy, audioId, env, wishes, from) {
   const fileVideo = washed(await videoPlays(copy, env, 'file'));
   const a = audioPlays(track, env);
   const out = (level, delivery, extra, reason) => ({ copy, audioTrack: audioId, delivery, level, reason, ...extra });
+  // Overfin's app's own player (Media3) reads MPEG-TS segments where its
+  // fragmented MP4 reader trips on what Jellyfin's ffmpeg makes ("Top bit
+  // not zero", on a copied HEVC picture, seen 2026-11-30): segments in TS
+  // wherever TS carries the streams.
+  const tsForApp = (codecs) => (env.native && codecs.every((c) => TS_CARRIES.includes(c)) ? { mediaType: 'video/mp2t' } : {});
   const candidates = [];
 
   // The file itself.
@@ -886,8 +891,8 @@ async function planCopy(copy, audioId, env, wishes, from) {
   // The audio alone converted (AAC stereo), the picture as it is.
   const copiedVideo = seg.ok && !overCap && (videoSegments(copy, seg, env) !== '');
   if (copiedVideo && copy.video) {
-    candidates.push(out(2, 'transcode', { transcode: { videoCodec: 'copy', audioCodec: 'aac' }, converts: { video: false, audio: !!track }, asIs: false },
-      a.ok ? remuxReason : a.reason));
+    candidates.push(out(2, 'transcode', { transcode: { videoCodec: 'copy', audioCodec: 'aac' }, converts: { video: false, audio: !!track }, asIs: false,
+      ...tsForApp([copy.video.codec, 'aac']) }, a.ok ? remuxReason : a.reason));
   }
 
   // The picture converted.
@@ -897,7 +902,8 @@ async function planCopy(copy, audioId, env, wishes, from) {
       const audioCopy = a.ok && track && ['aac', 'mp3'].includes(track.codec) && (t.videoCodec === 'h264' || MP4_CARRIES.includes(track.codec));
       t.audioCodec = audioCopy ? 'copy' : 'aac';
       const why = overCap ? 'bitrate' : seg.reason && seg.reason !== 'in-doubt' ? seg.reason : 'video-codec';
-      candidates.push(out(3, 'transcode', { transcode: t, converts: { video: true, audio: !audioCopy && !!track }, asIs: false }, why));
+      candidates.push(out(3, 'transcode', { transcode: t, converts: { video: true, audio: !audioCopy && !!track }, asIs: false,
+        ...tsForApp([t.videoCodec, audioCopy ? track.codec : 'aac']) }, why));
     }
   }
 
@@ -1035,6 +1041,8 @@ function remuxType(copy, video, audio, track, env) {
   if (!env.hls || audio.webmOnly) return '';
   const codecs = [video.codecs, audio.codecs].filter(Boolean).join(',');
   const streams = [copy.video?.codec, track?.codec].filter(Boolean);
+  // Overfin's app's own player: TS first (planCopy, tsForApp).
+  if (env.native && streams.every((c) => TS_CARRIES.includes(c))) return 'video/mp2t';
   if (streams.every((c) => MP4_CARRIES.includes(c)) && (env.mse(`video/mp4; codecs="${codecs}"`)
     || (env.hls === 'native' && env.canPlay(`video/mp4; codecs="${codecs}"`) === 'probably'))) return 'video/mp4';
   if (env.hls === 'native' && streams.every((c) => TS_CARRIES.includes(c))) return 'video/mp2t';
