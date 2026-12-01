@@ -147,7 +147,12 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 	if started.Protocol == "hls" {
 		// The segments' URLs stay here, behind neutral names (rule 14),
 		// under the version's one fixed playlist path (rule 10).
-		rw, err := playback.RewriteVariant(started.Made.Playlist, playback.Upstream{Path: "/Videos/" + c.ItemID + "/main.m3u8"})
+		// Jellyfin's item for the version (its transcoder's), by its file.
+		jfItem := c.ItemID
+		if item, _, ok, err := pb.Library.Provisioner.Store.JellyfinVersion(ctx, c.ItemID, c.SourceID); err == nil && ok {
+			jfItem = item
+		}
+		rw, err := playback.RewriteVariant(started.Made.Playlist, playback.Upstream{Path: "/Videos/" + jfItem + "/main.m3u8"})
 		if err != nil {
 			pb.Logger.Warn("refused a delivery's media playlist", "playback", s.ID, "err", err)
 			stopMade()

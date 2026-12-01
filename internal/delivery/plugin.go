@@ -20,6 +20,9 @@ import (
 // keeps it alive while pinged, and stops it after two minutes without a
 // segment read or a ping (its watchdog).
 type PluginMaker struct {
+	// Version is Jellyfin's item and version for an index's version (by
+	// its file), which Jellyfin's transcoder knows it by; nil: the same IDs.
+	Version  func(ctx context.Context, itemID, sourceID string) (item, source string, ok bool, err error)
 	Jellyfin *jellyfin.Client
 	// Admin is Overfin's key for its plugin.
 	Admin func() jellyfin.Auth
@@ -79,6 +82,17 @@ func (p *PluginMaker) Encoders(ctx context.Context) (Encoders, error) {
 
 // Start asks the plugin for the order.
 func (p *PluginMaker) Start(ctx context.Context, o Order) (*Made, error) {
+	if p.Version != nil {
+		item, source, ok, err := p.Version(ctx, o.ItemID, o.SourceID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			// A file Jellyfin hasn't scanned yet: its transcoder can't read it.
+			return nil, busy("not-scanned-yet")
+		}
+		o.ItemID, o.SourceID = item, source
+	}
 	jo := jellyfin.DeliveryOrder{ItemId: o.ItemID, SourceId: o.SourceID, Segments: o.Segments, StartTicks: o.StartMs * 10_000}
 	if v := o.Video; v != nil {
 		jo.Video = &jellyfin.DeliveryVideo{Copy: v.Copy, Codec: v.Codec, MaxHeight: v.MaxHeight, MaxBitrate: v.MaxBitrate, ToneMap: v.ToneMap, HeightAsked: v.HeightAsked}

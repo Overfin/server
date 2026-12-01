@@ -33,9 +33,11 @@ func rels(files []File) []string {
 
 func newWalker(root string, changes chan Change) *Walker {
 	return &Walker{
-		Libraries: func(context.Context) ([]Library, error) { return []Library{{ID: "films", Folders: []string{root}}}, nil },
-		Changed:   func(_ context.Context, c Change) { changes <- c },
-		Every:     time.Hour, Settle: 300 * time.Millisecond,
+		Libraries: func(context.Context) ([]Library, error) {
+			return []Library{{ID: "films", Folders: []string{root}}}, nil
+		},
+		Changed: func(_ context.Context, c Change) { changes <- c },
+		Every:   time.Hour, Settle: 300 * time.Millisecond,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 }

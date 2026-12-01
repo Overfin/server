@@ -1,0 +1,559 @@
+// Package index builds Overfin's own index of its libraries (leaving
+// Jellyfin, parts 2 and 3): from the files Overfin's walk finds (package
+// walk), reelid says what each is (a film, a series' episode, a version,
+// a part) and which TMDB title (with Overfin's own TMDB data, Source),
+// and the index (catalog_items, index_files) is written.
+//
+// An item's ID is given once and kept: an item stays the same as long as
+// it holds one of its files or its folder. At the first build, a file
+// Jellyfin knew keeps the item and the version Jellyfin had given it, its
+// series and season too: nothing that names them changes (viewers' data,
+// copies, marks, fixes, links).
+package index
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"log/slog"
+	"path"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/C0PT3R/reelid/analyse"
+	"github.com/C0PT3R/reelid/match"
+	rtmdb "github.com/C0PT3R/reelid/tmdb"
+	"github.com/overfin/server/internal/catalog"
+	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/walk"
+)
+
+// TMDB is reelid's source of TMDB data (Source, Overfin's own), and a way
+// to have a season's English names kept.
+type TMDB interface {
+	rtmdb.Source
+	EnsureEnglish(ctx context.Context, series, season int) error
+}
+
+// Builder writes the index from the walk's changes.
+type Builder struct {
+	DB     *store.Store
+	Source TMDB
+	// Built is told after each change was indexed: the catalog's keepers
+	// (titles, wishes) look at what arrived.
+	Built  func()
+	Logger *slog.Logger
+
+	mu sync.Mutex
+}
+
+// newID is a new item's or version's ID: 32 lowercase hexadecimal digits,
+// as Jellyfin's were, so every format that checks one takes it.
+func newID() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// Changed indexes a library's changed titles (walk.Walker's Changed).
+func (b *Builder) Changed(ctx context.Context, c walk.Change) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.changed(ctx, c); err != nil && ctx.Err() == nil {
+		b.Logger.Warn("index: a library's changes couldn't be indexed; tried again at the next walk", "library", c.Library.ID, "err", err)
+	}
+}
+
+// work is one title folder being indexed.
+type work struct {
+	title string
+	files []walk.File
+	old   map[string]store.IndexFile
+	items []store.CatalogItem
+	rows  []store.IndexFile
+}
+
+func (b *Builder) changed(ctx context.Context, c walk.Change) error {
+	jf, err := b.DB.JellyfinFiles(ctx)
+	if err != nil {
+		return err
+	}
+	byTitle := map[string][]walk.File{}
+	for _, f := range c.Files {
+		byTitle[f.Title()] = append(byTitle[f.Title()], f)
+	}
+	var works []*work
+	oldItems := map[string]bool{}
+	for _, t := range c.Titles {
+		old, err := b.DB.IndexFiles(ctx, c.Library.ID, t)
+		if err != nil {
+			return err
+		}
+		w := &work{title: t, files: byTitle[t], old: old}
+		for _, f := range old {
+			oldItems[f.ItemID] = true
+		}
+		works = append(works, w)
+	}
+	used := map[string]bool{}
+	for _, w := range works {
+		if err := b.title(ctx, c.Library.ID, w, jf, used); err != nil {
+			return err
+		}
+	}
+	var items []store.CatalogItem
+	for _, w := range works {
+		items = append(items, w.items...)
+	}
+	st, err := b.DB.CatalogState(ctx)
+	if err != nil {
+		return err
+	}
+	pass := st.Pass
+	if pass == 0 {
+		pass = 1
+	}
+	if len(items) > 0 {
+		if err := b.DB.PutCatalog(ctx, items, pass); err != nil {
+			return err
+		}
+	}
+	for _, w := range works {
+		if err := b.DB.SetTitleFiles(ctx, c.Library.ID, w.title, w.rows); err != nil {
+			return err
+		}
+	}
+	// Items no file holds any more go, with a series or a season left
+	// with nothing.
+	var gone []string
+	if len(oldItems) > 0 {
+		ids := make([]string, 0, len(oldItems))
+		for id := range oldItems {
+			ids = append(ids, id)
+		}
+		known, err := b.DB.IndexedItems(ctx, ids)
+		if err != nil {
+			return err
+		}
+		parents := map[string]bool{}
+		for id, it := range known {
+			if !used[id] {
+				gone = append(gone, id)
+				if it.SeriesID != "" {
+					parents[it.SeriesID] = true
+				}
+				if it.SeasonID != "" {
+					parents[it.SeasonID] = true
+				}
+			}
+		}
+		for p := range parents {
+			if !used[p] {
+				gone = append(gone, p)
+			}
+		}
+	}
+	if len(gone) > 0 {
+		if err := b.DB.DeleteCatalog(ctx, gone); err != nil {
+			return err
+		}
+	}
+	if err := b.DB.RefreshTitleKeys(ctx); err != nil {
+		return err
+	}
+	st.Pass, st.FullAt, st.ChangesAt = pass, time.Now(), time.Now()
+	if err := b.DB.SetCatalogState(ctx, st); err != nil {
+		return err
+	}
+	b.Logger.Info("index: titles indexed", "library", c.Library.ID, "titles", len(works), "items", len(items), "removed", len(gone))
+	if b.Built != nil {
+		b.Built()
+	}
+	return nil
+}
+
+// title indexes one title folder: what reelid finds there, matched, its
+// items and their files.
+func (b *Builder) title(ctx context.Context, library string, w *work, jf map[string]store.JellyfinFile, used map[string]bool) error {
+	if len(w.files) == 0 {
+		return nil
+	}
+	entries := make([]analyse.Entry, 0, len(w.files))
+	byRel := map[string]walk.File{}
+	for _, f := range w.files {
+		entries = append(entries, analyse.Entry{Path: f.Rel, Size: f.Size})
+		byRel[f.Rel] = f
+	}
+	res := analyse.Analyse(entries)
+	for _, t := range res.Titles {
+		if len(t.Videos) == 0 {
+			continue
+		}
+		if err := b.analysed(ctx, library, w, t, byRel, jf, used); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// seed is what the index already says of a file: its item and version,
+// by its path (kept from before) or, at the first build, Jellyfin's.
+type seed struct {
+	item, source string
+	added        time.Time
+}
+
+func (b *Builder) seedOf(w *work, f walk.File, jf map[string]store.JellyfinFile, known map[string]store.IndexedItem) (seed, bool) {
+	p := f.Path()
+	if o, ok := w.old[p]; ok {
+		return seed{o.ItemID, o.SourceID, o.AddedAt}, true
+	}
+	if j, ok := jf[p]; ok {
+		if it, ok := known[j.ItemID]; ok {
+			return seed{j.ItemID, j.SourceID, it.AddedAt}, true
+		}
+	}
+	return seed{}, false
+}
+
+// analysed indexes one title reelid found in a title folder.
+func (b *Builder) analysed(ctx context.Context, library string, w *work, t *analyse.Title, byRel map[string]walk.File,
+	jf map[string]store.JellyfinFile, used map[string]bool) error {
+	// What the index already knows of these files, and of the folder's
+	// files before (an upgraded file keeps its item: its folder).
+	var ids []string
+	for _, v := range t.Videos {
+		f := byRel[v.Path]
+		if o, ok := w.old[f.Path()]; ok {
+			ids = append(ids, o.ItemID)
+		} else if j, ok := jf[f.Path()]; ok {
+			ids = append(ids, j.ItemID)
+		}
+	}
+	for _, o := range w.old {
+		ids = append(ids, o.ItemID)
+	}
+	known, err := b.DB.IndexedItems(ctx, ids)
+	if err != nil {
+		return err
+	}
+	// The title's match, from the hint of what the index had it as.
+	q := match.QueryOf(t)
+	kind := rtmdb.Movie
+	if t.Kind == analyse.Show {
+		kind = rtmdb.TV
+	}
+	if q.TMDB == 0 {
+		for _, id := range ids {
+			it := known[id]
+			hint := it.TMDB
+			if it.Kind == "episode" && it.SeriesID != "" {
+				if s, err := b.DB.IndexedItems(ctx, []string{it.SeriesID}); err == nil {
+					hint = s[it.SeriesID].TMDB
+				}
+			}
+			if n, err := strconv.Atoi(hint); err == nil && n > 0 {
+				q.TMDB, q.TMDBKind = n, kind
+				break
+			}
+		}
+	}
+	r, err := match.Match(ctx, b.Source, q)
+	if err != nil {
+		return err
+	}
+	tmdbID := ""
+	if r.Best != nil && r.Best.Kind == kind {
+		tmdbID = strconv.Itoa(r.Best.ID)
+	}
+	now := time.Now()
+	if t.Kind != analyse.Show {
+		return b.film(library, w, t, byRel, jf, known, used, tmdbID, now)
+	}
+	var places map[string]match.Place
+	if r.Best != nil && r.Best.Kind == rtmdb.TV {
+		b.english(ctx, r.Best.ID, t)
+		if places, err = match.Places(ctx, b.Source, t, r.Best.ID, nil); err != nil {
+			return err
+		}
+	}
+	return b.series(ctx, library, w, t, byRel, jf, known, used, tmdbID, places, now)
+}
+
+// film indexes a film: one item, each version a file (a film in parts, its
+// first part's version).
+func (b *Builder) film(library string, w *work, t *analyse.Title, byRel map[string]walk.File, jf map[string]store.JellyfinFile,
+	known map[string]store.IndexedItem, used map[string]bool, tmdbID string, now time.Time) error {
+	item, added := "", now
+	for _, v := range t.Videos {
+		if s, ok := b.seedOf(w, byRel[v.Path], jf, known); ok && !used[s.item] {
+			if item == "" || s.item < item {
+				item = s.item
+			}
+			if !s.added.IsZero() && s.added.Before(added) {
+				added = s.added
+			}
+		}
+	}
+	if item == "" {
+		// None of its files is known: the film its folder held before.
+		for _, o := range w.old {
+			if it, ok := known[o.ItemID]; ok && it.Kind == "movie" && !used[o.ItemID] && (item == "" || o.ItemID < item) {
+				item, added = o.ItemID, o.AddedAt
+			}
+		}
+	}
+	if item == "" {
+		item = newID()
+	}
+	used[item] = true
+	it := known[item]
+	main := byRel[t.Videos[0].Path]
+	ci := store.CatalogItem{ID: item, Kind: "movie", Name: t.Name, SortName: store.SortName(t.Name), Year: t.Year, TMDB: tmdbID,
+		LibraryID: library, AddedAt: added, FolderName: t.Folder, FileName: path.Base(main.Rel), RuntimeMs: it.RuntimeMs,
+		PremiereDate: it.PremiereDate, CommunityRating: it.CommunityRating}
+	if ci.Name == "" {
+		ci.Name, ci.SortName = path.Base(main.Rel), store.SortName(path.Base(main.Rel))
+	}
+	w.items = append(w.items, ci)
+	b.versions(w, item, t.Videos, byRel, jf, known, added)
+	return nil
+}
+
+// versions gives an item's videos their versions: a file's version kept,
+// or Jellyfin's at the first build, or a new one; a film's parts after the
+// first are its first part's version.
+func (b *Builder) versions(w *work, item string, videos []*analyse.Video, byRel map[string]walk.File, jf map[string]store.JellyfinFile,
+	known map[string]store.IndexedItem, added time.Time) {
+	taken := map[string]bool{}
+	var firstPart string
+	sorted := slices.Clone(videos)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Part < sorted[j].Part })
+	for _, v := range sorted {
+		f := byRel[v.Path]
+		source := ""
+		if s, ok := b.seedOf(w, f, jf, known); ok && s.item == item && !taken[s.source] {
+			source = s.source
+		}
+		if v.Part > 1 && firstPart != "" {
+			source = firstPart
+		} else if source == "" || taken[source] {
+			source = newID()
+		}
+		if v.Part == 1 {
+			firstPart = source
+		}
+		taken[source] = true
+		w.rows = append(w.rows, store.IndexFile{Path: f.Path(), Library: f.Library, Title: w.title, Size: f.Size, Modified: f.Mod,
+			ItemID: item, SourceID: source, AddedAt: added})
+	}
+}
+
+// english keeps the English names of a series' seasons whose files name
+// their episodes in another language than the server's (one request a
+// season, once).
+func (b *Builder) english(ctx context.Context, series int, t *analyse.Title) {
+	named := map[int][]string{}
+	for _, v := range t.Videos {
+		if v.Name != "" && v.Season >= 0 {
+			named[v.Season] = append(named[v.Season], analyse.Key(v.Name))
+		}
+	}
+	for s, names := range named {
+		eps, err := b.Source.Season(ctx, series, s)
+		if err != nil {
+			continue
+		}
+		theirs := map[string]bool{}
+		for _, e := range eps {
+			theirs[analyse.Key(e.Name)] = true
+		}
+		hits := 0
+		for _, n := range names {
+			if theirs[n] {
+				hits++
+			}
+		}
+		// Most names don't match the stored ones: they're in another
+		// language than the server's.
+		if 4*hits < 3*len(names) {
+			b.Source.EnsureEnglish(ctx, series, s)
+		}
+	}
+}
+
+// episode is one of a series' episodes being indexed: where it is, and
+// the files holding it.
+type episode struct {
+	season, number, end int
+	tmdbID              string
+	name                string
+	videos              []*analyse.Video
+}
+
+// series indexes a series: the series, its seasons, its episodes, each
+// episode's versions.
+func (b *Builder) series(ctx context.Context, library string, w *work, t *analyse.Title, byRel map[string]walk.File,
+	jf map[string]store.JellyfinFile, known map[string]store.IndexedItem, used map[string]bool, tmdbID string,
+	places map[string]match.Place, now time.Time) error {
+	// The series' item: the one its files' episodes are in, kept.
+	seriesID, added := "", now
+	for _, it := range known {
+		if it.SeriesID != "" && !used[it.SeriesID] && (seriesID == "" || it.SeriesID < seriesID) {
+			seriesID = it.SeriesID
+		}
+		if !it.AddedAt.IsZero() && it.AddedAt.Before(added) {
+			added = it.AddedAt
+		}
+	}
+	if seriesID == "" {
+		seriesID = newID()
+	}
+	used[seriesID] = true
+	children, err := b.DB.SeriesItems(ctx, seriesID)
+	if err != nil {
+		return err
+	}
+	name := t.Name
+	if name == "" {
+		name = w.title
+	}
+	w.items = append(w.items, store.CatalogItem{ID: seriesID, Kind: "series", Name: name, SortName: store.SortName(name), Year: t.Year,
+		TMDB: tmdbID, LibraryID: library, AddedAt: added, FolderName: t.Folder})
+
+	// Episodes, by where reelid placed each file (else its numbers).
+	eps := map[[2]int]*episode{}
+	var order [][2]int
+	for _, v := range t.Videos {
+		season, numbers, ids := v.Season, v.Episodes, []int(nil)
+		if p, ok := places[v.Path]; ok && len(p.Episodes) > 0 {
+			season, numbers, ids = p.Season, p.Episodes, p.IDs
+		}
+		if season < 0 {
+			season = 1
+		}
+		first, end := 0, 0
+		if len(numbers) > 0 {
+			first = numbers[0]
+			if last := numbers[len(numbers)-1]; len(numbers) > 1 && last > first {
+				end = last
+			}
+		}
+		k := [2]int{season, first}
+		e, ok := eps[k]
+		if !ok {
+			e = &episode{season: season, number: first, end: end, name: v.Name}
+			if len(ids) > 0 {
+				e.tmdbID = strconv.Itoa(ids[0])
+			}
+			eps[k] = e
+			order = append(order, k)
+		}
+		e.videos = append(e.videos, v)
+	}
+	// Seasons: kept by number, else Jellyfin's at the first build (an
+	// episode's), else new.
+	seasons := map[int]string{}
+	for _, it := range children {
+		if it.Kind == "season" && it.Season >= 0 && !used[it.ID] {
+			seasons[it.Season] = it.ID
+		}
+	}
+	for _, it := range known {
+		if it.Kind == "episode" && it.SeasonID != "" && it.Season >= 0 {
+			if _, ok := seasons[it.Season]; !ok && !used[it.SeasonID] {
+				seasons[it.Season] = it.SeasonID
+			}
+		}
+	}
+	for _, k := range order {
+		s := k[0]
+		if _, ok := seasons[s]; !ok {
+			seasons[s] = newID()
+		}
+	}
+	for s, id := range seasons {
+		if !slices.ContainsFunc(order, func(k [2]int) bool { return k[0] == s }) {
+			continue
+		}
+		used[id] = true
+		n := s
+		name := "Season " + strconv.Itoa(s)
+		if s == 0 {
+			name = "Specials"
+		}
+		w.items = append(w.items, store.CatalogItem{ID: id, Kind: "season", Name: name, SortName: store.SortName(name),
+			SeriesID: seriesID, SeasonNumber: &n, LibraryID: library, AddedAt: added})
+	}
+	// Each episode's item: its files' kept (or Jellyfin's), else the
+	// series' episode at that place, else new.
+	byPlace := map[[2]int]string{}
+	for _, it := range children {
+		if it.Kind == "episode" && !used[it.ID] {
+			byPlace[[2]int{it.Season, it.Episode}] = it.ID
+		}
+	}
+	for _, k := range order {
+		e := eps[k]
+		item, eadded := "", now
+		for _, v := range e.videos {
+			if s, ok := b.seedOf(w, byRel[v.Path], jf, known); ok && !used[s.item] {
+				if item == "" || s.item < item {
+					item = s.item
+				}
+				if !s.added.IsZero() && s.added.Before(eadded) {
+					eadded = s.added
+				}
+			}
+		}
+		if item == "" {
+			if id, ok := byPlace[k]; ok && !used[id] {
+				item = id
+			} else {
+				item = newID()
+			}
+		}
+		used[item] = true
+		season, number := e.season, e.number
+		ci := store.CatalogItem{ID: item, Kind: "episode", SeriesID: seriesID, SeasonID: seasons[e.season], SeasonNumber: &season,
+			LibraryID: library, AddedAt: eadded, TMDB: e.tmdbID, FileName: path.Base(e.videos[0].Path)}
+		if e.number > 0 {
+			ci.EpisodeNumber = &number
+		}
+		if e.end > 0 {
+			end := e.end
+			ci.EpisodeNumberEnd = &end
+		}
+		ci.Name = e.name
+		if ci.Name == "" {
+			ci.Name = strings.TrimSuffix(ci.FileName, path.Ext(ci.FileName))
+		}
+		ci.SortName = store.SortName(ci.Name)
+		w.items = append(w.items, ci)
+		b.versions(w, item, e.videos, byRel, jf, known, eadded)
+	}
+	return nil
+}
+
+// Status says where the index stands, for the control panel.
+func (b *Builder) Status(ctx context.Context) (catalog.Status, error) {
+	st, err := b.DB.CatalogState(ctx)
+	if err != nil {
+		return catalog.Status{}, err
+	}
+	titles, err := b.DB.CatalogCounts(ctx)
+	if err != nil {
+		return catalog.Status{}, err
+	}
+	unmatched, err := b.DB.CatalogUnmatched(ctx)
+	if err != nil {
+		return catalog.Status{}, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return catalog.Status{Titles: titles, Unmatched: unmatched, FullAt: st.FullAt, ChangesAt: st.ChangesAt}, nil
+}

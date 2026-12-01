@@ -40,6 +40,7 @@ import (
 	"github.com/overfin/server/internal/gpu"
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/imdb"
+	"github.com/overfin/server/internal/index"
 	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/keys"
 	"github.com/overfin/server/internal/link"
@@ -56,6 +57,7 @@ import (
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/subtitles"
 	"github.com/overfin/server/internal/tmdb"
+	"github.com/overfin/server/internal/walk"
 	"github.com/overfin/server/internal/watchlist"
 )
 
@@ -617,9 +619,7 @@ func run(logger *slog.Logger) error {
 		}
 		sh.previews = &previews.Keeper{Store: st, DB: db, Format: previews.Default, Every: 10 * time.Minute, Logger: logger,
 			JellyfinData: os.Getenv("JELLYFIN_DATA_DIR"), On: db.Previews,
-			Files: func(ctx context.Context, each func(jellyfin.VideoFile) bool) error {
-				return sh.jf.VideoFiles(ctx, gw.adminAuth(), each)
-			},
+			Files:     indexedFiles(db),
 			Libraries: libraryFolders,
 			Hardware: func(ctx context.Context) []string {
 				family, device, err := db.Transcoding(ctx)
@@ -648,9 +648,7 @@ func run(logger *slog.Logger) error {
 	if ownPreviews() {
 		ffmpeg := os.Getenv("JELLYFIN_FFMPEG")
 		sh.marks = &marks.Keeper{DB: db, Every: 10 * time.Minute, Logger: logger, On: db.Marks,
-			Files: func(ctx context.Context, each func(jellyfin.VideoFile) bool) error {
-				return sh.jf.VideoFiles(ctx, gw.adminAuth(), each)
-			},
+			Files:     indexedFiles(db),
 			Libraries: libraryFolders,
 			Busy:      func() bool { return sh.tickets.Transcodes() > 0 },
 			GPU: func(ctx context.Context) string {
@@ -685,16 +683,14 @@ func run(logger *slog.Logger) error {
 		sh.copies = &copies.Keeper{DB: db, CopyKey: sh.keys.CopyID, EtagKey: sh.keys.Etag, Every: 30 * time.Minute, Logger: logger,
 			Prober: &describe.Prober{FFprobe: filepath.Join(filepath.Dir(os.Getenv("JELLYFIN_FFMPEG")), "ffprobe"), Frames: true,
 				Nice: 19}, // the lowest priority
-			Files: func(ctx context.Context, each func(jellyfin.VideoFile) bool) error {
-				return sh.jf.VideoFiles(ctx, gw.adminAuth(), each)
-			},
+			Files:     indexedFiles(db),
 			Libraries: libraryFolders, Layout: layout}
 		// Plays of those copies: the file from disk, or Jellyfin's
 		// transcoder through the companion plugin (package delivery).
 		sh.delivery = &delivery.Executor{
-			Maker: &delivery.PluginMaker{Jellyfin: sh.jf, Admin: sh.service.Admin},
+			Maker: &delivery.PluginMaker{Jellyfin: sh.jf, Admin: sh.service.Admin, Version: db.JellyfinVersion},
 			Path: func(ctx context.Context, item, source string) (string, error) {
-				f, err := sh.jf.VideoFileOf(ctx, gw.adminAuth(), item, source)
+				f, err := indexedVersion(ctx, db, item, source)
 				return f.Path, err
 			},
 			Libraries: libraryFolders,
@@ -702,7 +698,7 @@ func run(logger *slog.Logger) error {
 				return files.Cache{DB: db}.Fingerprint(ctx, item, source, f, time.Now())
 			},
 			SubtitleFile: func(ctx context.Context, item, source string, index int) (string, error) {
-				f, err := sh.jf.VideoFileOf(ctx, gw.adminAuth(), item, source)
+				f, err := indexedVersion(ctx, db, item, source)
 				if err != nil {
 					return "", err
 				}
@@ -773,22 +769,64 @@ func run(logger *slog.Logger) error {
 			return watchlist.Add(ctx, wl, profileID, titleID)
 		}
 	}
-	cat := &catalog.Sync{Jellyfin: sh.jf, Store: db, Logger: logger,
-		Admin: sh.service.Admin,
-		// The plugin's feed, asked over loopback: cheap.
-		Every: 5 * time.Second,
+	// The index: Overfin's own reading of its libraries (packages walk and
+	// index): the files its walk finds, identified by reelid with
+	// Overfin's own TMDB data. Jellyfin's files are kept apart, by path,
+	// for its transcoder alone (and, at the first build, for keeping the
+	// items and versions it had given them).
+	reelidToken := func(ctx context.Context) string {
+		if cfg.Secrets.TMDBToken != "" {
+			return cfg.Secrets.TMDBToken
+		}
+		t, _, _ := db.TMDBToken(ctx)
+		return t
+	}
+	cat := &index.Builder{DB: db, Logger: logger,
+		Source: &index.Source{Store: db, Fetch: sh.titles,
+			Searcher: func() index.Searcher {
+				if c, ok := gw.titleSource().(index.Searcher); ok {
+					return c
+				}
+				return nil
+			},
+			OrderSource: &reelidOrders{token: reelidToken, cache: filepath.Join(filepath.Dir(cfg.Storage.Path), "reelid-orders")}},
 		// New titles matched, and their pages fetched, at once; wished
 		// titles that arrived leave the wishlists for the watchlists.
-		Read: func() {
+		Built: func() {
 			sh.titles.Wake()
-			sh.copies.Wake() // a new episode's file is read at once
+			if sh.copies != nil {
+				sh.copies.Wake() // a new episode's file is read at once
+			}
+			if sh.marks != nil {
+				sh.marks.Wake()
+			}
 			go func() {
 				if err := arrivals.Settle(ctx); err != nil {
 					logger.Error("settling arrived wishes failed", "err", err)
 				}
 			}()
 		}}
-	go cat.Run(ctx)
+	walker := &walk.Walker{Every: 20 * time.Minute, Settle: time.Minute, Logger: logger, Changed: cat.Changed,
+		Libraries: func(ctx context.Context) ([]walk.Library, error) {
+			libs, err := db.MediaLibraries(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]walk.Library, 0, len(libs))
+			for _, l := range libs {
+				out = append(out, walk.Library{ID: l.ID, Folders: l.Folders})
+			}
+			return out, nil
+		}}
+	go func() {
+		// Jellyfin's files first, so the first build keeps the items and
+		// versions it had given them; then the walk.
+		if err := readJellyfinFiles(ctx, db, sh.jf, gw.adminAuth()); err != nil && ctx.Err() == nil {
+			logger.Warn("reading Jellyfin's files failed; the index waits for them", "err", err)
+		}
+		go keepJellyfinFiles(ctx, db, sh.jf, gw.adminAuth, logger, 10*time.Minute)
+		walker.Run(ctx)
+	}()
 	// Titles' certifications, for kids profiles: looked for every 10
 	// minutes, a tenth of a second apart.
 	sh.ratings = ratings.NewKeeper(gw.ratingSource, db, logger, 10*time.Minute, 100*time.Millisecond)
@@ -833,7 +871,7 @@ func run(logger *slog.Logger) error {
 			if err != nil {
 				return nil, err
 			}
-			v, err := sh.jf.VideoFileOf(ctx, gw.adminAuth(), id, id)
+			v, err := indexedMain(ctx, db, id)
 			if err != nil {
 				return nil, err
 			}

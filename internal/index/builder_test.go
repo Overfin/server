@@ -1,0 +1,200 @@
+package index
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/C0PT3R/reelid/analyse"
+	rtmdb "github.com/C0PT3R/reelid/tmdb"
+	"github.com/overfin/server/internal/seal"
+	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/walk"
+)
+
+// fakeTMDB knows a film (Heat, 949) and a series (Dark, 70523, one season
+// of three episodes, IDs 5001 to 5003).
+type fakeTMDB struct{ english int }
+
+func (fakeTMDB) Search(_ context.Context, kind rtmdb.Kind, query string, _ int) ([]rtmdb.Found, error) {
+	switch {
+	case kind == rtmdb.Movie && strings.Contains(query, "heat"):
+		return []rtmdb.Found{{ID: 949, Kind: rtmdb.Movie, Name: "Heat", OriginalName: "Heat", Year: 1995}}, nil
+	case kind == rtmdb.TV && strings.Contains(query, "dark"):
+		return []rtmdb.Found{{ID: 70523, Kind: rtmdb.TV, Name: "Dark", OriginalName: "Dark", Year: 2017}}, nil
+	}
+	return nil, nil
+}
+
+func (f fakeTMDB) Details(ctx context.Context, kind rtmdb.Kind, id int) (*rtmdb.Details, error) {
+	switch {
+	case kind == rtmdb.Movie && id == 949:
+		return &rtmdb.Details{Found: rtmdb.Found{ID: 949, Kind: rtmdb.Movie, Name: "Heat", OriginalName: "Heat", Year: 1995}, Runtime: 170}, nil
+	case kind == rtmdb.TV && id == 70523:
+		return &rtmdb.Details{Found: rtmdb.Found{ID: 70523, Kind: rtmdb.TV, Name: "Dark", OriginalName: "Dark", Year: 2017},
+			Seasons: []rtmdb.Season{{Number: 1, Episodes: 3}}}, nil
+	}
+	return nil, rtmdb.ErrNotFound
+}
+
+func (fakeTMDB) Season(_ context.Context, id, n int) ([]rtmdb.Episode, error) {
+	if id != 70523 || n != 1 {
+		return nil, rtmdb.ErrNotFound
+	}
+	return []rtmdb.Episode{{ID: 5001, Number: 1, Name: "Secrets", Runtime: 50}, {ID: 5002, Number: 2, Name: "Lies", Runtime: 50},
+		{ID: 5003, Number: 3, Name: "Past and Present", Runtime: 50}}, nil
+}
+
+func (fakeTMDB) FindIMDb(context.Context, string) ([]rtmdb.Found, error) { return nil, nil }
+func (fakeTMDB) Orders(context.Context, int) ([]rtmdb.Order, error)      { return nil, nil }
+func (fakeTMDB) OrderSeasons(context.Context, string) ([]rtmdb.OrderSeason, error) {
+	return nil, rtmdb.ErrNotFound
+}
+func (f *fakeTMDB) EnsureEnglish(context.Context, int, int) error { f.english++; return nil }
+
+const root = "/media/lib"
+
+func file(rel string) walk.File {
+	return walk.File{Library: "lib", Root: root, Rel: rel, Size: 1000, Mod: time.Unix(1_700_000_000, 0)}
+}
+
+func setup(t *testing.T) (*Builder, *store.Store) {
+	t.Helper()
+	box, _ := seal.New(bytes.Repeat([]byte{4}, 32))
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "o.db"), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return &Builder{DB: st, Source: &fakeTMDB{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}, st
+}
+
+func change(files ...walk.File) walk.Change {
+	titles := map[string]bool{}
+	for _, f := range files {
+		titles[f.Title()] = true
+	}
+	c := walk.Change{Library: walk.Library{ID: "lib", Folders: []string{root}}, Files: files}
+	for t := range titles {
+		c.Titles = append(c.Titles, t)
+	}
+	return c
+}
+
+var hex32 = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+func items(t *testing.T, st *store.Store) map[string]store.IndexedItem {
+	t.Helper()
+	files, err := st.IndexFiles(context.Background(), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, f := range files {
+		ids = append(ids, f.ItemID)
+	}
+	got, err := st.IndexedItems(context.Background(), ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// A film and a series are indexed from their files: the film one item
+// with its two versions; the series its series, season and episodes, each
+// episode keyed by TMDB's ID of it; new items' IDs are 32 hexadecimal
+// digits.
+func TestBuildNew(t *testing.T) {
+	ctx := context.Background()
+	b, st := setup(t)
+	b.Changed(ctx, change(file("Heat (1995)/Heat (1995) Bluray-1080p.mkv"), file("Heat (1995)/Heat (1995) Bluray-2160p.mkv"),
+		file("Dark (2017)/Season 1/Dark - S01E01 - Secrets.mkv"), file("Dark (2017)/Season 1/Dark - S01E02 - Lies.mkv")))
+	files, _ := st.IndexFiles(ctx, "", "")
+	if len(files) != 4 {
+		t.Fatalf("%d files", len(files))
+	}
+	film := files[root+"/Heat (1995)/Heat (1995) Bluray-1080p.mkv"]
+	other := files[root+"/Heat (1995)/Heat (1995) Bluray-2160p.mkv"]
+	if !hex32.MatchString(film.ItemID) || film.ItemID != other.ItemID || film.SourceID == other.SourceID || !hex32.MatchString(film.SourceID) {
+		t.Errorf("film: %+v %+v", film, other)
+	}
+	got := items(t, st)
+	if got[film.ItemID].TMDB != "949" || got[film.ItemID].Kind != "movie" {
+		t.Errorf("film item: %+v", got[film.ItemID])
+	}
+	e1 := got[files[root+"/Dark (2017)/Season 1/Dark - S01E01 - Secrets.mkv"].ItemID]
+	e2 := got[files[root+"/Dark (2017)/Season 1/Dark - S01E02 - Lies.mkv"].ItemID]
+	if e1.Kind != "episode" || e1.SeriesID == "" || e1.SeriesID != e2.SeriesID || e1.SeasonID != e2.SeasonID || e1.Episode != 1 || e2.Episode != 2 ||
+		e1.TMDB != "5001" {
+		t.Errorf("episodes: %+v %+v", e1, e2)
+	}
+	keys, _ := st.TitleKeys(ctx, []string{e1.ID, film.ItemID})
+	if keys[e1.ID] != "series/tmdb/70523/e5001" && keys[e1.ID] != "series/tmdb/70523/s1/e1" || keys[film.ItemID] != "movie/tmdb/949" {
+		t.Errorf("title keys: %v", keys)
+	}
+}
+
+// At the first build, a file Jellyfin knew keeps Jellyfin's item and
+// version, its series and season too; a rebuild keeps them; an upgraded
+// file (a new one in the same folder) keeps the film's item; files gone
+// take their items with them.
+func TestBuildKeeps(t *testing.T) {
+	ctx := context.Background()
+	b, st := setup(t)
+	jfFilm, jfSource := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	jfSeries, jfSeason, jfEp := strings.Repeat("c", 32), strings.Repeat("d", 32), strings.Repeat("e", 32)
+	one, n1 := 1, 1
+	if err := st.PutCatalog(ctx, []store.CatalogItem{
+		{ID: jfFilm, Kind: "movie", Name: "Heat", SortName: "heat", TMDB: "949", LibraryID: "lib"},
+		{ID: jfSeries, Kind: "series", Name: "Dark", SortName: "dark", TMDB: "70523", LibraryID: "lib"},
+		{ID: jfSeason, Kind: "season", Name: "Season 1", SortName: "season 1", SeriesID: jfSeries, SeasonNumber: &one, LibraryID: "lib"},
+		{ID: jfEp, Kind: "episode", Name: "Secrets", SortName: "secrets", SeriesID: jfSeries, SeasonID: jfSeason, SeasonNumber: &one,
+			EpisodeNumber: &n1, LibraryID: "lib"},
+	}, 1); err != nil {
+		t.Fatal(err)
+	}
+	filmPath := root + "/Heat (1995)/Heat (1995) Bluray-1080p.mkv"
+	epPath := root + "/Dark (2017)/Season 1/Dark - S01E01 - Secrets.mkv"
+	st.SetJellyfinFiles(ctx, []store.JellyfinFile{{Path: filmPath, ItemID: jfFilm, SourceID: jfSource, File: []byte(`{}`)},
+		{Path: epPath, ItemID: jfEp, SourceID: jfEp, File: []byte(`{}`)}})
+
+	b.Changed(ctx, change(file("Heat (1995)/Heat (1995) Bluray-1080p.mkv"), file("Dark (2017)/Season 1/Dark - S01E01 - Secrets.mkv")))
+	files, _ := st.IndexFiles(ctx, "", "")
+	if f := files[filmPath]; f.ItemID != jfFilm || f.SourceID != jfSource {
+		t.Errorf("film not kept: %+v", f)
+	}
+	if f := files[epPath]; f.ItemID != jfEp {
+		t.Errorf("episode not kept: %+v", f)
+	}
+	got := items(t, st)
+	if e := got[jfEp]; e.SeriesID != jfSeries || e.SeasonID != jfSeason {
+		t.Errorf("series or season not kept: %+v", e)
+	}
+
+	// An upgrade: another file in the film's folder, the first gone.
+	b.Changed(ctx, change(file("Heat (1995)/Heat (1995) Remux-2160p.mkv")))
+	files, _ = st.IndexFiles(ctx, "", "")
+	if f := files[root+"/Heat (1995)/Heat (1995) Remux-2160p.mkv"]; f.ItemID != jfFilm {
+		t.Errorf("an upgraded file's item: %+v", f)
+	}
+	if _, ok := files[filmPath]; ok {
+		t.Error("the replaced file stayed")
+	}
+
+	// The series' folder gone: its episode, season and series go.
+	c := walk.Change{Library: walk.Library{ID: "lib", Folders: []string{root}}, Files: []walk.File{file("Heat (1995)/Heat (1995) Remux-2160p.mkv")},
+		Titles: []string{"Dark (2017)"}}
+	b.Changed(ctx, c)
+	left, _ := st.IndexedItems(ctx, []string{jfEp, jfSeason, jfSeries, jfFilm})
+	if len(left) != 1 || left[jfFilm].ID == "" {
+		t.Errorf("left: %v", left)
+	}
+}
+
+var _ = analyse.Key
