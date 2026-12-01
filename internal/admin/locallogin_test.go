@@ -132,4 +132,12 @@ func TestLocalLoginPage(t *testing.T) {
 	if css := get("/admin/login.css").Body.String(); !strings.Contains(css, "form{box-sizing:border-box;") {
 		t.Errorf("the form's width doesn't count its padding: %s", css)
 	}
+	// The theme chosen in the panel (its switch), set before the first
+	// paint by the kit's script, served signed out too.
+	if !strings.Contains(first, `<script src="/admin/theme-head.js"></script></head>`) {
+		t.Errorf("no theme script in the head: %s", first)
+	}
+	if rec := get("/admin/theme-head.js"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "'overfin-panel-theme'") {
+		t.Errorf("the theme script signed out: %d %s", rec.Code, rec.Body.String())
+	}
 }

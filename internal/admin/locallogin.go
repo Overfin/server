@@ -68,7 +68,7 @@ func (l *localTries) failed(addr netip.Addr, now time.Time) {
 var localPage = template.Must(template.New("login").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Control panel</title><link rel="icon" href="/admin/logo.svg"><link rel="stylesheet" href="/admin/theme.css">
-<link rel="stylesheet" href="/admin/login.css"></head><body>
+<link rel="stylesheet" href="/admin/login.css"><script src="/admin/theme-head.js"></script></head><body>
 <form method="post" action="/admin/login">
 <h1>Control panel</h1>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
