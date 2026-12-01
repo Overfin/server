@@ -603,6 +603,12 @@ export function nativeVideo() {
 // picture) is kept for the app's own controls (overfin-video passes it
 // on); the app's buttons act on its player itself.
 function mediaSessionForApp(g) {
+  // Picture in picture: the app's own window, when the page asks for it
+  // (the player's button; overfin-video's requestPictureInPicture).
+  const native = nativePlayer();
+  if (g.document && typeof native?.pip === 'function') {
+    try { Object.defineProperty(g.document, 'pictureInPictureEnabled', { value: true, configurable: true }); } catch { /* left without */ }
+  }
   if (!g.navigator || 'mediaSession' in g.navigator) return;
   if (!g.MediaMetadata) {
     g.MediaMetadata = class MediaMetadata {
@@ -757,6 +763,12 @@ function nativeVideoClass(native) {
     }
     pause() { call('pause'); }
     canPlayType(type) { return call('canPlay', String(type)) || ''; }
+    // The app's picture-in-picture window (the player's button).
+    requestPictureInPicture() {
+      if (typeof native.pip !== 'function' || !this.source) return Promise.reject(new DOMException('no picture in picture', 'NotSupportedError'));
+      call('pip');
+      return Promise.resolve();
+    }
 
     // A file's audio tracks, in its order: turning one on plays it.
     get audioTracks() {
