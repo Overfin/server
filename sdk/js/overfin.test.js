@@ -1763,7 +1763,7 @@ test('placeCue gives a cue its line, position and align', () => {
 });
 
 test("Overfin's app's own player plays TrueHD and DTS as they are; a browser has them converted", async () => {
-  const decodes = ['hev1', 'hvc1', 'avc1', 'mp4a.40.2', 'ac-3', 'ec-3', 'mlpa', 'dtsc'];
+  const decodes = ['hev1', 'hvc1', 'avc1', 'mp4a.40.2', 'ac-3', 'ec-3', 'mlpa', 'dtsc', 'dtsh', 'dtsl'];
   globalThis.OverfinNative = {
     canPlay: (t) => {
       const m = /codecs="([^"]*)"/.exec(t);
@@ -1785,6 +1785,12 @@ test("Overfin's app's own player plays TrueHD and DTS as they are; a browser has
     const web = await chooseDelivery([c], chrome(), { encoders, ...noMemory });
     assert.equal(web.converts.audio, true, codec);
   }
+  // Dolby Vision with an HDR10 base (profile 8.1), in a file: the app's
+  // player plays the file (its base); a browser gets segments.
+  const dv = copy({ video: { ...hevc, codecs: 'hvc1.2.4.H153.90', bitDepth: 10, colour: { primaries: 9, transfer: 16, matrix: 9 },
+    dv: { profile: 8, level: 6, compatibility: 1 } }, audio: [{ codec: 'dts', channels: 6, language: 'fr', default: true }] });
+  const appHdr = { ...app, app: ['hdr10'], rules: { ...app.rules, hdrFromApp: true } };
+  assert.equal((await chooseDelivery([dv], appHdr, noMemory)).delivery, 'file');
   // DTS:X's own format (DTS-UHD) isn't FFmpeg's: converted in the app too.
   const uhd = copy({ video: hevc, audio: [{ codec: 'dtsuhd', channels: 8, language: 'en', default: true }] });
   assert.equal((await chooseDelivery([uhd], app, { encoders, ...noMemory })).converts.audio, true);

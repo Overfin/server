@@ -988,8 +988,9 @@ async function videoPlays(copy, env, form) {
   const dv = !!dvString && env.mse(`video/mp4; codecs="${dvString}"`) && (env.hdrScreen || (env.rules.hdrMapped && !env.rules.hdrFromApp));
   if (v.dv && !dv) {
     if (range === 'dv') return { ok: false, reason: 'picture-range' };
-    // A file keeps its Dolby Vision entry: only segments carry the base.
-    if (form === 'file') return { ok: false, reason: 'container' };
+    // A file keeps its Dolby Vision entry: only segments carry the base
+    // (Overfin's app's own player plays the file's base itself).
+    if (form === 'file' && !env.native) return { ok: false, reason: 'container' };
   }
   const tested = dv ? dvString : codecs;
   const type = `video/mp4; codecs="${tested}"`;
