@@ -16,8 +16,8 @@ stays yours and untouched.
 
 ```sh
 mkdir overfin && cd overfin
-curl -fsSLO https://raw.githubusercontent.com/overfin/server/v0.11.0/deploy/compose.yaml
-curl -fsSL -o .env https://raw.githubusercontent.com/overfin/server/v0.11.0/deploy/.env.example
+curl -fsSLO https://raw.githubusercontent.com/overfin/server/v0.12.0/deploy/compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/overfin/server/v0.12.0/deploy/.env.example
 # in compose.yaml, change /srv/media to where your films and series are;
 # in .env, set OVERFIN_LAN_ADDRESS to this machine's LAN address, then:
 docker compose up -d
