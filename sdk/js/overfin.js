@@ -602,6 +602,10 @@ function nativeVideoClass(native) {
       this.vol = 1;
       this.mute = false;
       this.auto = null;
+      // Where the next source starts (seconds): the app's player loads
+      // from there, not from 0 (a conversion asked at 0 then at the
+      // place restarts the server's conversion twice).
+      this.startAt = 0;
       this.playsInline = true;
       this.crossOrigin = null;
       this.tracksTarget = new EventTarget();
@@ -645,9 +649,11 @@ function nativeVideoClass(native) {
     set src(url) {
       const abs = new URL(String(url), globalThis.location?.href).href;
       this.source = abs;
-      this.s = { ...this.s, time: 0, duration: NaN, paused: !this.autoplay, ended: false, ready: 0, seeking: false,
+      const startMs = Math.max(0, Math.round((Number(this.startAt) || 0) * 1000));
+      this.startAt = 0;
+      this.s = { ...this.s, time: startMs, duration: NaN, paused: !this.autoplay, ended: false, ready: 0, seeking: false,
         width: 0, height: 0, buffered: 0, audio: 0, audioOn: -1, decodedAudio: 0, error: 0 };
-      call('load', abs, !!this.autoplay);
+      call('load', abs, !!this.autoplay, startMs);
       this.dispatchEvent(new Event('emptied'));
       this.dispatchEvent(new Event('loadstart'));
     }
@@ -667,6 +673,8 @@ function nativeVideoClass(native) {
     get currentTime() { return this.s.time / 1000; }
     set currentTime(seconds) {
       const ms = Math.max(0, Math.round(Number(seconds) * 1000) || 0);
+      // Where it already is (the place a source started at): nothing to do.
+      if (!this.s.seeking && Math.abs(ms - this.s.time) < 250) return;
       this.s.time = ms;
       this.s.seeking = true;
       call('seek', ms);
@@ -1779,6 +1787,8 @@ export class Player {
     } else if (pb.stream.protocol === 'hls' && !video.canPlayType('application/vnd.apple.mpegurl')) {
       throw new Error("this browser can't play HLS; load hls.js");
     } else {
+      // Overfin's app's own player starts where it's told (overfin-video's startAt).
+      if (this.env?.native) video.startAt = startAt;
       video.src = pb.stream.url;
       if (startAt) video.addEventListener('loadedmetadata', () => { video.currentTime = startAt; }, { once: true });
     }
