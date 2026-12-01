@@ -28,6 +28,9 @@ type VideoFile struct {
 	// Parts are a stacked film's files (CD1, CD2): its first is Path; 1
 	// for one file.
 	Parts int
+	// SubtitleFiles are the paths of the subtitle files beside it, by
+	// their stream index in Streams. Like Path, never logged or kept.
+	SubtitleFiles map[int]string
 }
 
 // videoFilesPage is how many items a page of VideoFiles asks for.
@@ -77,7 +80,10 @@ func (c *Client) videoFiles(ctx context.Context, admin Auth, extra url.Values, e
 					Size         int64
 					RunTimeTicks int64
 					Container    string
-					MediaStreams []MediaStream
+					MediaStreams []struct {
+						MediaStream
+						Path string
+					}
 				}
 				PartCount *int
 				Trickplay map[string]map[string]struct {
@@ -106,12 +112,21 @@ func (c *Client) videoFiles(ctx context.Context, admin Auth, extra url.Values, e
 					continue
 				}
 				f := VideoFile{ItemID: item, SourceID: source, Path: ms.Path, Size: ms.Size, RunTimeTicks: ms.RunTimeTicks,
-					Container: ms.Container, Streams: ms.MediaStreams, Parts: 1}
+					Container: ms.Container, Parts: 1}
+				for _, st := range ms.MediaStreams {
+					f.Streams = append(f.Streams, st.MediaStream)
+					if st.IsExternal && st.Type == "Subtitle" && st.Path != "" {
+						if f.SubtitleFiles == nil {
+							f.SubtitleFiles = map[int]string{}
+						}
+						f.SubtitleFiles[st.Index] = st.Path
+					}
+				}
 				if it.PartCount != nil && *it.PartCount > 1 {
 					f.Parts = *it.PartCount
 				}
-				f.NoVideo = len(ms.MediaStreams) > 0
-				for _, st := range ms.MediaStreams {
+				f.NoVideo = len(f.Streams) > 0
+				for _, st := range f.Streams {
 					if st.Type == "Video" {
 						f.NoVideo = false
 					}

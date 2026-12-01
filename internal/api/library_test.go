@@ -69,7 +69,7 @@ type fakeJellyfin struct {
 	lastQury  url.Values
 	lastToken string         // the token of the last library call
 	pgs       []byte         // the PGS track it extracts (subtitle 4)
-	stretches []string       // subtitle stretches asked of the plugin: "track from to token"
+	stretches []string       // subtitle stretches read: "track from to"
 	policy    map[string]any // the last policy set by the admin
 	// partnerSeesAll gives the second profile the same library as the
 	// first, instead of an empty one.
@@ -111,23 +111,6 @@ func (f *fakeJellyfin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			id = partnerJF
 		}
 		json.NewEncoder(w).Encode(map[string]any{"AccessToken": partnerToken, "User": map[string]string{"Id": id}})
-		return
-	case strings.HasPrefix(r.URL.Path, "/Overfin/Subtitles/"+fmt.Sprintf("%032x", 1)+"/"+fmt.Sprintf("%032x", 1)+"/"):
-		track := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-		// Overfin's plugin answers Overfin's own key alone.
-		if !strings.Contains(authz, `Token="admin"`) {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		f.stretches = append(f.stretches, track+" "+r.URL.Query().Get("from")+" "+r.URL.Query().Get("to"))
-		switch track {
-		case "3":
-			fmt.Fprint(w, "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<b>Hi</b>\n")
-		case "4":
-			w.Write(f.pgs)
-		default:
-			http.NotFound(w, r)
-		}
 		return
 	case strings.Contains(authz, `Token="admin"`):
 		switch r.Method + " " + r.URL.Path {

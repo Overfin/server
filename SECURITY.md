@@ -1073,6 +1073,19 @@ anyone. Paired servers are not trusted at all (rule 94).
      size and time, and whose first bytes sniff to a type that is probed;
      it is shaped as a probe's would be, under the same output cap, its
      error text dropped; counts only are said, never a path.
+     Stretches of subtitle tracks are read by Overfin too, from the copy's
+     file once it's checked to be the copy (its fingerprint and size), or
+     from a subtitle file beside it, opened through rule 78's checks like
+     the video: a track inside a Matroska file through the file's own
+     index, by a reader that checks every size against what holds it and
+     against fixed limits (16 MiB for the headers it reads, 64 MiB for the
+     index, 4 MiB a block, 16 MiB once inflated, 4 GiB walked, the blocks
+     kept within the stretch's output cap) and gives up on anything else;
+     anything else by ffmpeg in a child process given the checked file
+     itself as a descriptor, the file protocol only, one stream mapped.
+     Each stretch covers at most 10 minutes, within a 30-second time limit
+     and an output cap, four at once; what comes out is checked again
+     before it's served (rule 17).
 
 ### Deliveries
 

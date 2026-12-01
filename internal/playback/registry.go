@@ -129,16 +129,6 @@ func (s *Stream) Subtitle(index int) wire.SubtitleServing {
 	return wire.SubtitleServing{}
 }
 
-// JellyfinSubtitle is Jellyfin's index of a subtitle track for the plugin's
-// calls: the track's own number, or for a delivery the copy's track (s<n>)
-// as its map says; false when it has none.
-func (s *Stream) JellyfinSubtitle(index int) (int, bool) {
-	if d := s.Delivery; d != nil {
-		return d.JellyfinIndex("s" + strconv.Itoa(index))
-	}
-	return 0, false
-}
-
 // DurationMs is how long the version playing is; 0 when not known.
 func (s *Stream) DurationMs() int64 {
 	if d := s.Delivery; d != nil {

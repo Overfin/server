@@ -83,7 +83,7 @@ func (h PeerHost) Describe(ctx context.Context, peer msfp.PeerRef, copy string) 
 	}
 	var info msfp.CopyInfo
 	for _, t := range c.Facts.SubtitleTracks {
-		if _, mapped := c.Streams[t.ID]; !delivery.SubtitleServing(t.Format, mapped).Apart() {
+		if !delivery.SubtitleServing(t.Format, delivery.Readable(t, c.Streams)).Apart() {
 			info.NotApart = append(info.NotApart, t.ID)
 		}
 	}

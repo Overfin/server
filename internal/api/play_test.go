@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/previews"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/subtitles"
 )
 
 // testMaker makes exactly what it's ordered.
@@ -151,7 +153,7 @@ func playedServer(t *testing.T, o options) *played {
 		Path:         func(context.Context, string, string) (string, error) { return path, nil },
 		Libraries:    func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{libDir}), nil },
 		Fingerprint:  func(context.Context, string, string, *files.File) (string, error) { return previewsFP, nil },
-		OriginalFile: func() bool { return *p.original }}
+		OriginalFile: func() bool { return *p.original }, Subtitles: fakeSubtitles{p}}
 	o.store, o.tickets = &p.st, &p.tickets
 	// Overfin's own previews of Heat's file: one sheet.
 	pvDir := filepath.Join(dir, "previews")
@@ -592,8 +594,26 @@ func startDelivery(t *testing.T, srv *httptest.Server, device, delivery string) 
 	return s.ID
 }
 
-// A delivery's subtitles: a text track in stretches from Overfin's plugin
-// (asked with Overfin's own key, each 10 s early) or whole, rebuilt as
+// fakeSubtitles reads stretches as Overfin's reader would: track 3 is
+// text, track 4 pictures (the fake's pgs); each read noted.
+type fakeSubtitles struct{ p *played }
+
+func (f fakeSubtitles) Stretch(_ context.Context, _ *os.File, _ int64, t subtitles.Track, from, to float64, _ int) ([]byte, error) {
+	fake := f.p.fake
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	fake.stretches = append(fake.stretches, fmt.Sprintf("%d %s %s", t.Index, strconv.FormatFloat(from, 'f', -1, 64), strconv.FormatFloat(to, 'f', -1, 64)))
+	switch {
+	case t.Index == 3 && !t.Pictures && !t.External:
+		return []byte("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<b>Hi</b>\n"), nil
+	case t.Index == 4 && t.Pictures:
+		return fake.pgs, nil
+	}
+	return nil, subtitles.ErrFailed
+}
+
+// A delivery's subtitles: a text track in stretches Overfin reads (each
+// 10 s early) or whole, rebuilt as
 // WebVTT (MSFP video section 6.3); a track of pictures (PGS) as the
 // stretch itself, checked whole; DVD subtitles not served.
 func TestDeliverySubtitles(t *testing.T) {
@@ -617,7 +637,7 @@ func TestDeliverySubtitles(t *testing.T) {
 	}
 	fake.stretches = nil
 	fake.mu.Unlock()
-	// Whole: the plugin's stretches of 10 minutes over the copy's length
+	// Whole: stretches of 10 minutes over the copy's length
 	// (100 minutes), a cue shown in two of them kept once.
 	req, _ := http.NewRequest("GET", p.srv.URL+base+"subtitles/s3/whole", nil)
 	req.Header.Set("Remote-User", subject)

@@ -14,10 +14,12 @@ import (
 
 	"github.com/msfp-io/msfp-go"
 	"github.com/msfp-io/msfp-go/wire"
+	"github.com/overfin/server/internal/delivery"
 	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
+	"github.com/overfin/server/internal/subtitles"
 )
 
 // Stream serves what a playback session plays: the media file, rewritten
@@ -354,46 +356,64 @@ func subtitleSlotWithin(ctx context.Context) (func(), bool) {
 	}
 }
 
-// stretch fetches one stretch of a subtitle track (Jellyfin's index) of
-// this server's own playback from Overfin's plugin, or answers the error
-// itself (nil). The caller holds a subtitle slot. Part n is MSFP's (media
-// section 3.4): n × wire.StretchSeconds to (n + 1) × wire.StretchSeconds
-// of the video, from wire.StretchEarlyMs earlier, so a subtitle already
-// on screen when its stretch begins comes with it (the player drops the
-// doubles); the plugin reads each from there, never the whole file.
+// stretch reads one stretch of subtitle track index (s<n>) of this
+// server's own playback, or answers the error itself (nil). The caller
+// holds a subtitle slot. Part n is MSFP's (media section 3.4): n ×
+// wire.StretchSeconds to (n + 1) × wire.StretchSeconds of the video,
+// from wire.StretchEarlyMs earlier, so a subtitle already on screen when
+// its stretch begins comes with it (the player drops the doubles); each
+// is read from there, never the whole file.
 func (s Stream) stretch(w http.ResponseWriter, r *http.Request, st *playback.Stream, index, part, limit int) []byte {
-	l := s.Playback.Library
-	if l.Service == nil {
-		problem.Send(w, problem.Internal, "")
-		return nil
-	}
 	from := max(float64(part*wire.StretchSeconds)-wire.StretchEarlyMs/1000.0, 0)
 	to := float64((part + 1) * wire.StretchSeconds)
-	body, err := l.Jellyfin.SubtitleStretch(r.Context(), l.Service.Admin(), st.ItemID, st.SourceID, index, from, to, limit)
+	body, err := s.readStretch(r.Context(), st, index, from, to, limit)
 	if err != nil {
-		s.upstreamError(w, st, err)
+		s.subtitleError(w, st, err)
 		return nil
 	}
 	return body
 }
 
-// wholeWindow is how much of a track one plugin call reads for a whole
-// track: the plugin's longest stretch (10 minutes).
-const wholeWindow = 600
-
-// wholeTrack reads a whole text subtitle track (Jellyfin's index) of this
-// server's own playback, as MSFP's subtitles/<track>/whole asks (media
-// section 3.4): the plugin's stretches, each rebuilt, over the copy's
-// length, a cue that shows across two of them kept once, then the whole
-// rebuilt as a whole track (video section 6.3, MaxWholeText bytes,
-// 200,000 cues). nil and true: the error was answered; false: refused.
-// The caller holds a subtitle slot.
-func (s Stream) wholeTrack(w http.ResponseWriter, r *http.Request, st *playback.Stream, index int) ([]byte, bool) {
-	l := s.Playback.Library
-	if l.Service == nil {
-		problem.Send(w, problem.Internal, "")
-		return nil, true
+// readStretch reads a stretch of subtitle track index (s<n>) of this
+// server's own playback (delivery.Executor.SubtitleStretch).
+func (s Stream) readStretch(ctx context.Context, st *playback.Stream, index int, from, to float64, limit int) ([]byte, error) {
+	e := s.Playback.Delivery
+	if e == nil || st.Delivery == nil {
+		return nil, errNoDelivery
 	}
+	return e.SubtitleStretch(ctx, st.Delivery.Plan.Copy, "s"+strconv.Itoa(index), from, to, limit)
+}
+
+var errNoDelivery = errors.New("api: a playback without its delivery")
+
+// subtitleError answers a stretch that couldn't be read: nothing when the
+// request ended, 404 for a track or a file refused, busy for a read that
+// failed or took too long.
+func (s Stream) subtitleError(w http.ResponseWriter, st *playback.Stream, err error) {
+	refusal := delivery.AsRefusal(err)
+	switch {
+	case errors.Is(err, context.Canceled):
+	case refusal != nil && refusal.Status != http.StatusServiceUnavailable, errors.Is(err, errNoDelivery),
+		errors.Is(err, subtitles.ErrInvalid):
+		problem.Send(w, problem.NotFound, "")
+	default:
+		s.Playback.Library.Logger.Warn("subtitles couldn't be read", "playback", st.ID, "err", err)
+		problem.Send(w, problem.ServerBusy, "")
+	}
+}
+
+// wholeWindow is how much of a track one read covers for a whole track:
+// the longest stretch (10 minutes).
+const wholeWindow = subtitles.MaxLength
+
+// wholeTrack reads a whole text subtitle track (s<n>) of this server's
+// own playback, as MSFP's subtitles/<track>/whole asks (media section
+// 3.4): stretches, each rebuilt, over the copy's length, a cue that shows
+// across two of them kept once, then the whole rebuilt as a whole track
+// (video section 6.3, MaxWholeText bytes, 200,000 cues). nil and true:
+// the error was answered; false: refused. The caller holds a subtitle
+// slot.
+func (s Stream) wholeTrack(w http.ResponseWriter, r *http.Request, st *playback.Stream, index int) ([]byte, bool) {
 	length := float64(st.DurationMs()) / 1000
 	if length <= 0 {
 		return nil, false
@@ -402,9 +422,9 @@ func (s Stream) wholeTrack(w http.ResponseWriter, r *http.Request, st *playback.
 	all.WriteString("WEBVTT\n")
 	seen := map[string]bool{}
 	for from := 0.0; from < length; from += wholeWindow {
-		body, err := l.Jellyfin.SubtitleStretch(r.Context(), l.Service.Admin(), st.ItemID, st.SourceID, index, from, from+wholeWindow, wire.MaxWebVTT)
+		body, err := s.readStretch(r.Context(), st, index, from, from+wholeWindow, wire.MaxWebVTT)
 		if err != nil {
-			s.upstreamError(w, st, err)
+			s.subtitleError(w, st, err)
 			return nil, true
 		}
 		part, ok := wire.RebuildWebVTT(body)
@@ -454,8 +474,7 @@ func (s Stream) subtitles(w http.ResponseWriter, r *http.Request) {
 		s.fetchRemote(w, r, st, path)
 		return
 	}
-	jfIndex, mapped := st.JellyfinSubtitle(index)
-	if !st.Subtitle(index).Text || !mapped {
+	if !st.Subtitle(index).Text {
 		problem.Send(w, problem.NotFound, "")
 		return
 	}
@@ -467,12 +486,12 @@ func (s Stream) subtitles(w http.ResponseWriter, r *http.Request) {
 	defer free()
 	var vtt []byte
 	if whole {
-		vtt, ok = s.wholeTrack(w, r, st, jfIndex)
+		vtt, ok = s.wholeTrack(w, r, st, index)
 		if vtt == nil && ok {
 			return // answered
 		}
 	} else {
-		body := s.stretch(w, r, st, jfIndex, part, wire.MaxWebVTT)
+		body := s.stretch(w, r, st, index, part, wire.MaxWebVTT)
 		if body == nil {
 			return
 		}
@@ -490,7 +509,7 @@ func (s Stream) subtitles(w http.ResponseWriter, r *http.Request) {
 }
 
 // pictures serves one stretch of a subtitle track of pictures (PGS) as
-// Overfin's plugin copies it, once Overfin read it whole and found every
+// Overfin reads it, once it read it whole and found every
 // part of it well-formed and within its limits (SECURITY.md rule 17). The
 // player decodes and draws it: sent as opaque bytes, never as anything a
 // browser would render.
@@ -516,8 +535,7 @@ func (s Stream) pictures(w http.ResponseWriter, r *http.Request) {
 		s.fetchRemote(w, r, st, path)
 		return
 	}
-	jfIndex, mapped := st.JellyfinSubtitle(index)
-	if !st.Subtitle(index).Pictures || !mapped {
+	if !st.Subtitle(index).Pictures {
 		problem.Send(w, problem.NotFound, "")
 		return
 	}
@@ -527,7 +545,7 @@ func (s Stream) pictures(w http.ResponseWriter, r *http.Request) {
 	}
 	free = sync.OnceFunc(free)
 	defer free()
-	body := s.stretch(w, r, st, jfIndex, part, wire.MaxPGS)
+	body := s.stretch(w, r, st, index, part, wire.MaxPGS)
 	if body == nil {
 		return
 	}

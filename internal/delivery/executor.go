@@ -3,13 +3,16 @@ package delivery
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/subtitles"
 )
 
 // Executor carries out plays of the copy index's copies.
@@ -24,9 +27,22 @@ type Executor struct {
 	Libraries func(ctx context.Context) (files.Libraries, error)
 	// Fingerprint is a version's file's fingerprint (files.Cache's).
 	Fingerprint func(ctx context.Context, itemID, sourceID string, f *files.File) (string, error)
+	// SubtitleFile is where Jellyfin keeps a subtitle file beside a
+	// version (its stream index there): opened, like Path, only through
+	// Libraries' checks, never logged or kept.
+	SubtitleFile func(ctx context.Context, itemID, sourceID string, index int) (string, error)
+	// Subtitles reads stretches of subtitle tracks (a subtitles.Reader);
+	// nil: none is read.
+	Subtitles SubtitleReader
 	// OriginalFile is the operator's switch "players may get the original
 	// file" (on by default), for Overfin's own players; nil: on.
 	OriginalFile func() bool
+}
+
+// SubtitleReader reads stretches of subtitle tracks from open files
+// (subtitles.Reader).
+type SubtitleReader interface {
+	Stretch(ctx context.Context, file *os.File, size int64, t subtitles.Track, from, to float64, max int) ([]byte, error)
 }
 
 // Request is a play as the executor reads it: MSFP's play request (its
@@ -366,13 +382,6 @@ func (s *Started) Method() string { return s.Plan.Method() }
 // converted.
 func (s *Started) Transcodes() bool { return s.Plan.VideoConverted }
 
-// JellyfinIndex is Jellyfin's index of one of the copy's tracks (a<n>,
-// s<n>), for the plugin's calls; false when it isn't mapped.
-func (s *Started) JellyfinIndex(track string) (int, bool) {
-	n, ok := s.Plan.Copy.Streams[track]
-	return n, ok
-}
-
 // notApart are the subtitle formats never served apart (rule 17): DVD
 // and DVB pictures.
 var notApart = []string{"dvd_subtitle", "dvb_subtitle"}
@@ -380,9 +389,18 @@ var notApart = []string{"dvd_subtitle", "dvb_subtitle"}
 // SubtitleServing is how this server serves a subtitle track of a copy
 // apart, to its own players as to its peers: as MSFP serves its format
 // (wire.ServeSubtitle), never DVD or DVB pictures (rule 17), nor a track
-// Jellyfin's numbering doesn't map (mapped false).
-func SubtitleServing(format string, mapped bool) wire.SubtitleServing {
-	return wire.ServeSubtitle(format, "", !mapped || slices.Contains(notApart, format))
+// Overfin can't read (Readable).
+func SubtitleServing(format string, readable bool) wire.SubtitleServing {
+	return wire.ServeSubtitle(format, "", !readable || slices.Contains(notApart, format))
+}
+
+// Readable says whether Overfin can read a copy's subtitle track: one in
+// the file is (its ID is the file's stream); a file beside it, when
+// Jellyfin's list of them names it (streams, the copy's map), as it's
+// where Overfin learns its path.
+func Readable(t wire.CopySubtitle, streams map[string]int) bool {
+	_, listed := streams[t.ID]
+	return !t.External || listed
 }
 
 // SubtitleServing is how the copy's subtitle track id is served apart
@@ -392,8 +410,7 @@ func (s *Started) SubtitleServing(id string) wire.SubtitleServing {
 	if !ok {
 		return wire.SubtitleServing{}
 	}
-	_, mapped := s.JellyfinIndex(id)
-	return SubtitleServing(t.Format, mapped)
+	return SubtitleServing(t.Format, Readable(t, s.Plan.Copy.Streams))
 }
 
 // Subtitle is one of the copy's subtitle tracks, by its ID.
@@ -458,6 +475,57 @@ func (e *Executor) openCopy(ctx context.Context, c store.IndexedCopy) (*files.Fi
 		return nil, refused("file-changed")
 	}
 	return f, nil
+}
+
+// SubtitleStretch reads a stretch of one of a copy's subtitle tracks (id,
+// s<n>) between two times (seconds of the file's time), at most max
+// bytes: text as WebVTT, pictures (PGS) as a .sup stream, read by Overfin
+// itself (package subtitles). The video's file is checked to be the
+// copy's first; a track in it is its stream n (the copy's own probe's
+// numbering), a file beside it is the one Jellyfin's list names.
+func (e *Executor) SubtitleStretch(ctx context.Context, c store.IndexedCopy, id string, from, to float64, max int) ([]byte, error) {
+	var track wire.CopySubtitle
+	found := false
+	for _, t := range c.Facts.SubtitleTracks {
+		if t.ID == id {
+			track, found = t, true
+		}
+	}
+	index, err := strconv.Atoi(strings.TrimPrefix(id, "s"))
+	if !found || err != nil || !Readable(track, c.Streams) {
+		return nil, refused("track-unknown")
+	}
+	if e.Subtitles == nil {
+		return nil, refused("no-subtitle-reader")
+	}
+	f, err := e.openCopy(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	t := subtitles.Track{Index: index, Pictures: wire.ServeSubtitle(track.Format, "", false).Pictures}
+	file, size := f.File, f.Info.Size()
+	if track.External {
+		if e.SubtitleFile == nil {
+			return nil, refused("subtitle-file-unknown")
+		}
+		path, err := e.SubtitleFile(ctx, c.ItemID, c.SourceID, c.Streams[id])
+		if err != nil {
+			return nil, refused("subtitle-file-unknown")
+		}
+		libs, err := e.Libraries(ctx)
+		if err != nil {
+			return nil, busy("libraries-unknown")
+		}
+		sf, err := libs.Open(path)
+		if err != nil {
+			return nil, refused("subtitle-file-refused")
+		}
+		defer sf.Close()
+		t = subtitles.Track{External: true, Pictures: t.Pictures}
+		file, size = sf.File, sf.Info.Size()
+	}
+	return e.Subtitles.Stretch(ctx, file, size, t, from, to, max)
 }
 
 // Stop ends a delivery at its Maker; a file has nothing to stop.

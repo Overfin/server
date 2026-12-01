@@ -54,6 +54,7 @@ import (
 	"github.com/overfin/server/internal/ratings"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/subtitles"
 	"github.com/overfin/server/internal/tmdb"
 	"github.com/overfin/server/internal/watchlist"
 )
@@ -687,6 +688,20 @@ func run(logger *slog.Logger) error {
 			Fingerprint: func(ctx context.Context, item, source string, f *files.File) (string, error) {
 				return files.Cache{DB: db}.Fingerprint(ctx, item, source, f, time.Now())
 			},
+			SubtitleFile: func(ctx context.Context, item, source string, index int) (string, error) {
+				f, err := sh.jf.VideoFileOf(ctx, gw.adminAuth(), item, source)
+				if err != nil {
+					return "", err
+				}
+				path, ok := f.SubtitleFiles[index]
+				if !ok {
+					return "", errors.New("overfin: no such subtitle file")
+				}
+				return path, nil
+			},
+			// Subtitles are read by Overfin itself, with the image's ffmpeg
+			// where its Matroska reader doesn't.
+			Subtitles: subtitles.Reader{FFmpeg: os.Getenv("JELLYFIN_FFMPEG")},
 		}
 	}
 	sh.texts = catalog.NewTexts(func(language string) catalog.TitleSource { return gw.textSource(language) }, db, logger,
