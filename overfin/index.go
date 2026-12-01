@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	rtmdb "github.com/C0PT3R/reelid/tmdb"
@@ -111,9 +112,15 @@ func indexedVersions(ctx context.Context, db *store.Store) ([]jellyfin.VideoFile
 	return out, nil
 }
 
-// indexedFiles lists the index's versions for a keeper.
-func indexedFiles(db *store.Store) func(ctx context.Context, each func(jellyfin.VideoFile) bool) error {
+// indexedFiles lists the index's versions for a keeper, once the
+// libraries' first walk is over (ready): none before, so a keeper never
+// takes the files of a library not indexed yet for gone (a first index
+// is built a library at a time, and a keeper forgets what isn't listed).
+func indexedFiles(db *store.Store, ready *atomic.Bool) func(ctx context.Context, each func(jellyfin.VideoFile) bool) error {
 	return func(ctx context.Context, each func(jellyfin.VideoFile) bool) error {
+		if !ready.Load() {
+			return nil
+		}
 		vs, err := indexedVersions(ctx, db)
 		if err != nil {
 			return err

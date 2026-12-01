@@ -612,6 +612,9 @@ func run(logger *slog.Logger) error {
 	// The libraries' folders, as Jellyfin lists them: the only files the
 	// backend reads (rule 78).
 	libraryFolders := libraryFolders(db)
+	// Whether the libraries' first walk is over: the keepers read the
+	// index's files only then (indexedFiles).
+	var indexReady atomic.Bool
 	if ownPreviews() {
 		st, err := previews.NewStore(filepath.Join(filepath.Dir(cfg.Storage.Path), "previews"))
 		if err != nil {
@@ -619,7 +622,7 @@ func run(logger *slog.Logger) error {
 		}
 		sh.previews = &previews.Keeper{Store: st, DB: db, Format: previews.Default, Every: 10 * time.Minute, Logger: logger,
 			JellyfinData: os.Getenv("JELLYFIN_DATA_DIR"), On: db.Previews,
-			Files:     indexedFiles(db),
+			Files:     indexedFiles(db, &indexReady),
 			Libraries: libraryFolders,
 			Hardware: func(ctx context.Context) []string {
 				family, device, err := db.Transcoding(ctx)
@@ -648,7 +651,7 @@ func run(logger *slog.Logger) error {
 	if ownPreviews() {
 		ffmpeg := os.Getenv("JELLYFIN_FFMPEG")
 		sh.marks = &marks.Keeper{DB: db, Every: 10 * time.Minute, Logger: logger, On: db.Marks,
-			Files:     indexedFiles(db),
+			Files:     indexedFiles(db, &indexReady),
 			Libraries: libraryFolders,
 			Busy:      func() bool { return sh.tickets.Transcodes() > 0 },
 			GPU: func(ctx context.Context) string {
@@ -683,7 +686,7 @@ func run(logger *slog.Logger) error {
 		sh.copies = &copies.Keeper{DB: db, CopyKey: sh.keys.CopyID, EtagKey: sh.keys.Etag, Every: 30 * time.Minute, Logger: logger,
 			Prober: &describe.Prober{FFprobe: filepath.Join(filepath.Dir(os.Getenv("JELLYFIN_FFMPEG")), "ffprobe"), Frames: true,
 				Nice: 19}, // the lowest priority
-			Files:     indexedFiles(db),
+			Files:     indexedFiles(db, &indexReady),
 			Libraries: libraryFolders, Layout: layout}
 		// Plays of those copies: the file from disk, or Jellyfin's
 		// transcoder through the companion plugin (package delivery).
@@ -807,6 +810,18 @@ func run(logger *slog.Logger) error {
 			}()
 		}}
 	walker := &walk.Walker{Every: 20 * time.Minute, Settle: time.Minute, Logger: logger, Changed: cat.Changed,
+		Walked: func() {
+			indexReady.Store(true)
+			if sh.copies != nil {
+				sh.copies.Wake()
+			}
+			if sh.previews != nil {
+				sh.previews.Wake()
+			}
+			if sh.marks != nil {
+				sh.marks.Wake()
+			}
+		},
 		Libraries: func(ctx context.Context) ([]walk.Library, error) {
 			libs, err := db.MediaLibraries(ctx)
 			if err != nil {

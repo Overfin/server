@@ -65,6 +65,9 @@ type Walker struct {
 	Libraries func(ctx context.Context) ([]Library, error)
 	// Changed is told of each library whose files changed, one at a time.
 	Changed func(ctx context.Context, c Change)
+	// Walked is told once, when the first walk is over: every library's
+	// files then told to Changed (nil: not told).
+	Walked func()
 	// Every is how often the folders are walked (the events' safety net);
 	// Settle, how long a file must stay unchanged to be counted.
 	Every, Settle time.Duration
@@ -126,6 +129,7 @@ func (w *Walker) Run(ctx context.Context) {
 		go ev.read(ctx, w.Wake)
 	}
 	last := time.Time{}
+	walked := false
 	for {
 		if ctx.Err() != nil {
 			return
@@ -136,6 +140,10 @@ func (w *Walker) Run(ctx context.Context) {
 			err = w.walk(ctx)
 			if err == nil {
 				last = w.clock()
+				if !walked && w.Walked != nil {
+					w.Walked()
+				}
+				walked = true
 			}
 		} else {
 			err = w.dirty(ctx)

@@ -149,3 +149,29 @@ func TestStillFirst(t *testing.T) {
 		t.Fatal("not counted once still")
 	}
 }
+
+// Walked is told once, after the first walk's changes were told.
+func TestWalked(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "Heat (1995)", "Heat.mkv"), true)
+	changes := make(chan Change, 10)
+	w := newWalker(root, changes)
+	walked := make(chan int, 10)
+	w.Walked = func() { walked <- len(changes) }
+	w.Every = 100 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.Run(ctx)
+	select {
+	case n := <-walked:
+		if n != 1 {
+			t.Errorf("walked before the change was told: %d told", n)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("walked not told")
+	}
+	time.Sleep(time.Second)
+	if len(walked) != 0 {
+		t.Error("walked told again")
+	}
+}
