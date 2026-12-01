@@ -31,14 +31,8 @@ const maxResponse = 4 << 20 // 4 MiB
 type Client struct {
 	base    atomic.Pointer[url.URL]
 	http    *http.Client
-	index   *http.Client // the companion plugin's index pages, slower than other calls
 	version string
 }
-
-// indexTimeout bounds one page of the companion plugin's index. A page of
-// 1,000 items can take Jellyfin over 15 seconds, more just after it starts
-// with its caches empty, and one page timing out fails the whole reading.
-const indexTimeout = 2 * time.Minute
 
 // New returns a client for the Jellyfin server at baseURL. version is
 // Overfin's own version, reported to Jellyfin as the client version.
@@ -48,7 +42,6 @@ func New(baseURL, version string) (*Client, error) {
 	c := &Client{
 		version: version,
 		http:    &http.Client{Timeout: 15 * time.Second, CheckRedirect: noRedirect},
-		index:   &http.Client{Timeout: indexTimeout, CheckRedirect: noRedirect},
 	}
 	if err := c.SetURL(baseURL); err != nil {
 		return nil, err

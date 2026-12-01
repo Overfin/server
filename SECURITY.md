@@ -1082,7 +1082,11 @@ anyone. Paired servers are not trusted at all (rule 94).
      itself as a descriptor, the file protocol only, one stream mapped.
      Each stretch covers at most 10 minutes, within a 30-second time limit
      and an output cap, four at once; what comes out is checked again
-     before it's served (rule 17). A frame of an episode TMDB has no
+     before it's served (rule 17). The index is Overfin's own: its walk
+     of its libraries' folders reads names, sizes and dates only (file
+     events, and a walk now and then), never a file's content; reelid
+     identifies the files from their paths and Overfin's own TMDB data.
+     A frame of an episode TMDB has no
      picture for is taken the same way: ffmpeg given the checked file
      as a descriptor, the file protocol only, the first video stream,
      one frame at most 1920 pixels wide, within 30 seconds and 10 MiB,

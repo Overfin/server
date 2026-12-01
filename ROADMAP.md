@@ -957,7 +957,7 @@ nothing beyond what that needs.
   Started: it's required and shipped in the backend's image. It only
   shrinks: subtitles in stretches of two minutes, read from that point of
   the file (text and PGS), and episode frames started there and are now
-  Overfin's own. It keeps the index's reads and deliveries.
+  Overfin's own, and so is the index (its own walk of its libraries, identified by reelid). It keeps deliveries only.
 - **Example clients**, beside overfin-web: small sites in common
   frameworks, showing how to build on the API and the SDK.
 - ~~**Custom categories**~~ Done, first step (0.6): the operator makes
