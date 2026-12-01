@@ -594,7 +594,28 @@ export function nativeVideo() {
   const g = globalThis;
   if (!native || !g.customElements || !g.HTMLElement) return '';
   if (!g.customElements.get(NATIVE_TAG)) g.customElements.define(NATIVE_TAG, nativeVideoClass(native));
+  mediaSessionForApp(g);
   return NATIVE_TAG;
+}
+
+// mediaSessionForApp gives the page a Media Session where Android's
+// WebView has none: what the page sets (the title, series and episode,
+// picture) is kept for the app's own controls (overfin-video passes it
+// on); the app's buttons act on its player itself.
+function mediaSessionForApp(g) {
+  if (!g.navigator || 'mediaSession' in g.navigator) return;
+  if (!g.MediaMetadata) {
+    g.MediaMetadata = class MediaMetadata {
+      constructor(init = {}) {
+        this.title = String(init.title ?? '');
+        this.artist = String(init.artist ?? '');
+        this.album = String(init.album ?? '');
+        this.artwork = (init.artwork || []).map((a) => ({ ...a, src: new URL(String(a.src), g.location?.href).href }));
+      }
+    };
+  }
+  const session = { metadata: null, playbackState: 'none', setActionHandler() {}, setPositionState() {} };
+  try { Object.defineProperty(g.navigator, 'mediaSession', { value: session, configurable: true }); } catch { /* left without */ }
 }
 
 // nativeVideoClass is the element's class: its state is what the app last
@@ -641,6 +662,15 @@ function nativeVideoClass(native) {
     heard(report) {
       if (!report || !this.source) return;
       Object.assign(this.s, report.state || {});
+      // The page's Media Session (the title, series and episode, picture
+      // the site sets): the app's own controls show it (its notification,
+      // the lock screen).
+      const m = globalThis.navigator?.mediaSession?.metadata;
+      const meta = m ? JSON.stringify({ title: m.title || '', artist: m.artist || '', album: m.album || '', artwork: m.artwork?.[0]?.src || '' }) : '{}';
+      if (meta !== this.meta && typeof native.metadata === 'function') {
+        this.meta = meta;
+        call('metadata', meta);
+      }
       for (const name of report.events || []) {
         this.dispatchEvent(new Event(name));
         // Subtitles: the element's tracks aren't a media element's, so
