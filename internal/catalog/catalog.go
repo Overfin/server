@@ -15,11 +15,9 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/identify"
 	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/store"
@@ -134,12 +132,6 @@ func (s *Sync) step(ctx context.Context) error {
 			return err
 		}
 		s.generation, s.since = ch.Generation, ch.Last
-		// Then the skip markers, apart: they cost the plugin most of a
-		// full read, and the titles are served meanwhile with those kept.
-		// A failure leaves those kept; the feed brings later changes.
-		if err := s.Segments(ctx); err != nil && ctx.Err() == nil {
-			s.Logger.Error("catalog: reading media segments failed", "err", err)
-		}
 		return nil
 	}
 	for {
@@ -209,45 +201,6 @@ func (s *Sync) Full(ctx context.Context) error {
 	s.Logger.Info("catalog: the library was read", "titles", n, "removed", len(unseen),
 		"seconds", s.clock().Sub(start).Round(100*time.Millisecond).Seconds())
 	s.notify()
-	return nil
-}
-
-// segmentsPageSize is how many films and episodes one page of segments
-// holds.
-const segmentsPageSize = 500
-
-// Segments reads every film's and episode's skip markers and keeps those
-// of the items the index has.
-func (s *Sync) Segments(ctx context.Context) error {
-	start := s.clock()
-	n, after := 0, ""
-	// The time kept spent in the database, apart from the plugin's.
-	var kept time.Duration
-	for {
-		page, err := s.Jellyfin.SegmentsPage(ctx, s.Admin(), after, segmentsPageSize)
-		if err != nil {
-			return err
-		}
-		items := map[string]map[string][]wire.CopySegment{}
-		for _, it := range page.Items {
-			if id, err := jellyfin.NormalizeID(it.Id); err == nil {
-				items[id] = segments(it.Segments)
-			}
-		}
-		w := time.Now()
-		if err := s.Store.PutSegments(ctx, items); err != nil {
-			return err
-		}
-		kept += time.Since(w)
-		n += len(items)
-		if page.Next == "" || page.Next == after {
-			break
-		}
-		after = page.Next
-	}
-	s.Logger.Info("catalog: media segments were read", "items", n,
-		"seconds", s.clock().Sub(start).Round(100*time.Millisecond).Seconds(),
-		"keeping_seconds", kept.Round(100*time.Millisecond).Seconds())
 	return nil
 }
 
@@ -487,10 +440,6 @@ func convert(raw jellyfin.IndexItem) (store.CatalogItem, bool) {
 	// title's sources; once Overfin read its file, its copies' instead
 	// (package copies).
 	it.AudioLanguages, it.AudioTags, it.SubtitleTags = tracks.Languages(raw.MediaStreams)
-	// Its skip markers by version, when the plugin sends them.
-	if raw.Segments != nil {
-		it.SegmentsRead, it.Segments = true, segments(raw.Segments)
-	}
 	it.PrimaryTag = matching(imageTag, raw.ImageTags["Primary"])
 	it.ThumbTag = matching(imageTag, raw.ImageTags["Thumb"])
 	if len(raw.BackdropImageTags) > 0 {
@@ -517,21 +466,4 @@ func matching(re *regexp.Regexp, s string) string {
 		return s
 	}
 	return ""
-}
-
-// segments are the plugin's skip markers (Jellyfin's media segments) as
-// MSFP's, by media source: kinds in lower case, Unknown left out, each
-// ending after it starts.
-func segments(raw []jellyfin.IndexSegment) map[string][]wire.CopySegment {
-	out := map[string][]wire.CopySegment{}
-	for _, sg := range raw {
-		source, err := jellyfin.NormalizeID(sg.SourceId)
-		kind := strings.ToLower(sg.Type)
-		if err != nil || kind == "" || kind == "unknown" || !wire.Token(kind) || sg.StartTicks < 0 || sg.EndTicks <= sg.StartTicks ||
-			len(out[source]) == wire.MaxSegments {
-			continue
-		}
-		out[source] = append(out[source], wire.CopySegment{Kind: kind, StartMs: sg.StartTicks / 10_000, EndMs: sg.EndTicks / 10_000})
-	}
-	return out
 }

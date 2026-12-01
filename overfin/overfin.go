@@ -40,10 +40,10 @@ import (
 	"github.com/overfin/server/internal/gpu"
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/imdb"
-	"github.com/overfin/server/internal/introskipper"
 	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/keys"
 	"github.com/overfin/server/internal/link"
+	"github.com/overfin/server/internal/marks"
 	"github.com/overfin/server/internal/notices"
 	"github.com/overfin/server/internal/oidc"
 	"github.com/overfin/server/internal/outbound"
@@ -460,7 +460,7 @@ func run(logger *slog.Logger) error {
 	cfg.Jellyfin.URL, cfg.Secrets.JellyfinAdminKey = url, key
 	// The Jellyfin settings Overfin needs are its own (rule 113): set back
 	// on every start, and as soon as Overfin has its Jellyfin, so the
-	// setup wizard's steps (Intro Skipper restarts Jellyfin) run with them.
+	// setup wizard's steps run with them.
 	if haveJellyfin {
 		ownSettings(ctx, db, url, key, logger)
 	}
@@ -477,15 +477,6 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	// Intro Skipper's installs: on the Jellyfin the setup wizard has, then
-	// on the gateway's.
-	skipper := &introskipper.Installer{Logger: logger, Jellyfin: func() (*jellyfin.Client, jellyfin.Auth, bool) {
-		if cfg.Jellyfin.URL == "" || cfg.Secrets.JellyfinAdminKey == "" {
-			return nil, jellyfin.Auth{}, false
-		}
-		jf, err := jellyfin.New(cfg.Jellyfin.URL, Version)
-		return jf, jellyfin.Auth{Token: cfg.Secrets.JellyfinAdminKey, DeviceID: "overfin-admin"}, err == nil
-	}}
 	if !haveJellyfin || !haveAdmin {
 		done := make(chan struct{})
 		// Private addresses only (the panel's listener): no code.
@@ -523,13 +514,6 @@ func run(logger *slog.Logger) error {
 					return "", err
 				}
 				return "TMDB takes the token.", nil
-			}
-		}
-		// Intro Skipper, unless it's there.
-		setup.IntroSkipper = skipper
-		if haveJellyfin {
-			if st, err := skipper.Look(ctx); err != nil || st.Installed {
-				setup.IntroSkipper = nil
 			}
 		}
 		if !haveAdmin {
@@ -651,7 +635,36 @@ func run(logger *slog.Logger) error {
 			Maker: previews.Maker{FFmpeg: os.Getenv("JELLYFIN_FFMPEG"), Busy: func() bool { return sh.tickets.Transcodes() > 0 }},
 			// New sets reach players through the copies: their layouts put
 			// on now, not at the copy index's next pass.
-			Made: func() { sh.copies.Wake() }}
+			Made: func() {
+				sh.copies.Wake()
+				if sh.marks != nil {
+					sh.marks.Wake()
+				}
+			}}
+	}
+	// Intros, recaps and end credits, marked by Overfin with reelmark
+	// (package marks), by file, in the background, paused while anything
+	// is being converted; reelmark's reads kept beside the database.
+	if ownPreviews() {
+		ffmpeg := os.Getenv("JELLYFIN_FFMPEG")
+		sh.marks = &marks.Keeper{DB: db, Every: 10 * time.Minute, Logger: logger, On: db.Marks,
+			Files: func(ctx context.Context, each func(jellyfin.VideoFile) bool) error {
+				return sh.jf.VideoFiles(ctx, gw.adminAuth(), each)
+			},
+			Libraries: libraryFolders,
+			Busy:      func() bool { return sh.tickets.Transcodes() > 0 },
+			GPU: func(ctx context.Context) string {
+				family, _, err := db.Transcoding(ctx)
+				if f, ok := gpu.Find(family); err == nil && ok && f.Mode == "nvenc" {
+					return "cuda"
+				}
+				return ""
+			},
+			FFmpeg: ffmpeg, FFprobe: filepath.Join(filepath.Dir(ffmpeg), "ffprobe"),
+			CacheDir: filepath.Join(filepath.Dir(cfg.Storage.Path), "marks")}
+		if sh.previews != nil {
+			sh.marks.Previews = sh.previews.Store
+		}
 	}
 	// The copy index: every version as an MSFP copy, its file's headers
 	// read by Overfin with the image's ffprobe, in a pass of its own
@@ -727,6 +740,9 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if sh.marks != nil {
+		go sh.marks.Run(ctx) // so does it
+	}
 	if sh.previews != nil {
 		go sh.previews.Run(ctx) // it asks Jellyfin with the gateway's key
 	}
@@ -739,7 +755,6 @@ func run(logger *slog.Logger) error {
 		// otherwise.
 		go clearDeliveries(ctx, sh.delivery, logger)
 	}
-	skipper.Jellyfin = func() (*jellyfin.Client, jellyfin.Auth, bool) { return sh.jf, gw.adminAuth(), true }
 	// The service account follows the configuration's admin key.
 	sh.service.Provisioner = gw.Provisioner
 	site.set(gw)
@@ -812,7 +827,7 @@ func run(logger *slog.Logger) error {
 	// Overfin with the image's ffmpeg, from the main version's file
 	// (the one whose ID is the item's), opened through the libraries'
 	// checks.
-	go (&catalog.EpisodeFrames{Store: db, Jellyfin: sh.jf, Images: sh.images, Logger: logger, Every: time.Hour,
+	go (&catalog.EpisodeFrames{Store: db, Images: sh.images, Logger: logger, Every: time.Hour,
 		Frame: func(ctx context.Context, item string, at float64) ([]byte, error) {
 			id, err := jellyfin.NormalizeID(item)
 			if err != nil {
@@ -839,10 +854,6 @@ func run(logger *slog.Logger) error {
 				}
 			}
 			return previews.Frame(ctx, os.Getenv("JELLYFIN_FFMPEG"), file.File, at, hdr)
-		},
-		Service: func(ctx context.Context) (jellyfin.Auth, error) {
-			a, _, err := sh.service.Auth(ctx)
-			return a, err
 		}}).Run(ctx)
 	go sh.notices.Run(ctx)
 
@@ -850,7 +861,7 @@ func run(logger *slog.Logger) error {
 	// addresses only; the site's accounts never open it.
 	{
 		p := &admin.Panel{Version: Version, Features: gw, Modules: gw, Jellyfin: gw, Libraries: newLibraries(gw), Transcoding: gw, Catalog: cat, Logger: logger,
-			TMDB: func() bool { return gw.tmdbSource() != nil }, TMDBTokens: gw, IntroSkipper: skipper,
+			TMDB: func() bool { return gw.tmdbSource() != nil }, TMDBTokens: gw,
 			Engine:     sh.fed.current,
 			Uncallable: gw,
 			// A new language: artwork and discovery's lists, read again now.
@@ -864,6 +875,9 @@ func run(logger *slog.Logger) error {
 			p.People, p.Mail = gw, gw
 		}
 		p.OwnPreviews = sh.previews != nil
+		if sh.marks != nil {
+			p.Marks = gw
+		}
 		// Each film's and series' rank on the server, by its value, for
 		// title pages and the Rank sort.
 		go p.KeepRanks(ctx, 10*time.Minute)

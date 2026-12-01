@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
@@ -37,9 +36,6 @@ type library struct {
 	last       int64
 	token      string
 	pages      int // index pages read
-	// segments are the films' and episodes' skip markers, by ID, as
-	// /Overfin/Segments lists them.
-	segments map[string][]map[string]any
 }
 
 func (l *library) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -88,21 +84,6 @@ func (l *library) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			out = append(out, l.items[i])
-		}
-		json.NewEncoder(w).Encode(map[string]any{"Items": out, "Next": next})
-	case r.URL.Path == "/Overfin/Segments":
-		limit, _ := strconv.Atoi(q.Get("limit"))
-		var out []map[string]any
-		next := ""
-		for _, i := range slices.Sorted(maps.Keys(l.segments)) {
-			if after := q.Get("after"); after != "" && i <= after {
-				continue
-			}
-			if len(out) == limit {
-				next = out[len(out)-1]["Id"].(string)
-				break
-			}
-			out = append(out, map[string]any{"Id": i, "Segments": l.segments[i]})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"Items": out, "Next": next})
 	default:
@@ -272,36 +253,6 @@ func TestFullPages(t *testing.T) {
 	}
 }
 
-// Skip markers are read apart, after a full read, page by page: those of
-// items the index has are kept, an empty list drops those kept, and those
-// of items it doesn't have are skipped.
-func TestSegmentsAfterFull(t *testing.T) {
-	s, lib, st, _ := setup(t)
-	ctx := context.Background()
-	lib.segments = map[string][]map[string]any{}
-	for n := 1; n <= segmentsPageSize+2; n++ {
-		lib.add(n, map[string]any{"Type": "Movie", "Name": "Film " + strconv.Itoa(n)})
-		lib.segments[id(n)] = []map[string]any{{"SourceId": id(n), "Type": "Intro", "StartTicks": 0, "EndTicks": 600_000_000}}
-	}
-	lib.segments[id(9999)] = []map[string]any{{"SourceId": id(9999), "Type": "Intro", "StartTicks": 0, "EndTicks": 1}}
-	if err := s.step(ctx); err != nil {
-		t.Fatal(err)
-	}
-	for _, n := range []int{1, segmentsPageSize + 2} {
-		got, err := st.CopySegments(ctx, id(n), id(n))
-		if err != nil || len(got) != 1 || got[0] != (wire.CopySegment{Kind: "intro", EndMs: 60_000}) {
-			t.Errorf("film %d: %+v, %v", n, got, err)
-		}
-	}
-	lib.segments[id(1)] = nil
-	if err := s.Segments(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := st.CopySegments(ctx, id(1), id(1)); got != nil {
-		t.Errorf("dropped: %+v", got)
-	}
-}
-
 func TestConvert(t *testing.T) {
 	it, ok := convert(jellyfin.IndexItem{RawItem: jellyfin.RawItem{Id: id(1), Type: "Movie", Name: "<script>x</script>Heat",
 		ProviderIds: map[string]string{"Tmdb": "949; DROP", "Imdb": "tt0113277"}},
@@ -345,22 +296,6 @@ func TestConvert(t *testing.T) {
 		{Type: "Audio", Language: "eng"}, {Type: "Subtitle", Language: "spa"}, {Type: "Audio", Language: "und"}}}})
 	if !slices.Equal(it.AudioLanguages, []string{"fr", "en"}) {
 		t.Errorf("audio %v", it.AudioLanguages)
-	}
-	// Skip markers, when the plugin sends them: by version, MSFP's kinds,
-	// Unknown and empty ones left out; none sent, none read.
-	if it.SegmentsRead {
-		t.Error("segments read when none were sent")
-	}
-	it, _ = convert(jellyfin.IndexItem{RawItem: jellyfin.RawItem{Id: id(1), Type: "Movie", Name: "Dune"}, Segments: []jellyfin.IndexSegment{
-		{SourceId: id(1), Type: "Intro", StartTicks: 0, EndTicks: 600_000_000},
-		{SourceId: id(2), Type: "Outro", StartTicks: 1_000_000_000, EndTicks: 1_200_000_000},
-		{SourceId: id(1), Type: "Unknown", StartTicks: 0, EndTicks: 10},
-		{SourceId: id(1), Type: "Recap", StartTicks: 50, EndTicks: 50},
-		{SourceId: "not an ID", Type: "Intro", StartTicks: 0, EndTicks: 10},
-	}})
-	if !it.SegmentsRead || len(it.Segments) != 2 || len(it.Segments[id(1)]) != 1 || it.Segments[id(1)][0] != (wire.CopySegment{Kind: "intro", EndMs: 60_000}) ||
-		it.Segments[id(2)][0].Kind != "outro" {
-		t.Errorf("segments: %+v", it.Segments)
 	}
 }
 

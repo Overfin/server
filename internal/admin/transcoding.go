@@ -171,3 +171,38 @@ func (p *Panel) setPreviews(w http.ResponseWriter, r *http.Request, s *session) 
 	p.Logger.Info("seek-bar previews set in the control panel", "on", req.On)
 	writeJSON(w, http.StatusOK, previewsJSON{On: req.On, Own: p.OwnPreviews})
 }
+
+// marksJSON is whether Overfin marks intros, recaps and end credits.
+type marksJSON struct {
+	On bool `json:"on"`
+}
+
+func (p *Panel) marks(w http.ResponseWriter, r *http.Request, s *session) {
+	if p.Marks == nil {
+		http.NotFound(w, r)
+		return
+	}
+	on, err := p.Marks.Marks(r.Context())
+	if err != nil {
+		p.upstreamProblem(w, err, "reading whether marks are made")
+		return
+	}
+	writeJSON(w, http.StatusOK, marksJSON{On: on})
+}
+
+func (p *Panel) setMarks(w http.ResponseWriter, r *http.Request, s *session) {
+	if p.Marks == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req marksJSON
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := p.Marks.SetMarks(r.Context(), req.On); err != nil {
+		p.upstreamProblem(w, err, "turning marks on or off")
+		return
+	}
+	p.Logger.Info("marks set in the control panel", "on", req.On)
+	writeJSON(w, http.StatusOK, marksJSON{On: req.On})
+}

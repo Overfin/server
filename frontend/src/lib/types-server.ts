@@ -87,10 +87,8 @@ export interface Languages {
   default: string;
 }
 
-export interface IntroSkipper {
-  version: string;
-  status: { installed: boolean; version?: string; state?: string };
-  progress: { running: boolean; step?: string; error?: string };
+export interface Marks {
+  on: boolean;
 }
 
 export interface MailTemplates {

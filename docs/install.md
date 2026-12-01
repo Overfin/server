@@ -49,7 +49,7 @@ library's folders are then the paths after the colon:
 **2. Set it up from your LAN.** Open `http://<the machine's LAN address>:8081`. The setup
 wizard asks, one step at a time: the default language, a TMDB token (free;
 the wizard says how to get one; for now the site can't be used without
-it), Intro Skipper (optional), a username and a password
+it), a username and a password
 for the control panel, and your email and a password, for you, the site's
 first admin. The wizard and the control panel answer private addresses
 only (your LAN, a VPN). That check reads the address a connection comes

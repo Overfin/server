@@ -19,8 +19,8 @@ func TestFromEnv(t *testing.T) {
 }
 
 // The plugin the image ships becomes the only version of it among
-// Jellyfin's plugins; other plugins, and Jellyfin's own file in the
-// plugin's folder, stay.
+// Jellyfin's plugins; Intro Skipper goes (Overfin marks intros itself);
+// other plugins, and Jellyfin's own file in the plugin's folder, stay.
 func TestInstallPlugin(t *testing.T) {
 	j := Jellyfin{PluginShipped: t.TempDir(), DataDir: t.TempDir()}
 	os.MkdirAll(filepath.Join(j.PluginShipped, "0.2.0"), 0o700)
@@ -28,6 +28,7 @@ func TestInstallPlugin(t *testing.T) {
 	plugins := filepath.Join(j.DataDir, "plugins")
 	os.MkdirAll(filepath.Join(plugins, "Overfin_0.1.0.0"), 0o700)
 	os.MkdirAll(filepath.Join(plugins, "Intro Skipper_12.0.5.0"), 0o700)
+	os.MkdirAll(filepath.Join(plugins, "Other_1.0.0.0"), 0o700)
 	v, err := j.InstallPlugin()
 	if err != nil || v != "0.2.0" {
 		t.Fatalf("%q %v", v, err)
@@ -38,7 +39,10 @@ func TestInstallPlugin(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(plugins, "Overfin_0.1.0.0")); err == nil {
 		t.Error("the former version stayed")
 	}
-	if _, err := os.Stat(filepath.Join(plugins, "Intro Skipper_12.0.5.0")); err != nil {
+	if _, err := os.Stat(filepath.Join(plugins, "Intro Skipper_12.0.5.0")); err == nil {
+		t.Error("Intro Skipper stayed")
+	}
+	if _, err := os.Stat(filepath.Join(plugins, "Other_1.0.0.0")); err != nil {
 		t.Error("another plugin was removed")
 	}
 	// Jellyfin's meta.json stays across starts.

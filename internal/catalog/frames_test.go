@@ -14,11 +14,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/seal"
@@ -46,26 +46,27 @@ func frameJPEG(t *testing.T, v uint8, ramp bool) []byte {
 	return b.Bytes()
 }
 
-// framesJellyfin is a fake Jellyfin with an item's intro, and Overfin's
-// frames (frame): one by the moment asked (seconds, rounded down), and
-// the moments asked, in order.
+// framesJellyfin is Overfin's frames (frame), for tests: one by the
+// moment asked (seconds, rounded down), and the moments asked, in order;
+// as a server, a Jellyfin with nothing (the images' pipeline's).
 type framesJellyfin struct {
 	mu     sync.Mutex
-	frames map[int][]byte // by second; missing: 404
-	intro  *jellyfin.Segment
+	frames map[int][]byte // by second; missing: none
 	asked  []int
 }
 
-func (j *framesJellyfin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case strings.HasPrefix(r.URL.Path, "/MediaSegments/"):
-		var items []jellyfin.Segment
-		if j.intro != nil {
-			items = append(items, *j.intro)
-		}
-		json.NewEncoder(w).Encode(map[string]any{"Items": items})
-	default:
-		http.NotFound(w, r)
+func (j *framesJellyfin) ServeHTTP(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }
+
+// setIntro gives an episode's main version these marks.
+func setIntro(t *testing.T, st *store.Store, item string, segs ...wire.CopySegment) {
+	t.Helper()
+	ctx := context.Background()
+	if err := st.PutCatalog(ctx, []store.CatalogItem{{ID: item, Kind: "episode", Name: "E", SortName: "e"}}, 1); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(append([]wire.CopySegment{}, segs...))
+	if err := st.PutVersionMarks(ctx, string(b), []store.Version{{ItemID: item, SourceID: item}}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -103,20 +104,19 @@ func framesSetup(t *testing.T, j *framesJellyfin) (*EpisodeFrames, *store.Store)
 	t.Cleanup(func() { db.Close() })
 	framesDB[st] = db
 	return &EpisodeFrames{
-		Store: st, Jellyfin: jf, Images: images.New(jf, 1<<20),
-		Frame:   j.frame,
-		Service: func(context.Context) (jellyfin.Auth, error) { return jellyfin.Auth{Token: "svc", DeviceID: "s"}, nil },
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)), Every: time.Hour,
+		Store: st, Images: images.New(jf, 1<<20),
+		Frame:  j.frame,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Every: time.Hour,
 	}, st
 }
 
 // The moments: 30 s after a marked intro, else a fifth of the way; then
-// a third and half. An intro ending too late, an unknown length and no
-// service account each fall back.
+// a third and half. An intro ending too late and an unknown length each
+// fall back.
 func TestFrameMoments(t *testing.T) {
 	ctx := context.Background()
 	j := &framesJellyfin{}
-	f, _ := framesSetup(t, j)
+	f, st := framesSetup(t, j)
 	c := store.FrameCandidate{TitleKey: "series/tmdb/1/e2", Item: id(7), Runtime: 30 * time.Minute}
 	want := func(got []time.Duration, w ...time.Duration) {
 		t.Helper()
@@ -131,27 +131,25 @@ func TestFrameMoments(t *testing.T) {
 	}
 	want(f.moments(ctx, c), 6*time.Minute, 10*time.Minute, 15*time.Minute)
 
-	j.intro = &jellyfin.Segment{Type: "Intro", StartTicks: 0, EndTicks: int64(90 * time.Second / 100)}
+	setIntro(t, st, id(7), wire.CopySegment{Kind: "intro", StartMs: 0, EndMs: 90_000})
 	want(f.moments(ctx, c), 2*time.Minute, 10*time.Minute, 15*time.Minute)
 
+	// Two intros (a prologue, then the titles): after the last.
+	setIntro(t, st, id(7), wire.CopySegment{Kind: "intro", StartMs: 0, EndMs: 30_000}, wire.CopySegment{Kind: "intro", StartMs: 60_000, EndMs: 150_000})
+	want(f.moments(ctx, c), 3*time.Minute, 10*time.Minute, 15*time.Minute)
+
 	// An intro ending 30 s or less before the end: a fifth of the way.
-	j.intro.EndTicks = int64((30*time.Minute - 30*time.Second) / 100)
+	setIntro(t, st, id(7), wire.CopySegment{Kind: "intro", StartMs: 0, EndMs: (30*time.Minute - 30*time.Second).Milliseconds()})
 	want(f.moments(ctx, c), 6*time.Minute, 10*time.Minute, 15*time.Minute)
 
 	// Another kind of segment isn't an intro.
-	j.intro = &jellyfin.Segment{Type: "Recap", EndTicks: int64(90 * time.Second / 100)}
+	setIntro(t, st, id(7), wire.CopySegment{Kind: "recap", StartMs: 0, EndMs: 90_000})
 	want(f.moments(ctx, c), 6*time.Minute, 10*time.Minute, 15*time.Minute)
 
 	// Unknown length: a 20-minute episode's.
-	j.intro = nil
+	setIntro(t, st, id(7))
 	c.Runtime = 0
 	want(f.moments(ctx, c), 4*time.Minute, 400*time.Second, 10*time.Minute)
-
-	// No service account: no intro looked for.
-	j.intro = &jellyfin.Segment{Type: "Intro", EndTicks: int64(90 * time.Second / 100)}
-	f.Service = func(context.Context) (jellyfin.Auth, error) { return jellyfin.Auth{}, errors.New("no account") }
-	c.Runtime = 30 * time.Minute
-	want(f.moments(ctx, c), 6*time.Minute, 10*time.Minute, 15*time.Minute)
 }
 
 // frameKept reads the frame kept for an episode: its data, nil when none.

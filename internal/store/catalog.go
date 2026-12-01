@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/msfp-io/msfp-go/wire"
 )
 
 // ---- Jellyfin service account ---------------------------------------------------
@@ -126,10 +124,6 @@ type CatalogItem struct {
 	// EpisodeNumberEnd is the last episode a file holding several holds
 	// (S01E01-E02: 2); nil for one.
 	EpisodeNumberEnd *int
-	// Segments are a film's or an episode's skip markers by media source,
-	// when SegmentsRead (the plugin sent them; else those kept stay).
-	Segments     map[string][]wire.CopySegment
-	SegmentsRead bool
 }
 
 // copiesRead says, in PutCatalog's upsert, that the item has a copy read
@@ -207,12 +201,6 @@ func (s *Store) PutCatalog(ctx context.Context, items []CatalogItem, pass int64)
 			nullString(it.FolderName), nullString(it.FileName), nullInt64(it.RuntimeMs), nullString(it.TMDB),
 			jsonList(it.AudioLanguages), jsonList(it.AudioTags), jsonList(it.SubtitleTags)); err != nil {
 			return err
-		}
-		// Its skip markers, when the plugin sent them (package copies).
-		if it.SegmentsRead && (it.Kind == "movie" || it.Kind == "episode") {
-			if err := setCopySegments(ctx, tx, it.ID, it.Segments); err != nil {
-				return err
-			}
 		}
 		if arrived {
 			at := time.Now()

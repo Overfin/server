@@ -46,7 +46,9 @@ var versionRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
 // InstallPlugin puts the plugin the image ships among Jellyfin's plugins,
 // as the only version of it there (Jellyfin would load the newest of
-// several), and says which version it is. Jellyfin loads it at its next
+// several), and says which version it is. Intro Skipper, which Overfin
+// once installed, goes: Overfin marks intros and credits itself (package
+// marks); the marks it made stay until Overfin has marked each file. Jellyfin loads it at its next
 // start. Jellyfin's own files in the plugin's folder (its meta.json) stay.
 func (j Jellyfin) InstallPlugin() (string, error) {
 	versions, err := os.ReadDir(j.PluginShipped)
@@ -62,6 +64,12 @@ func (j Jellyfin) InstallPlugin() (string, error) {
 		return "", err
 	}
 	target := filepath.Join(plugins, "Overfin_"+version+".0")
+	skippers, _ := filepath.Glob(filepath.Join(plugins, "Intro Skipper_*"))
+	for _, s := range skippers {
+		if err := os.RemoveAll(s); err != nil {
+			return "", err
+		}
+	}
 	others, _ := filepath.Glob(filepath.Join(plugins, "Overfin_*"))
 	for _, o := range others {
 		if o != target {

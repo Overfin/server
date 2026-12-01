@@ -29,12 +29,13 @@ versions), then
 `OVERFIN_BACKEND_IMAGE=overfin-backend:dev` in the .env beside compose.yaml,
 and `docker compose up -d`.
 
-Go with the standard library and four dependencies (a TOML parser, a
+Go with the standard library and five dependencies (a TOML parser, a
 pure-Go SQLite, the Go team's golang.org/x/crypto for the gateway's
-certificates from Let's Encrypt, and [msfp-go](https://github.com/msfp-io/msfp-go),
+certificates from Let's Encrypt, [msfp-go](https://github.com/msfp-io/msfp-go),
 MSFP's engine, which brings filippo.io/edwards25519, the group arithmetic
 inside the standard library's Ed25519, for MSFP's strict key and signature
-checks), besides overfin-web, which the backend bundles. CI runs formatting, vet, staticcheck, govulncheck, the tests
+checks, and [reelmark](https://github.com/C0PT3R/reelmark), which finds
+intros, recaps and end credits), besides overfin-web, which the backend bundles. CI runs formatting, vet, staticcheck, govulncheck, the tests
 with the race detector, and a check that the API specification matches the
 routes.
 

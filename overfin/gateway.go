@@ -33,6 +33,7 @@ import (
 	"github.com/overfin/server/internal/keys"
 	"github.com/overfin/server/internal/library"
 	"github.com/overfin/server/internal/mail"
+	"github.com/overfin/server/internal/marks"
 	"github.com/overfin/server/internal/notices"
 	"github.com/overfin/server/internal/oidc"
 	"github.com/overfin/server/internal/pin"
@@ -62,6 +63,7 @@ type shared struct {
 	images    *images.Pipeline
 	previews  *previews.Keeper // nil unless Overfin makes previews itself
 	copies    *copies.Keeper   // nil unless Overfin runs next to its Jellyfin
+	marks     *marks.Keeper    // nil unless Overfin runs next to its Jellyfin
 	// delivery carries out plays of the copy index's copies; nil with
 	// copies.
 	delivery *delivery.Executor
@@ -769,6 +771,21 @@ func (g *gateway) SetPreviews(ctx context.Context, on bool) error {
 		g.sh.previews.Wake() // Overfin's own: they start now, not at the next pass
 	}
 	return g.applySettings(ctx)
+}
+
+// Marks is whether Overfin marks intros, recaps and end credits itself.
+func (g *gateway) Marks(ctx context.Context) (bool, error) { return g.sh.db.Marks(ctx) }
+
+// SetMarks saves whether Overfin marks intros, recaps and end credits;
+// switched on, marking starts now.
+func (g *gateway) SetMarks(ctx context.Context, on bool) error {
+	if err := g.sh.db.SetMarks(ctx, on); err != nil {
+		return err
+	}
+	if on && g.sh.marks != nil {
+		g.sh.marks.Wake()
+	}
+	return nil
 }
 
 // FederationUncallable says whether this server's operator said it can't

@@ -24,7 +24,7 @@
   below).
 - **Watching in the browser**: played as is whenever the browser can,
   subtitles, audio tracks, quality choice, seek previews, skipping intros
-  and credits (with Intro Skipper, which the setup offers to install), the
+  and credits (found by Overfin in each video file, recaps too), the
   next episode lined up, and picking up where they left off on any device.
 - **Their language and their look**: each account picks its language among
   those you offer (the site, titles' names and synopses, emails), and each
@@ -74,7 +74,7 @@
   when the internet is down, and a second gateway can face the internet
   from a VPS while nothing is opened at home.
 - **A setup wizard**, one step at a time: the default language, TMDB,
-  Intro Skipper, and you, its first admin.
+  and you, its first admin.
 - **Categories** of your own (Films, Series, Anime, Kids…), made from
   rules (films or series, genres, original language, library, tags, for
   ages up to, except other categories), each in the site's menu with its

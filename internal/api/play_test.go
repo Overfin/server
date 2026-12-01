@@ -174,11 +174,15 @@ func playedServer(t *testing.T, o options) *played {
 	id := func(n int) string { return fmt.Sprintf("%032x", n) }
 	films, music := id(0xf1), id(0xf2)
 	if err := st.PutCatalog(ctx, []store.CatalogItem{
-		{ID: id(1), Kind: "movie", Name: "Heat", SortName: "heat", TMDB: "949", LibraryID: films, SegmentsRead: true,
-			Segments: map[string][]wire.CopySegment{id(1): {{Kind: "intro", StartMs: 0, EndMs: 60_000}, {Kind: "outro", StartMs: 4_800_000, EndMs: 6_000_000}}}},
+		{ID: id(1), Kind: "movie", Name: "Heat", SortName: "heat", TMDB: "949", LibraryID: films},
 		{ID: id(2), Kind: "movie", Name: "Heat", SortName: "heat", TMDB: "949", LibraryID: music},
 		{ID: id(3), Kind: "movie", Name: "Up", SortName: "up", TMDB: "14160", LibraryID: films},
 	}, 1); err != nil {
+		t.Fatal(err)
+	}
+	// Heat's marks, as Overfin's marks keep them (package marks).
+	if err := st.PutVersionMarks(ctx, `[{"kind":"intro","startMs":0,"endMs":60000},{"kind":"outro","startMs":4800000,"endMs":6000000}]`,
+		[]store.Version{{ItemID: id(1), SourceID: id(1)}}); err != nil {
 		t.Fatal(err)
 	}
 	st.RefreshTitleKeys(ctx)

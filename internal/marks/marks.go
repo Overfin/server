@@ -1,0 +1,615 @@
+// Package marks finds the intros, recaps and end credits of the
+// libraries' films and episodes with reelmark (github.com/C0PT3R/reelmark),
+// in the background, and keeps them as the copies' skip markers
+// (copy_segments): what players offer to skip, paired servers get, and
+// the watched threshold reads.
+//
+// An episode is compared with the others of its season: a season is
+// marked as one, and again (mostly from reelmark's cache) when it gains
+// a file. A film is marked alone. Marks are kept by file fingerprint, so
+// a file moved, renamed or added twice keeps them. The marks a version
+// had before (Intro Skipper's) stay until Overfin has marked its file.
+package marks
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/C0PT3R/reelmark"
+	"github.com/msfp-io/msfp-go/wire"
+	"github.com/overfin/server/internal/files"
+	"github.com/overfin/server/internal/jellyfin"
+	"github.com/overfin/server/internal/previews"
+	"github.com/overfin/server/internal/store"
+)
+
+// Keeper keeps the marks: a pass now, then every Every, or when woken (a
+// file's previews were made, the panel switched marks on).
+type Keeper struct {
+	wake     chan struct{}
+	wakeOnce sync.Once
+
+	DB *store.Store
+	// Files lists the libraries' files (jellyfin.Client.VideoFiles).
+	Files func(ctx context.Context, each func(jellyfin.VideoFile) bool) error
+	// Libraries are the libraries' folders (rule 78).
+	Libraries func(ctx context.Context) (files.Libraries, error)
+	// On says whether the operator has marks on.
+	On func(ctx context.Context) (bool, error)
+	// Busy says something is being converted: marking waits.
+	Busy func() bool
+	// GPU is reelmark's GPU for the operator's choice ("cuda" for an
+	// NVIDIA one, else "": the processor), asked at each pass.
+	GPU func(ctx context.Context) string
+	// Previews are Overfin's seek-bar previews, whose pictures reelmark
+	// compares to find recaps; nil, or a file without them: Overfin makes
+	// small pictures of its own.
+	Previews        *previews.Store
+	FFmpeg, FFprobe string
+	// CacheDir keeps what reelmark read of each file, by fingerprint, and
+	// the pictures made here.
+	CacheDir string
+	Every    time.Duration
+	Logger   *slog.Logger
+	now      func() time.Time
+}
+
+// retryFailed is how long a file reelmark couldn't read waits.
+const retryFailed = 7 * 24 * time.Hour
+
+// newFor is how long a file counts as a new arrival, marked first.
+const newFor = 7 * 24 * time.Hour
+
+// Run keeps the marks until ctx ends.
+func (k *Keeper) Run(ctx context.Context) {
+	for {
+		wait := k.Every
+		if err := k.pass(ctx); err != nil && ctx.Err() == nil {
+			k.Logger.Warn("marks", "err", err)
+			wait = min(wait, time.Minute)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		case <-k.woken():
+		}
+	}
+}
+
+// Wake starts a pass now; a pass under way is followed by another.
+func (k *Keeper) Wake() {
+	select {
+	case k.woken() <- struct{}{}:
+	default:
+	}
+}
+
+func (k *Keeper) woken() chan struct{} {
+	k.wakeOnce.Do(func() { k.wake = make(chan struct{}, 1) })
+	return k.wake
+}
+
+func (k *Keeper) clock() time.Time {
+	if k.now != nil {
+		return k.now()
+	}
+	return time.Now()
+}
+
+// file is one file of the libraries (one fingerprint), with every version
+// it is.
+type file struct {
+	fp, path string
+	item     string // its first version's item
+	kind     string
+	season   string
+	episode  int
+	added    bool
+	versions []store.Version
+}
+
+// unit is what one reelmark run reads: files compared (a season's, in
+// episode order; a film alone) and those it marks.
+type unit struct {
+	film    bool
+	compare []*file
+	targets map[string]bool // fingerprints
+	basis   string
+	added   bool
+	rank    int
+}
+
+// pass lists the files, puts the marks kept on versions that lack them,
+// and marks what isn't yet, new arrivals first, then the most valued.
+func (k *Keeper) pass(ctx context.Context) error {
+	if on, err := k.On(ctx); err != nil || !on {
+		return err
+	}
+	now := k.clock()
+	libs, err := k.Libraries(ctx)
+	if err != nil {
+		return err
+	}
+	items, err := k.DB.MarkItems(ctx)
+	if err != nil {
+		return err
+	}
+	probed, err := k.DB.ProbedVersions(ctx)
+	if err != nil {
+		return err
+	}
+	byFP := map[string]*file{}
+	var all []*file
+	err = k.Files(ctx, func(f jellyfin.VideoFile) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		it, ok := items[f.ItemID]
+		v := store.Version{ItemID: f.ItemID, SourceID: f.SourceID}
+		// Only files the copy index probed: their media type sniffed, never
+		// a playlist or a script (SECURITY.md rule 141).
+		if !ok || f.NoVideo || !probed[v] {
+			return true
+		}
+		fl, err := libs.Open(f.Path)
+		if err != nil {
+			return true
+		}
+		fp, err := files.Cache{DB: k.DB}.Fingerprint(ctx, f.ItemID, f.SourceID, fl, now)
+		added := now.Sub(fl.Info.ModTime()) < newFor
+		fl.Close()
+		if err != nil {
+			return true
+		}
+		if e := byFP[fp]; e != nil {
+			e.versions = append(e.versions, v)
+			return true
+		}
+		e := &file{fp: fp, path: f.Path, item: f.ItemID, kind: it.Kind, season: it.SeasonID, episode: it.Episode,
+			added: added, versions: []store.Version{v}}
+		byFP[fp] = e
+		all = append(all, e)
+		return true
+	})
+	if err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	kept, err := k.DB.FileMarks(ctx)
+	if err != nil {
+		return err
+	}
+	if err := k.spread(ctx, all, kept); err != nil {
+		return err
+	}
+	ranks, err := k.DB.ItemRanks(ctx)
+	if err != nil {
+		return err
+	}
+	var queue []unit
+	for _, u := range units(all) {
+		done := true
+		for fp := range u.targets {
+			m, ok := kept[fp]
+			if !ok || m.Basis != u.basis || (m.Failed && now.Sub(m.At) > retryFailed) {
+				done = false
+			}
+		}
+		if done {
+			continue
+		}
+		u.rank = 0
+		for _, f := range u.compare {
+			if r := ranks[f.item]; r > 0 && (u.rank == 0 || r < u.rank) {
+				u.rank = r
+			}
+		}
+		queue = append(queue, u)
+	}
+	if len(queue) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(queue, func(a, b unit) int {
+		if a.added != b.added {
+			if a.added {
+				return -1
+			}
+			return 1
+		}
+		switch {
+		case a.rank == b.rank:
+			return 0
+		case a.rank == 0:
+			return 1
+		case b.rank == 0:
+			return -1
+		}
+		return a.rank - b.rank
+	})
+	gpu := ""
+	if k.GPU != nil {
+		gpu = k.GPU(ctx)
+	}
+	marked := 0
+	for _, u := range queue {
+		if on, err := k.On(ctx); err != nil || !on {
+			return err
+		}
+		n, err := k.runWhenIdle(ctx, libs, u, gpu)
+		if err != nil {
+			return err
+		}
+		marked += n
+		if marked > 0 && marked%100 < n {
+			k.Logger.Info("marks: files marked", "files", marked)
+		}
+	}
+	if marked > 0 {
+		k.Logger.Info("marks: files marked", "files", marked)
+	}
+	return nil
+}
+
+// spread puts each file's kept marks on its versions that lack them (a
+// version that arrived with a file already marked).
+func (k *Keeper) spread(ctx context.Context, all []*file, kept map[string]store.FileMark) error {
+	have, err := k.DB.AllCopySegments(ctx)
+	if err != nil {
+		return err
+	}
+	for _, f := range all {
+		m, ok := kept[f.fp]
+		if !ok || m.Failed {
+			continue
+		}
+		var missing []store.Version
+		for _, v := range f.versions {
+			if got, ok := have[v]; ok && got == m.Segments || !ok && m.Segments == "[]" {
+				continue
+			}
+			missing = append(missing, v)
+		}
+		if len(missing) > 0 {
+			if err := k.DB.PutVersionMarks(ctx, m.Segments, missing); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// units groups the files into reelmark runs: each film alone; each
+// season's episodes together, one file each (a version's first, else
+// the first listed), in episode order; and each further version of an
+// episode with the season's others, never with its own twin.
+func units(all []*file) []unit {
+	var out []unit
+	seasons := map[string][]*file{}
+	var order []string
+	for _, f := range all {
+		switch {
+		case f.kind == "movie":
+			out = append(out, unit{film: true, compare: []*file{f}, targets: map[string]bool{f.fp: true}, basis: f.fp, added: f.added})
+		case f.season == "":
+			// An episode outside any season: compared with nothing.
+			out = append(out, unit{compare: []*file{f}, targets: map[string]bool{f.fp: true}, basis: basisOf([]*file{f}), added: f.added})
+		default:
+			if _, ok := seasons[f.season]; !ok {
+				order = append(order, f.season)
+			}
+			seasons[f.season] = append(seasons[f.season], f)
+		}
+	}
+	for _, s := range order {
+		eps := seasons[s]
+		// Per episode item: its files; the first, the one compared.
+		byItem := map[string][]*file{}
+		var itemOrder []string
+		for _, f := range eps {
+			if _, ok := byItem[f.item]; !ok {
+				itemOrder = append(itemOrder, f.item)
+			}
+			byItem[f.item] = append(byItem[f.item], f)
+		}
+		for _, fs := range byItem {
+			slices.SortStableFunc(fs, func(a, b *file) int {
+				ap, bp := primary(a), primary(b)
+				if ap != bp {
+					if ap {
+						return -1
+					}
+					return 1
+				}
+				return strings.Compare(a.path, b.path)
+			})
+		}
+		slices.SortStableFunc(itemOrder, func(a, b string) int {
+			ea, eb := byItem[a][0], byItem[b][0]
+			if ea.episode != eb.episode {
+				return ea.episode - eb.episode
+			}
+			return strings.Compare(ea.path, eb.path)
+		})
+		firsts := make([]*file, len(itemOrder))
+		for i, it := range itemOrder {
+			firsts[i] = byItem[it][0]
+		}
+		u := unit{compare: firsts, targets: map[string]bool{}, basis: basisOf(firsts)}
+		for _, f := range firsts {
+			u.targets[f.fp] = true
+			u.added = u.added || f.added
+		}
+		out = append(out, u)
+		for i, it := range itemOrder {
+			for _, extra := range byItem[it][1:] {
+				compare := slices.Clone(firsts)
+				compare[i] = extra
+				out = append(out, unit{compare: compare, targets: map[string]bool{extra.fp: true}, basis: basisOf(compare),
+					added: extra.added})
+			}
+		}
+	}
+	return out
+}
+
+// primary says a file is its item's main version (the source whose ID
+// is the item's).
+func primary(f *file) bool {
+	for _, v := range f.versions {
+		if v.ItemID == v.SourceID {
+			return true
+		}
+	}
+	return false
+}
+
+// basisOf names what a run compares: its files' fingerprints, in order.
+func basisOf(fs []*file) string {
+	h := sha256.New()
+	for _, f := range fs {
+		h.Write([]byte(f.fp + "\n"))
+	}
+	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// runWhenIdle runs a unit while nothing is being converted: a conversion
+// starting stops it, and it starts again once none is (what reelmark
+// read so far is in its cache). It says how many files it marked.
+func (k *Keeper) runWhenIdle(ctx context.Context, libs files.Libraries, u unit, gpu string) (int, error) {
+	for {
+		for k.Busy != nil && k.Busy() {
+			select {
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			case <-time.After(30 * time.Second):
+			}
+		}
+		runCtx, cancel := context.WithCancel(ctx)
+		stopped := make(chan struct{})
+		var busied bool
+		go func() {
+			defer close(stopped)
+			for {
+				select {
+				case <-runCtx.Done():
+					return
+				case <-time.After(5 * time.Second):
+					if k.Busy != nil && k.Busy() {
+						busied = true
+						cancel()
+						return
+					}
+				}
+			}
+		}()
+		n, err := k.run(runCtx, libs, u, gpu)
+		cancel()
+		<-stopped
+		if ctx.Err() != nil {
+			return n, ctx.Err()
+		}
+		if busied {
+			continue
+		}
+		return n, err
+	}
+}
+
+// run reads a unit with reelmark and keeps what it found of its targets.
+// Each file is opened through the libraries' checks and handed to
+// reelmark as the file Overfin holds open, never a path to resolve again.
+func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu string) (int, error) {
+	paths := make([]string, len(u.compare))
+	fps := map[string]string{} // reelmark's path → fingerprint
+	for i, f := range u.compare {
+		fl, err := libs.Open(f.path)
+		if err != nil {
+			return 0, nil // gone or refused meanwhile: the next pass
+		}
+		defer fl.Close()
+		paths[i] = fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), fl.Fd())
+		fps[paths[i]] = f.fp
+	}
+	a := reelmark.Analyser{
+		Reader:   reelmark.Reader{Tools: reelmark.Tools{FFmpeg: k.FFmpeg, FFprobe: k.FFprobe, GPU: gpu}, CacheDir: filepath.Join(k.CacheDir, "reelmark")},
+		Pictures: func(path string) []reelmark.Picture { return k.pictures(ctx, path, fps[path]) },
+	}
+	var results []reelmark.Result
+	if u.film {
+		results = []reelmark.Result{a.AnalyseFilm(ctx, paths[0])}
+	} else {
+		results = a.AnalyseSeason(ctx, paths)
+	}
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	marked := 0
+	at := k.clock()
+	for _, r := range results {
+		fp := fps[r.Path]
+		if !u.targets[fp] {
+			continue
+		}
+		var f *file
+		for _, c := range u.compare {
+			if c.fp == fp {
+				f = c
+			}
+		}
+		if r.Err != nil {
+			k.Logger.Warn("marks: a file couldn't be read; tried again in a week", "item", f.item, "err", r.Err)
+			if err := k.DB.MarksFailed(ctx, fp, u.basis, at); err != nil {
+				return marked, err
+			}
+			continue
+		}
+		if err := k.DB.PutFileMarks(ctx, fp, u.basis, segments(r.Segments), f.versions, at); err != nil {
+			return marked, err
+		}
+		marked++
+	}
+	return marked, nil
+}
+
+// segments are reelmark's segments as MSFP copy segments, in time order;
+// any that isn't a stretch is dropped.
+func segments(in []reelmark.Segment) []wire.CopySegment {
+	out := []wire.CopySegment{}
+	for _, s := range in {
+		if s.StartMs < 0 || s.EndMs <= s.StartMs || s.Kind == "" {
+			continue
+		}
+		out = append(out, wire.CopySegment{Kind: string(s.Kind), StartMs: s.StartMs, EndMs: s.EndMs})
+	}
+	slices.SortStableFunc(out, func(a, b wire.CopySegment) int { return int(a.StartMs - b.StartMs) })
+	return out
+}
+
+// pictures are an episode's pictures for reelmark's recaps: its seek-bar
+// previews' thumbnails when Overfin made them, hashed; else small
+// pictures Overfin makes of its own (key frames, one every 10 s), kept by
+// fingerprint. nil when neither can be had.
+func (k *Keeper) pictures(ctx context.Context, path, fp string) []reelmark.Picture {
+	if k.Previews != nil && fp != "" {
+		if set, ok := k.Previews.Get(fp); ok {
+			if p := fromSheets(k.Previews, fp, set); p != nil {
+				return p
+			}
+		}
+	}
+	return k.ownPictures(ctx, path, fp)
+}
+
+// fromSheets cuts a preview set's thumbnails out of its sheets and
+// hashes each; nil when a sheet can't be read.
+func fromSheets(st *previews.Store, fp string, set previews.Set) []reelmark.Picture {
+	per := set.Columns * set.Rows
+	var out []reelmark.Picture
+	for n := 0; n*per < set.Count; n++ {
+		b, err := st.Sheet(fp, n)
+		if err != nil {
+			return nil
+		}
+		img, err := jpeg.Decode(bytes.NewReader(b))
+		if err != nil {
+			return nil
+		}
+		type sub interface {
+			SubImage(r image.Rectangle) image.Image
+		}
+		s, ok := img.(sub)
+		if !ok {
+			return nil
+		}
+		for j := 0; j < per && n*per+j < set.Count; j++ {
+			x, y := j%set.Columns*set.Width, j/set.Columns*set.Height
+			r := image.Rect(x, y, x+set.Width, y+set.Height).Add(img.Bounds().Min)
+			if !r.In(img.Bounds()) {
+				return nil
+			}
+			i := n*per + j
+			out = append(out, reelmark.Picture{AtMs: int64(i) * int64(set.IntervalMs), Hash: reelmark.HashPicture(s.SubImage(r))})
+		}
+	}
+	return out
+}
+
+// ownInterval is how far apart Overfin's own pictures are.
+const ownInterval = 10_000
+
+// ownPictures makes a file's pictures for reelmark without its previews:
+// ffmpeg decodes its key frames, one every 10 s, shrunk to 9 × 8 grey,
+// at the lowest priority; each is hashed as reelmark hashes, and the
+// hashes kept by fingerprint.
+func (k *Keeper) ownPictures(ctx context.Context, path, fp string) []reelmark.Picture {
+	if fp == "" || !files.FingerprintForm.MatchString(fp) {
+		return nil
+	}
+	dir := filepath.Join(k.CacheDir, "pictures")
+	name := filepath.Join(dir, fp+".txt")
+	b, err := os.ReadFile(name)
+	if err != nil {
+		cmd := exec.CommandContext(ctx, k.FFmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2",
+			"-skip_frame", "nokey", "-i", path, "-an", "-sn", "-dn", "-map", "0:v:0",
+			"-vf", "fps=1/10,scale=9:8:flags=area,format=gray", "-f", "rawvideo", "pipe:1")
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		cmd.WaitDelay = 2 * time.Second
+		if err := cmd.Start(); err != nil {
+			return nil
+		}
+		syscall.Setpriority(syscall.PRIO_PROCESS, cmd.Process.Pid, 19)
+		if err := cmd.Wait(); err != nil {
+			return nil
+		}
+		var sb strings.Builder
+		raw := out.Bytes()
+		for i := 0; i+72 <= len(raw) && i < 72*100_000; i += 72 {
+			fmt.Fprintf(&sb, "%x\n", hashGrey(raw[i:i+72]))
+		}
+		b = []byte(sb.String())
+		if os.MkdirAll(dir, 0o700) == nil {
+			_ = os.WriteFile(name, b, 0o600)
+		}
+	}
+	var pics []reelmark.Picture
+	for i, f := range strings.Fields(string(b)) {
+		if h, err := strconv.ParseUint(f, 16, 64); err == nil {
+			pics = append(pics, reelmark.Picture{AtMs: int64(i) * ownInterval, Hash: h})
+		}
+	}
+	return pics
+}
+
+// hashGrey is reelmark's difference hash (HashPicture) of a 9 × 8 grey
+// picture already shrunk: one bit per pair of neighbours in each row.
+func hashGrey(p []byte) uint64 {
+	var h uint64
+	for r := range 8 {
+		for c := range 8 {
+			h <<= 1
+			if p[r*9+c] < p[r*9+c+1] {
+				h |= 1
+			}
+		}
+	}
+	return h
+}

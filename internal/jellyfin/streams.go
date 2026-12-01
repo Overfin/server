@@ -1,8 +1,6 @@
 package jellyfin
 
-import (
-	"context"
-)
+import ()
 
 // MediaStream is one stream of an item's file as Jellyfin lists it (the
 // catalog's languages and frames, before Overfin read the file itself).
@@ -30,24 +28,4 @@ type MediaStream struct {
 	Profile        string
 	BitDepth       int
 	BitRate        int // bits per second
-}
-
-// Segment is a marked part of an item, such as its intro.
-type Segment struct {
-	Type       string
-	StartTicks int64
-	EndTicks   int64
-}
-
-// MediaSegments lists an item's marked parts.
-func (c *Client) MediaSegments(ctx context.Context, a Auth, itemID string) ([]Segment, error) {
-	id, err := NormalizeID(itemID)
-	if err != nil {
-		return nil, err
-	}
-	var out struct{ Items []Segment }
-	if err := c.get(ctx, "media segments", "/MediaSegments/"+id, a, nil, &out); err != nil {
-		return nil, err
-	}
-	return out.Items, nil
 }

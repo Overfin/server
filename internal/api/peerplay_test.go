@@ -523,7 +523,7 @@ func TestPeerCopyKeepsItsIDAcrossLibraries(t *testing.T) {
 	}
 	// Heat's file now in More.
 	if err := x.stB.PutCatalog(ctx, []store.CatalogItem{{ID: id(1), Kind: "movie", Name: "Heat", SortName: "heat", TMDB: "949",
-		LibraryID: more, SegmentsRead: true}}, 1); err != nil {
+		LibraryID: more}}, 1); err != nil {
 		t.Fatal(err)
 	}
 	x.stB.RefreshTitleKeys(ctx)

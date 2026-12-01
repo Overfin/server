@@ -24,7 +24,7 @@
     survey?: Survey;
   }
 
-  const skippedNames: Record<string, string> = { tmdb: 'TMDB', introskipper: 'Intro Skipper' };
+  const skippedNames: Record<string, string> = { tmdb: 'TMDB' };
 
   let setup = $state<{ steps: Step[]; languages?: { tag: string; name: string }[] }>({ steps: [] });
   let at = $state(0);
@@ -51,13 +51,11 @@
   let found = $state<JellyfinAnswer | null>(null);
   // shown: the server shown for confirmation, once its administrator signed in.
   let shown = $state<string | null>(null);
-  let skipperVersion = $state('12.0.5.0');
 
   const step = $derived(setup.steps[at]);
   const confirming = $derived(step?.id === 'jellyfin' && !!found?.survey && !dedicated);
   const locked = $derived(!!step?.done && step.id !== 'done');
   const nextLabel = $derived(!step ? 'Next' : step.id === 'done' ? 'Finish'
-    : step.id === 'introskipper' && !step.done ? 'Install'
     : step.id === 'jellyfin' && found?.survey ? 'Hand it over to Overfin' : 'Next');
 
   async function load() {
@@ -159,21 +157,6 @@
       if (!ans) return false;
       tmdbToken = '';
       notes.tmdb = ans.summary;
-      return 'stay';
-    },
-    introskipper: async () => {
-      let p = await post('introskipper', { start: true });
-      while (p && p.running) {
-        say(p.step || 'Installing…');
-        await new Promise((r) => setTimeout(r, 2000));
-        p = await post('introskipper');
-      }
-      if (!p) return false;
-      if (p.error) {
-        fail(p.error);
-        return false;
-      }
-      notes.introskipper = `Intro Skipper ${p.status.version} is installed and active.`;
       return 'stay';
     },
     panel: async () => {
@@ -319,14 +302,6 @@
         </div>
         <p class="hint">For now, Overfin can't do without it: skipped, titles show with no name or picture, Home stays empty, and kids profiles see nothing. You can add a token later in the control panel (Server, TMDB).</p>
         {#if notes.tmdb}<p class="notice">{notes.tmdb}</p>{/if}
-      {:else if step.id === 'introskipper'}
-        <div class="card-head"><div>
-          <h2>Intro Skipper <span class="badge plain info">Optional</span></h2>
-          <p>A Jellyfin plugin that finds each episode's intro and credits, so the player offers "Skip intro" and "Skip credits", and goes to the next episode sooner.</p>
-        </div></div>
-        <p>Overfin adds its repository to its Jellyfin, installs version <span>{skipperVersion}</span> (the one Overfin is tested with, checked before it's installed), and restarts Jellyfin. It takes under a minute. Episodes are then analysed in the background.</p>
-        <p class="hint">It's made by the Intro Skipper project, not by Overfin or Jellyfin.</p>
-        {#if notes.introskipper}<p class="notice">{notes.introskipper}</p>{/if}
       {:else if step.id === 'panel'}
         <div class="card-head"><div>
           <h2>The control panel's login</h2>

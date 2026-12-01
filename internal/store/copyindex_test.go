@@ -107,23 +107,21 @@ func TestCopyIndex(t *testing.T) {
 	if changes(t, s, "movie/tmdb/7") != before+1 {
 		t.Errorf("previews: %d changes, want 1", changes(t, s, "movie/tmdb/7")-before)
 	}
-	film.SegmentsRead = true
-	film.Segments = map[string][]wire.CopySegment{id(0): {{Kind: "outro", StartMs: 4000, EndMs: 5000}}}
-	if err := s.PutCatalog(ctx, []CatalogItem{film}, 1); err != nil {
+	if err := s.PutFileMarks(ctx, "fp", "fp", []wire.CopySegment{{Kind: "outro", StartMs: 4000, EndMs: 5000}},
+		[]Version{{ItemID: id(0), SourceID: id(0)}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if changes(t, s, "movie/tmdb/7") != before+2 {
-		t.Error("segments not a change")
+		t.Error("marks not a change")
 	}
 	if segs, err := s.CopySegments(ctx, id(0), id(0)); err != nil || len(segs) != 1 || segs[0].Kind != "outro" {
-		t.Errorf("segments: %v %v", segs, err)
+		t.Errorf("marks: %v %v", segs, err)
 	}
-	film.SegmentsRead = false // not sent: kept
 	if err := s.PutCatalog(ctx, []CatalogItem{film}, 1); err != nil {
 		t.Fatal(err)
 	}
 	if segs, _ := s.CopySegments(ctx, id(0), id(0)); len(segs) != 1 {
-		t.Error("segments forgotten when not sent")
+		t.Error("marks forgotten when the catalog read the item again")
 	}
 
 	// Renamed: another ID for the version, the old row gone.

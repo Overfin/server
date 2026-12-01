@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/overfin/server/internal/images"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/tmdb"
 )
@@ -17,22 +16,20 @@ import (
 // their video, taken by Overfin itself (Frame), one at a time, in the
 // background.
 //
-// The moment: 30 seconds after the intro ends, when the intro is marked,
+// The moment: 30 seconds after the intro ends, when the intro is marked
+// (the last, when the file has two: a prologue, then the titles),
 // a fifth of the way in otherwise. A frame almost black, or almost one
 // flat colour (a fade, a title card), is passed over for another moment,
 // a third of the way in, then halfway; the first good one is kept, else
 // the best of the three. An episode none could be taken of is tried again
 // after a day.
 type EpisodeFrames struct {
-	Store    *store.Store
-	Jellyfin *jellyfin.Client
-	Images   *images.Pipeline
+	Store  *store.Store
+	Images *images.Pipeline
 	// Frame takes a frame of an item's main version at a moment
 	// (seconds): a JPEG (previews.Frame).
-	Frame func(ctx context.Context, item string, at float64) ([]byte, error)
-	// Service is the account that reads the intro's place.
-	Service func(context.Context) (jellyfin.Auth, error)
-	Logger  *slog.Logger
+	Frame  func(ctx context.Context, item string, at float64) ([]byte, error)
+	Logger *slog.Logger
 	// Every is how often it looks for episodes to do.
 	Every time.Duration
 }
@@ -141,13 +138,11 @@ func (f *EpisodeFrames) moments(ctx context.Context, c store.FrameCandidate) []t
 		length = 20 * time.Minute // unknown: a short episode's
 	}
 	first := length / 5
-	if auth, err := f.Service(ctx); err == nil {
-		if segments, err := f.Jellyfin.MediaSegments(ctx, auth, c.Item); err == nil {
-			for _, s := range segments {
-				if end := time.Duration(s.EndTicks) * 100; s.Type == "Intro" && end+30*time.Second < length {
-					first = end + 30*time.Second
-					break
-				}
+	// The intro as the copy's marks have it (its main version's).
+	if segments, err := f.Store.CopySegments(ctx, c.Item, c.Item); err == nil {
+		for _, s := range segments {
+			if end := time.Duration(s.EndMs) * time.Millisecond; s.Kind == "intro" && end+30*time.Second < length {
+				first = end + 30*time.Second
 			}
 		}
 	}

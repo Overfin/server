@@ -784,16 +784,12 @@ anyone. Paired servers are not trusted at all (rule 94).
        listener, for private addresses only (rule 131).
 113. The settings Overfin needs on its Jellyfin are Overfin's: it sets
      them, and sets them back at every start.
-114. Overfin installs Intro Skipper only when the operator asks (setup
-     wizard or control panel): it adds that project's plugin repository,
-     checks that the pinned version's advertised checksum is the one
-     Overfin knows (Jellyfin checks the download against it), installs it
-     and restarts Jellyfin, whose plugin updates stay off. Removing it takes
-     the plugin and its repository off. Apart from Intro Skipper, Overfin
-     installs nothing else on its Jellyfin but Overfin's own plugin, which
-     the backend's image carries at the version made with that release
-     and puts in place at every start: only where Jellyfin's API falls
-     short.
+114. Overfin installs nothing on its Jellyfin but Overfin's own plugin,
+     which the backend's image carries at the version made with that
+     release and puts in place at every start: only where Jellyfin's API
+     falls short. Intro Skipper, which earlier versions installed when the
+     operator asked, is taken off at start (Overfin marks intros and
+     credits itself, rule 141).
 
 ### Outside data
 
@@ -1090,7 +1086,13 @@ anyone. Paired servers are not trusted at all (rule 94).
      as a descriptor, the file protocol only, the first video stream,
      one frame at most 1920 pixels wide, within 30 seconds and 10 MiB,
      at the lowest priority, one at a time; the JPEG it makes is decoded
-     and encoded again before it's kept (rule 16).
+     and encoded again before it's kept (rule 16). Intros, recaps and end
+     credits are found the same way (package marks, with reelmark): only
+     in files the copy index probed, each opened through rule 78's checks
+     and handed to reelmark's ffmpeg and ffprobe as the file Overfin holds
+     open, one run at a time, stopped while anything is being converted;
+     what reelmark reads is kept by fingerprint beside the database, never
+     a path. What it finds is kept as times and closed kinds only.
 
 ### Deliveries
 

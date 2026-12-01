@@ -33,7 +33,6 @@ import (
 	"github.com/overfin/server/internal/cookie"
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/imdb"
-	"github.com/overfin/server/internal/introskipper"
 	"github.com/overfin/server/internal/lang"
 	"github.com/overfin/server/internal/notices"
 	"github.com/overfin/server/internal/oidc"
@@ -112,6 +111,12 @@ type Modules interface {
 
 // Panel serves the control panel.
 type Panel struct {
+	// Marks, when set, switches Overfin's marks (intros, recaps, end
+	// credits; package marks) on and off.
+	Marks interface {
+		Marks(ctx context.Context) (bool, error)
+		SetMarks(ctx context.Context, on bool) error
+	}
 	// OwnPreviews says Overfin makes seek-bar previews itself (package
 	// previews), next to its Jellyfin; else Jellyfin does.
 	OwnPreviews bool
@@ -138,9 +143,6 @@ type Panel struct {
 	Uncallable Uncallable
 	// TMDBTokens, when set, shows and changes the operator's TMDB token.
 	TMDBTokens TMDBTokens
-	// IntroSkipper, when set, shows Intro Skipper's state on Overfin's
-	// Jellyfin, and installs it.
-	IntroSkipper *introskipper.Installer
 	// OnLanguage, when set, runs after TMDB's language changed.
 	OnLanguage func()
 	// SearchTMDB, when set, searches TMDB for films and series
@@ -281,9 +283,6 @@ func (p *Panel) handler() http.Handler {
 	mux.HandleFunc("GET "+brandingFiles+"{kind}", p.signedIn(p.brandingFile))
 	mux.HandleFunc("PUT "+brandingFiles+"{kind}", p.signedIn(p.uploadBrandingFile))
 	mux.HandleFunc("DELETE "+brandingFiles+"{kind}", p.signedIn(p.removeBrandingFile))
-	mux.HandleFunc("GET /admin/api/intro-skipper", p.signedIn(p.introSkipper))
-	mux.HandleFunc("POST /admin/api/intro-skipper", p.signedIn(p.installIntroSkipper))
-	mux.HandleFunc("DELETE /admin/api/intro-skipper", p.signedIn(p.removeIntroSkipper))
 	mux.HandleFunc("GET /admin/api/languages", p.signedIn(p.languages))
 	mux.HandleFunc("PUT /admin/api/languages", p.signedIn(p.setLanguages))
 	mux.HandleFunc("GET /admin/api/transcoding", p.signedIn(p.transcoding))
@@ -292,6 +291,8 @@ func (p *Panel) handler() http.Handler {
 	mux.HandleFunc("PUT /admin/api/transcoding", p.signedIn(p.setTranscoding))
 	mux.HandleFunc("GET /admin/api/previews", p.signedIn(p.previews))
 	mux.HandleFunc("PUT /admin/api/previews", p.signedIn(p.setPreviews))
+	mux.HandleFunc("GET /admin/api/marks", p.signedIn(p.marks))
+	mux.HandleFunc("PUT /admin/api/marks", p.signedIn(p.setMarks))
 	mux.HandleFunc("GET /admin/api/libraries", p.signedIn(p.libraries))
 	mux.HandleFunc("POST /admin/api/libraries", p.signedIn(p.addLibrary))
 	mux.HandleFunc("PATCH /admin/api/libraries/{name}", p.signedIn(p.changeLibrary))
@@ -1020,55 +1021,6 @@ func (p *Panel) setJellyfinAccess(w http.ResponseWriter, r *http.Request, s *ses
 	}
 	p.Logger.Info("access to Jellyfin itself was closed in the control panel", "by", s.logID)
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// introSkipper says whether Intro Skipper is on Overfin's Jellyfin, and
-// where an install stands.
-func (p *Panel) introSkipper(w http.ResponseWriter, r *http.Request, s *session) {
-	if p.IntroSkipper == nil {
-		http.NotFound(w, r)
-		return
-	}
-	// While an install or a removal runs, Jellyfin restarts: the progress
-	// says enough.
-	progress := p.IntroSkipper.Progress()
-	st := progress.Status
-	if !progress.Running {
-		var err error
-		if st, err = p.IntroSkipper.Look(r.Context()); err != nil {
-			p.upstreamProblem(w, err, "looking for Intro Skipper")
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": st, "progress": progress, "version": introskipper.Version})
-}
-
-// installIntroSkipper starts Intro Skipper's install.
-func (p *Panel) installIntroSkipper(w http.ResponseWriter, r *http.Request, s *session) {
-	if p.IntroSkipper == nil {
-		http.NotFound(w, r)
-		return
-	}
-	if err := p.IntroSkipper.Start(); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": err.Error()})
-		return
-	}
-	p.Logger.Info("Intro Skipper's install started in the control panel", "by", s.logID)
-	writeJSON(w, http.StatusAccepted, p.IntroSkipper.Progress())
-}
-
-// removeIntroSkipper starts removing Intro Skipper.
-func (p *Panel) removeIntroSkipper(w http.ResponseWriter, r *http.Request, s *session) {
-	if p.IntroSkipper == nil {
-		http.NotFound(w, r)
-		return
-	}
-	if err := p.IntroSkipper.StartRemoving(); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": err.Error()})
-		return
-	}
-	p.Logger.Info("Intro Skipper's removal started in the control panel", "by", s.logID)
-	writeJSON(w, http.StatusAccepted, p.IntroSkipper.Progress())
 }
 
 // setTMDBToken sets or removes the operator's TMDB token.
