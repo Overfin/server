@@ -22,8 +22,7 @@ func TestLibraryRemoveWithdrawsOffers(t *testing.T) {
 	j.libs = []fakeLib{{Name: "Films", Type: "movies", Folders: []string{"/media/films"}}, {Name: "Series", Type: "tvshows", Folders: []string{"/media/series"}}}
 	films, series := libID("Films"), libID("Series")
 	db := l.g.sh.db
-	if err := db.SetLibraries(ctx, []store.Library{{ID: films, Item: []byte(`{"Name":"Films","CollectionType":"movies"}`)},
-		{ID: series, Item: []byte(`{"Name":"Series","CollectionType":"tvshows"}`)}}); err != nil {
+	if err := db.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: films, Name: "Films", Kind: "films"}, {ID: series, Name: "Series", Kind: "series"}}); err != nil {
 		t.Fatal(err)
 	}
 	eng, err := msfp.Open(ctx, msfp.Config{Address: "https://a.example.org", Store: db.MSFP(), Name: func() string { return "A" },

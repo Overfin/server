@@ -22,11 +22,11 @@ import (
 	"github.com/overfin/server/internal/store"
 )
 
-// libraryFolders are the libraries' folders as Jellyfin lists them: the
-// only files the backend reads (rule 78).
-func libraryFolders(jf *jellyfin.Client, auth func() jellyfin.Auth) func(context.Context) (files.Libraries, error) {
+// libraryFolders are the folders of Overfin's libraries: the only files
+// the backend reads (rule 78).
+func libraryFolders(db *store.Store) func(context.Context) (files.Libraries, error) {
 	return func(ctx context.Context) (files.Libraries, error) {
-		libs, err := jf.AllLibraries(ctx, auth())
+		libs, err := db.MediaLibraries(ctx)
 		if err != nil {
 			return files.Libraries{}, err
 		}
@@ -81,7 +81,7 @@ func importProbes(cfg *config.Config, db *store.Store, k *keys.Keys, path, root 
 		Files: func(ctx context.Context, each func(jellyfin.VideoFile) bool) error {
 			return jf.VideoFiles(ctx, auth(), each)
 		},
-		Libraries: libraryFolders(jf, auth)}}
+		Libraries: libraryFolders(db)}}
 	start := time.Now()
 	counts, err := im.Run(ctx, r)
 	fmt.Fprintf(w, "Header read imported in %s: %s.\n", time.Since(start).Round(time.Second), counts)

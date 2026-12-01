@@ -17,8 +17,7 @@ func TestLibrariesPerProfile(t *testing.T) {
 	x := pairForPlay(t)
 	ctx := context.Background()
 	films := fmt.Sprintf("%032x", 0xf1)
-	x.stA.SetLibraries(ctx, []store.Library{{ID: films, Item: []byte(`{"Id":"` + films + `","Name":"Films","Type":"CollectionFolder","CollectionType":"movies"}`)},
-		{ID: fmt.Sprintf("%032x", 0xf2), Item: []byte(`{"Id":"` + fmt.Sprintf("%032x", 0xf2) + `","Name":"Songs","Type":"CollectionFolder","CollectionType":"music"}`)}})
+	x.stA.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: films, Name: "Films", Kind: "films"}, {ID: fmt.Sprintf("%032x", 0xf2), Name: "Séries", Kind: "series"}})
 	names := func() []string {
 		t.Helper()
 		code, body := getAs(t, x.srvA, subject, "/api/v1/libraries")
@@ -36,7 +35,7 @@ func TestLibrariesPerProfile(t *testing.T) {
 	}
 	// A paired server's library looks like one of this server's (its name
 	// says whose).
-	if got := names(); !slices.Equal(got, []string{"Films", "Films (B)", "Songs"}) {
+	if got := names(); !slices.Equal(got, []string{"Films", "Films (B)", "Séries"}) {
 		t.Fatalf("the owner: %v", got)
 	}
 	limitedProfile(t, x.srvA, films)

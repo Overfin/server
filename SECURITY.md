@@ -502,7 +502,8 @@ anyone. Paired servers are not trusted at all (rule 94).
     File paths reach only the backend, next to its Jellyfin, for its
     seek-bar previews, its copy index and the file delivery (rule 142). A path Jellyfin gives is first
     resolved to its real path, which must be under one of the folders of
-    the libraries Jellyfin lists, and under none of Overfin's own
+    Overfin's libraries (kept by Overfin, edited in the control panel
+    only, and written to its Jellyfin), and under none of Overfin's own
     (/data, /secrets, /config, /cache, /local, /pairing, /tmp); the file
     is opened read-only, without following a last link, and checked once
     open to be the regular file that path names. Anything else (a link out

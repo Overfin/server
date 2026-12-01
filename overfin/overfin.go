@@ -609,7 +609,7 @@ func run(logger *slog.Logger) error {
 	// previews): by file, not by Jellyfin's item.
 	// The libraries' folders, as Jellyfin lists them: the only files the
 	// backend reads (rule 78).
-	libraryFolders := libraryFolders(sh.jf, func() jellyfin.Auth { return gw.adminAuth() })
+	libraryFolders := libraryFolders(db)
 	if ownPreviews() {
 		st, err := previews.NewStore(filepath.Join(filepath.Dir(cfg.Storage.Path), "previews"))
 		if err != nil {
@@ -774,7 +774,7 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	cat := &catalog.Sync{Jellyfin: sh.jf, Store: db, Logger: logger,
-		Service: sh.service, Admin: sh.service.Admin,
+		Admin: sh.service.Admin,
 		// The plugin's feed, asked over loopback: cheap.
 		Every: 5 * time.Second,
 		// New titles matched, and their pages fetched, at once; wished

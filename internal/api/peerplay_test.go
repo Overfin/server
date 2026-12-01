@@ -84,8 +84,7 @@ func pairForPlayWith(t *testing.T, wrapB func(http.Handler) http.Handler) *twoSe
 		}})
 	x.srvB, x.stB, x.onB = x.played.srv, x.played.st, x.played.tickets
 	id := func(n int) string { return fmt.Sprintf("%032x", n) }
-	x.stB.SetLibraries(ctx, []store.Library{{ID: id(0xf1), Item: []byte(`{"Name":"Films","CollectionType":"movies"}`)},
-		{ID: id(0xf2), Item: []byte(`{"Name":"Songs","CollectionType":"music"}`)}})
+	x.stB.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: id(0xf1), Name: "Films", Kind: "films"}})
 	x.srvA, _ = newServerWith(t, options{store: &x.stA, federation: &x.a, playback: &x.pbA, fedName: "A"})
 	x.aOnB, x.bOnA = pairEngines(t, x.b, x.a)
 	if err := x.b.SetOffers(ctx, x.aOnB.ID, []string{id(0xf1)}); err != nil {
@@ -376,8 +375,7 @@ func TestPeerTitlesListed(t *testing.T) {
 	stB.RefreshTitleKeys(ctx)
 	putCopy(t, stB, fmt.Sprintf("%032x", 1), "vheatheatheatheatheatheathe", 1)
 	putCopy(t, stB, fmt.Sprintf("%032x", 2), "vupupupupupupupupupupupupup", 1)
-	stB.SetLibraries(ctx, []store.Library{{ID: "films", Item: []byte(`{"Name":"Films","CollectionType":"movies"}`)},
-		{ID: "songs", Item: []byte(`{"Name":"Songs","CollectionType":"music"}`)}})
+	stB.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: "films", Name: "Films", Kind: "films"}})
 	srvA, _ := newServerWith(t, options{store: &stA, federation: &a, fedName: "A"})
 	// A has Up itself; it keeps TMDB's pages of both.
 	stA.PutCatalog(ctx, []store.CatalogItem{{ID: fmt.Sprintf("%032x", 9), Kind: "movie", Name: "Up", SortName: "up",
@@ -510,9 +508,7 @@ func TestPeerCopyKeepsItsIDAcrossLibraries(t *testing.T) {
 	x := pairForPlay(t)
 	id := func(n int) string { return fmt.Sprintf("%032x", n) }
 	films, more := id(0xf1), id(0xf3)
-	x.stB.SetLibraries(ctx, []store.Library{{ID: films, Item: []byte(`{"Name":"Films","CollectionType":"movies"}`)},
-		{ID: id(0xf2), Item: []byte(`{"Name":"Songs","CollectionType":"music"}`)},
-		{ID: more, Item: []byte(`{"Name":"More","CollectionType":"movies"}`)}})
+	x.stB.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: films, Name: "Films", Kind: "films"}, {ID: more, Name: "More", Kind: "films"}})
 	if err := x.b.SetOffers(ctx, x.aOnB.ID, []string{films, more}); err != nil {
 		t.Fatal(err)
 	}

@@ -9,9 +9,7 @@ package catalog
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
-	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -25,14 +23,6 @@ import (
 	"github.com/overfin/server/internal/tracks"
 )
 
-// Service is the Jellyfin service account the catalog reads the libraries
-// with.
-type Service interface {
-	Auth(ctx context.Context) (jellyfin.Auth, string, error)
-	// Refused tells it Jellyfin refused its token; it gets a new one.
-	Refused(ctx context.Context) error
-}
-
 // Sync keeps the index in step with the library, through Overfin's plugin:
 // its change feed says which items changed since the last read, and only
 // those are read again. The whole library is read when the feed can't say
@@ -41,11 +31,9 @@ type Service interface {
 type Sync struct {
 	Jellyfin *jellyfin.Client
 	Store    *store.Store
-	// Service reads the libraries' list; Admin is Overfin's key, which the
-	// plugin answers.
-	Service Service
-	Admin   func() jellyfin.Auth
-	Logger  *slog.Logger
+	// Admin is Overfin's key, which the plugin answers.
+	Admin  func() jellyfin.Auth
+	Logger *slog.Logger
 	// Every is how often the feed is asked.
 	Every time.Duration
 	// Read, when set, runs once titles were read: the titles' keeper
@@ -164,9 +152,6 @@ func (s *Sync) Full(ctx context.Context) error {
 	}
 	start := s.clock()
 	pass := st.Pass + 1
-	if err := s.libraries(ctx); err != nil {
-		return err
-	}
 	n, after := 0, ""
 	for {
 		page, err := s.Jellyfin.IndexPage(ctx, s.Admin(), after, pageSize)
@@ -247,10 +232,6 @@ func (s *Sync) apply(ctx context.Context, changes []jellyfin.IndexChange) error 
 		}
 		read, removed = read+len(items), removed+len(gone)
 	}
-	// A new library's titles come with a change: the list is read again.
-	if err := s.libraries(ctx); err != nil {
-		return err
-	}
 	if err := s.Store.RefreshTitleKeys(ctx); err != nil {
 		return err
 	}
@@ -278,49 +259,6 @@ func (s *Sync) notify() {
 	if s.Read != nil {
 		s.Read()
 	}
-}
-
-// libraries keeps the libraries' list, as the service account sees them.
-func (s *Sync) libraries(ctx context.Context) error {
-	var libs []jellyfin.RawItem
-	if err := s.withService(ctx, func(a jellyfin.Auth, userID string) error {
-		var err error
-		libs, err = s.Jellyfin.Libraries(ctx, a, userID)
-		return err
-	}); err != nil {
-		return err
-	}
-	kept := make([]store.Library, 0, len(libs))
-	for _, lib := range libs {
-		if id, err := jellyfin.NormalizeID(lib.Id); err == nil {
-			item, err := json.Marshal(lib)
-			if err != nil {
-				return err
-			}
-			kept = append(kept, store.Library{ID: id, Item: item})
-		}
-	}
-	return s.Store.SetLibraries(ctx, kept)
-}
-
-// withService runs fn with the service account, and once more with a new
-// token if Jellyfin refused the first.
-func (s *Sync) withService(ctx context.Context, fn func(jellyfin.Auth, string) error) error {
-	a, userID, err := s.Service.Auth(ctx)
-	if err != nil {
-		return err
-	}
-	err = fn(a, userID)
-	if !jellyfin.IsStatus(err, http.StatusUnauthorized) {
-		return err
-	}
-	if err := s.Service.Refused(ctx); err != nil {
-		return err
-	}
-	if a, userID, err = s.Service.Auth(ctx); err != nil {
-		return err
-	}
-	return fn(a, userID)
 }
 
 // Status is where the index stands, for the control panel.

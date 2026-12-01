@@ -323,7 +323,7 @@ func TestSameFileTwoLibraries(t *testing.T) {
 	if err := db.PutCatalog(ctx, items, 2); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SetLibraries(ctx, []store.Library{{ID: "lib-more", Item: []byte("{}")}, {ID: "lib-films", Item: []byte("{}")}}); err != nil {
+	if err := db.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: "lib-more", Name: "More", Kind: "films"}, {ID: "lib-films", Name: "Films", Kind: "films"}}); err != nil {
 		t.Fatal(err)
 	}
 	k.Libraries = func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{hd, uhd}), nil }

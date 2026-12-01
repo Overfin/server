@@ -171,8 +171,7 @@ func TestSharingPanel(t *testing.T) {
 	ctx := context.Background()
 	a, fa, dbA := fedPanel(t, "A")
 	b, fb, _ := fedPanel(t, "B")
-	dbA.SetLibraries(ctx, []store.Library{{ID: "films", Item: json.RawMessage(`{"Name":"Films","CollectionType":"movies"}`)},
-		{ID: "series", Item: json.RawMessage(`{"Name":"Séries","CollectionType":"tvshows"}`)}})
+	dbA.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: "films", Name: "Films", Kind: "films"}, {ID: "series", Name: "Séries", Kind: "series"}})
 	code, _, _ := fa.MakeCode(ctx, "")
 	aOnB, err := fb.RedeemCode(ctx, code)
 	if err != nil {

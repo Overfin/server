@@ -140,7 +140,7 @@ func TestFederationGroupsPanel(t *testing.T) {
 
 	// What A offers the group, and its pool; its libraries with their
 	// kinds, as for a pairing.
-	dbA.SetLibraries(context.Background(), []store.Library{{ID: "films", Item: json.RawMessage(`{"Name":"Films","CollectionType":"movies"}`)}})
+	dbA.SetMediaLibraries(context.Background(), []store.MediaLibrary{{ID: "films", Name: "Films", Kind: "films"}})
 	rec = a.do("GET", "/admin/api/federation/groups/"+g.ID+"/sharing", "", nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"ours":[{"id":"films","name":"Films","kind":"movies","picked":false}]`) {
 		t.Fatalf("sharing: %d %s", rec.Code, rec.Body)

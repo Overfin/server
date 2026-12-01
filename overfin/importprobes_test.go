@@ -71,6 +71,11 @@ func TestImportProbes(t *testing.T) {
 	path := filepath.Join(dir, "probe.jsonl.gz")
 	os.WriteFile(path, read.Bytes(), 0o600)
 
+	// Overfin's library, holding the film's folder.
+	if err := db.SetMediaLibraries(context.Background(), []store.MediaLibrary{{ID: "films", Name: "Films", Kind: "films",
+		Folders: []string{filepath.Join(media, "Films")}}}); err != nil {
+		t.Fatal(err)
+	}
 	var logs, out bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	if err := importProbes(&config.Config{}, db, k, path, media, &out, logger); err != nil {

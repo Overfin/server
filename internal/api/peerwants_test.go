@@ -21,7 +21,7 @@ func TestPeerLibraryWantedAgainBeforeAReading(t *testing.T) {
 		TMDB: "949", LibraryID: "films"}}, 1)
 	stB.RefreshTitleKeys(ctx)
 	putCopy(t, stB, fmt.Sprintf("%032x", 1), "vheatheatheatheatheatheathe", 1)
-	stB.SetLibraries(ctx, []store.Library{{ID: "films", Item: []byte(`{"Name":"Films","CollectionType":"movies"}`)}})
+	stB.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: "films", Name: "Films", Kind: "films"}})
 	newServerWith(t, options{store: &stA, federation: &a, fedName: "A"})
 
 	aOnB, bOnA := pairEngines(t, b, a)

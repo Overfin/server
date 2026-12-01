@@ -105,20 +105,6 @@ func (l *library) change(n int, removed bool) {
 	l.changes = append(l.changes, map[string]any{"Seq": l.last, "Id": id(n), "Removed": removed})
 }
 
-type service struct {
-	lib     *library
-	refused int
-}
-
-func (s *service) Auth(context.Context) (jellyfin.Auth, string, error) {
-	return jellyfin.Auth{Token: "token-" + strconv.Itoa(s.refused), DeviceID: "d"}, id(999), nil
-}
-
-func (s *service) Refused(context.Context) error {
-	s.refused++
-	return nil
-}
-
 func setup(t *testing.T) (*Sync, *library, *store.Store, *time.Time) {
 	t.Helper()
 	lib := &library{items: map[string]map[string]any{}, generation: "g1", token: "token-0"}
@@ -132,7 +118,7 @@ func setup(t *testing.T) (*Sync, *library, *store.Store, *time.Time) {
 	}
 	t.Cleanup(func() { st.Close() })
 	now := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
-	s := &Sync{Jellyfin: jf, Store: st, Service: &service{lib: lib}, Admin: func() jellyfin.Auth { return jellyfin.Auth{Token: "admin", DeviceID: "a"} },
+	s := &Sync{Jellyfin: jf, Store: st, Admin: func() jellyfin.Auth { return jellyfin.Auth{Token: "admin", DeviceID: "a"} },
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Every: time.Second, now: func() time.Time { return now }}
 	return s, lib, st, &now
 }
@@ -164,13 +150,10 @@ func TestSync(t *testing.T) {
 	reads := 0
 	s.Read = func() { reads++ }
 
-	// The first step reads everything, and the libraries' list.
+	// The first step reads everything.
 	s.once(ctx)
 	if c := counts(t, st); c["movie"] != 1 || c["series"] != 1 || c["season"] != 1 || c["episode"] != 1 {
 		t.Fatalf("first read: %v (%s)", c, s.lastErr)
-	}
-	if libs, err := st.Libraries(ctx); err != nil || len(libs) != 1 || libs[0].ID != id(900) || strings.Contains(string(libs[0].Item), "/media") {
-		t.Errorf("libraries: %v %v", libs, err)
 	}
 	if reads != 1 {
 		t.Errorf("first read: told %d times", reads)
@@ -227,14 +210,6 @@ func TestSync(t *testing.T) {
 	s.once(ctx)
 	if c := counts(t, st); c["movie"] != 2 {
 		t.Errorf("a change after the new generation: %v (%s)", c, s.lastErr)
-	}
-
-	// Jellyfin refuses the service account's token: it gets a new one,
-	// which Jellyfin accepts, and the libraries are read.
-	lib.token = "token-1"
-	svc := s.Service.(*service)
-	if err := s.libraries(ctx); err != nil || svc.refused != 1 {
-		t.Errorf("refused token: %v, renewed %d times", err, svc.refused)
 	}
 }
 

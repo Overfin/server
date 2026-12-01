@@ -48,7 +48,7 @@ func TestPeerTitlesForKidsOnlyWhenTrusted(t *testing.T) {
 	}
 	bCopy(1, "en")
 	bCopy(2, "en", "de")
-	stB.SetLibraries(ctx, []store.Library{{ID: "films", Item: []byte(`{"Name":"Films","CollectionType":"movies"}`)}})
+	stB.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: "films", Name: "Films", Kind: "films"}})
 
 	// A has Up itself, in English only; both films are for all ages.
 	srvA, _ := newServerWith(t, options{store: &stA, federation: &a, fedName: "A"})

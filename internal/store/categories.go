@@ -431,6 +431,10 @@ func (s *Store) ReplaceLibraryID(ctx context.Context, old, new string) error {
 	}
 	defer tx.Rollback()
 	swap := `(SELECT json_group_array(CASE j.value WHEN ? THEN ? ELSE j.value END) FROM json_each(%s) j)`
+	// Overfin's library itself.
+	if _, err := tx.ExecContext(ctx, `UPDATE libraries SET id = ?2 WHERE id = ?1`, old, new); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE profiles SET libraries = `+fmt.Sprintf(swap, "profiles.libraries")+`
 		WHERE libraries IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(profiles.libraries) WHERE value = ?)`, old, new, old); err != nil {
 		return err

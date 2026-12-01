@@ -7,8 +7,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -132,7 +136,16 @@ func libSetup(t *testing.T) (libraries, *libJellyfin) {
 	}
 	t.Cleanup(func() { st.Close() })
 	g := &gateway{sh: &shared{jf: jf, db: st}, cfg: &config.Config{}}
-	return libraries{g: g}, j
+	// The folders that exist are the fake's.
+	stat := func(path string) (fs.FileInfo, error) {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		if !j.folders[path] {
+			return nil, fs.ErrNotExist
+		}
+		return os.Stat(os.TempDir())
+	}
+	return libraries{g: g, stat: stat}, j
 }
 
 func isProblem(err error, has string) bool {
@@ -186,6 +199,8 @@ func TestLibraryChange(t *testing.T) {
 	ctx := context.Background()
 	l, j := libSetup(t)
 	j.libs = []fakeLib{{Name: "Films", Type: "movies", Folders: []string{"/media/films"}}, {Name: "Series", Type: "tvshows", Folders: []string{"/media/series"}}}
+	l.g.sh.db.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: libID("Films"), Name: "Films", Kind: "films", Folders: []string{"/media/films"}},
+		{ID: libID("Series"), Name: "Series", Kind: "series", Folders: []string{"/media/series"}}})
 
 	if err := l.Change(ctx, "Films", "Series", []string{"/media/more"}); !isProblem(err, "already") {
 		t.Fatalf("a name taken: %v", err)
@@ -236,5 +251,71 @@ func TestLibraryChange(t *testing.T) {
 	}
 	if err := l.Change(ctx, "Nothing", "X", nil); !isProblem(err, "no library") {
 		t.Errorf("a library that isn't: %v", err)
+	}
+}
+
+// Overfin's libraries are copied from Jellyfin once, keeping their IDs:
+// films, series, home videos (as films), a mixed one by what reelid finds
+// in it; music isn't. Then Overfin writes its libraries to Jellyfin: one
+// it lacks is made, folders that differ get Overfin's.
+func TestSyncLibraries(t *testing.T) {
+	ctx := context.Background()
+	l, j := libSetup(t)
+	mixed := t.TempDir()
+	for _, f := range []string{"Dark (2017)/Season 1/Dark - S01E01.mkv", "Dark (2017)/Season 1/Dark - S01E02.mkv",
+		"Lost (2004)/Season 1/Lost - S01E01.mkv", "Heat (1995)/Heat (1995).mkv"} {
+		os.MkdirAll(filepath.Join(mixed, filepath.Dir(f)), 0o700)
+		os.WriteFile(filepath.Join(mixed, f), make([]byte, 100), 0o600)
+	}
+	j.libs = []fakeLib{{Name: "Films", Type: "movies", Folders: []string{"/media/films"}},
+		{Name: "Séries", Type: "tvshows", Folders: []string{"/media/series"}},
+		{Name: "Songs", Type: "music", Folders: []string{"/media/music"}},
+		{Name: "Home", Type: "homevideos", Folders: []string{"/media/home"}},
+		{Name: "Both", Type: "mixed", Folders: []string{mixed}}}
+	db := l.g.sh.db
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	jf, a := l.client()
+	if pending, _ := db.LibrariesPending(ctx); !pending {
+		t.Fatal("a new database's libraries aren't pending")
+	}
+	if err := syncLibraries(ctx, db, jf, a, jellyfin.Settings{}, logger); err != nil {
+		t.Fatal(err)
+	}
+	libs, _ := db.MediaLibraries(ctx)
+	var got []string
+	for _, lib := range libs {
+		got = append(got, lib.ID+" "+lib.Name+" "+lib.Kind+" "+strings.Join(lib.Folders, ","))
+	}
+	want := []string{libID("Films") + " Films films /media/films", libID("Séries") + " Séries series /media/series",
+		libID("Home") + " Home films /media/home", libID("Both") + " Both series " + mixed}
+	if !slices.Equal(got, want) {
+		t.Errorf("copied:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if pending, _ := db.LibrariesPending(ctx); pending {
+		t.Error("still pending after the copy")
+	}
+	if calls := j.took(); len(calls) != 0 {
+		t.Errorf("the copy changed Jellyfin: %v", calls)
+	}
+	// Overfin's libraries are the truth from now on: one Jellyfin lost is
+	// made again, folders changed there are set back; music stays.
+	j.mu.Lock()
+	j.libs = slices.DeleteFunc(j.libs, func(f fakeLib) bool { return f.Name == "Home" })
+	j.libs[j.find("Films")].Folders = []string{"/media/films", "/media/more"}
+	j.mu.Unlock()
+	if err := syncLibraries(ctx, db, jf, a, jellyfin.Settings{}, logger); err != nil {
+		t.Fatal(err)
+	}
+	calls := j.took()
+	slices.Sort(calls)
+	if !slices.Equal(calls, []string{"DELETE /Library/VirtualFolders/Paths Films/media/more", "POST /Library/VirtualFolders Home"}) {
+		t.Errorf("written to Jellyfin: %v", calls)
+	}
+	if j.find("Songs") < 0 {
+		t.Error("Jellyfin's music library removed")
+	}
+	// The copy happens once: Jellyfin's libraries no longer change Overfin's.
+	if libs, _ := db.MediaLibraries(ctx); len(libs) != 4 {
+		t.Errorf("after: %+v", libs)
 	}
 }

@@ -301,8 +301,14 @@ func ownSettings(ctx context.Context, db *store.Store, url, key string, logger *
 	if err != nil {
 		logger.Warn("whether to make seek-bar previews can't be read", "err", err)
 	}
-	changes, err := jfsettings.Apply(ctx, jf, jellyfin.Auth{Token: key, DeviceID: "overfin-admin"},
-		jfsettings.Choices{Transcoding: transcodingSettings(family, device), Previews: previews, OwnPreviews: ownPreviews()})
+	choices := jfsettings.Choices{Transcoding: transcodingSettings(family, device), Previews: previews, OwnPreviews: ownPreviews()}
+	a := jellyfin.Auth{Token: key, DeviceID: "overfin-admin"}
+	// Overfin's libraries, written to Jellyfin first: the settings below
+	// set their options too.
+	if err := syncLibraries(ctx, db, jf, a, jfsettings.LibraryOptions(choices), logger); err != nil {
+		logger.Warn("writing Overfin's libraries to Jellyfin failed; Overfin tries again at its next start", "err", err)
+	}
+	changes, err := jfsettings.Apply(ctx, jf, a, choices)
 	for _, c := range changes {
 		logger.Info("a Jellyfin setting was set to Overfin's", "change", c.String())
 	}

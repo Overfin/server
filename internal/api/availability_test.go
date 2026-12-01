@@ -60,7 +60,7 @@ func TestTitleAvailability(t *testing.T) {
 	}
 	bCopy(1, 2160, true, []string{"fr"}, []string{"en"})
 	bCopy(2, 1080, false, []string{"en"}, nil)
-	stB.SetLibraries(ctx, []store.Library{{ID: "films", Item: []byte(`{"Name":"Films","CollectionType":"movies"}`)}})
+	stB.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: "films", Name: "Films", Kind: "films"}})
 	srvA, _ := newServerWith(t, options{store: &stA, federation: &a, fedName: "A"})
 	stA.PutCatalog(ctx, []store.CatalogItem{{ID: fmt.Sprintf("%032x", 9), Kind: "movie", Name: "Up", SortName: "up",
 		TMDB: "14160", LibraryID: "mine", AudioTags: []string{"en"}}}, 1)
