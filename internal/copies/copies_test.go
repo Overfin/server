@@ -70,9 +70,10 @@ func atmosFile() jellyfin.VideoFile {
 }
 
 // Shaping: describe's copy with the subtitle file beside it numbered
-// above the file's streams; every track mapped to Jellyfin's index by
-// kind and order; the languages as the catalog keeps them, regions from
-// the tracks' tags, forced subtitles aside; a copy MSFP reads.
+// above the file's streams; every track mapped to its stream (ffprobe's
+// index), the subtitle file to its index among the version's; the
+// languages as the catalog keeps them, regions from the tracks' tags,
+// forced subtitles aside; a copy MSFP reads.
 func TestShape(t *testing.T) {
 	pr, _ := fixture(t, "handmade-dv-atmos")
 	c, streams, l := Shape(pr, atmosFile())
@@ -84,7 +85,7 @@ func TestShape(t *testing.T) {
 	if !last.External || last.ID != "s9" || last.Language != "es" || last.Format != "subrip" {
 		t.Errorf("the subtitle file: %+v", last)
 	}
-	want := map[string]int{"v": 1, "a1": 2, "a2": 3, "a3": 4, "a4": 5, "s5": 6, "s6": 7, "s9": 0}
+	want := map[string]int{"v": 0, "a1": 1, "a2": 2, "a3": 3, "a4": 4, "s5": 5, "s6": 6, "s9": 0}
 	if !mapsEqual(streams, want) {
 		t.Errorf("map: %v, want %v", streams, want)
 	}
@@ -92,16 +93,8 @@ func TestShape(t *testing.T) {
 		!slices.Contains(l.Subtitles, "en") || !slices.Contains(l.Subtitles, "es") || slices.Contains(l.Subtitles, "fr") {
 		t.Errorf("languages: %+v", l)
 	}
-	// Jellyfin's count of a kind differs (it hasn't read the file again):
-	// that kind isn't mapped, the others are.
+	// A stacked film: its parts.
 	f := atmosFile()
-	f.Streams = slices.DeleteFunc(f.Streams, func(s jellyfin.MediaStream) bool { return s.Index == 5 })
-	_, streams, _ = Shape(pr, f)
-	if _, ok := streams["a1"]; ok || streams["v"] != 1 || streams["s6"] != 7 {
-		t.Errorf("a kind that differs: %v", streams)
-	}
-	// A stacked film: its parts, from Jellyfin.
-	f = atmosFile()
 	f.Parts = 2
 	if c, _, _ := Shape(pr, f); served(t, c).Parts != 2 {
 		t.Errorf("parts: %d", c.Parts)

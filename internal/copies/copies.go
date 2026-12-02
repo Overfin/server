@@ -81,8 +81,14 @@ func ETag(key []byte, fingerprint string) string {
 	return base64.RawURLEncoding.EncodeToString(mac(key, fingerprint))[:22]
 }
 
-// externals are the subtitle files beside a version, in Jellyfin's
-// order, and a hash of them: when it changes, the copy is shaped again.
+// shapeVersion is how copies are shaped, folded into the subtitle files'
+// hash: a new one shapes every copy again, from its kept probe (2: track
+// IDs map to ffprobe's stream indexes, no longer Jellyfin's).
+const shapeVersion = "shape 2"
+
+// externals are the subtitle files beside a version, in the index's
+// order, and a hash of them and of shapeVersion: when it changes, the
+// copy is shaped again.
 func externals(f jellyfin.VideoFile) ([]jellyfin.MediaStream, string) {
 	var out []jellyfin.MediaStream
 	for _, s := range f.Streams {
@@ -91,10 +97,8 @@ func externals(f jellyfin.VideoFile) ([]jellyfin.MediaStream, string) {
 		}
 	}
 	slices.SortStableFunc(out, func(a, b jellyfin.MediaStream) int { return a.Index - b.Index })
-	if len(out) == 0 {
-		return nil, ""
-	}
 	h := sha256.New()
+	h.Write([]byte(shapeVersion + "\n"))
 	for _, s := range out {
 		h.Write([]byte(strings.Join([]string{strconv.Itoa(s.Index), s.Codec, s.Language, s.Title,
 			strconv.FormatBool(s.IsDefault), strconv.FormatBool(s.IsForced), strconv.FormatBool(s.IsHearingImpaired)}, "\x00") + "\n"))
@@ -147,15 +151,11 @@ func embedded(f jellyfin.VideoFile) map[string][]jellyfin.MediaStream {
 }
 
 // Shape is the copy a probe describes (describe.Shape, with the subtitle
-// files Jellyfin lists beside it), the map of its track IDs to
-// Jellyfin's stream indexes, and its languages as the catalog keeps them.
-// The copy's ID, etag, previews and segments are left to the caller.
-//
-// Jellyfin numbers streams its own way (the subtitle files among them),
-// so the map pairs them by kind, in order: the n-th audio stream of the
-// file is Jellyfin's n-th audio stream, and so on; a kind whose count
-// differs isn't mapped (that track can't be asked of Jellyfin). The
-// files beside it are paired in Jellyfin's order.
+// files beside it), the map of its track IDs to the streams they are
+// (ffprobe's stream index in the file, Overfin's own ffmpeg's; a subtitle
+// file's index among the version's), and its languages as the catalog
+// keeps them. The copy's ID, etag, previews and segments are left to the
+// caller.
 func Shape(pr *describe.Probe, f jellyfin.VideoFile) (wire.Copy, map[string]int, *store.CopyLanguages) {
 	ext, _ := externals(f)
 	c := describe.Shape(pr, describeExternals(ext))
@@ -164,7 +164,6 @@ func Shape(pr *describe.Probe, f jellyfin.VideoFile) (wire.Copy, map[string]int,
 		c.Parts = min(f.Parts, wire.MaxCopyParts)
 	}
 	streams := map[string]int{}
-	jf := embedded(f)
 	byKind := map[string][]describe.Stream{}
 	for _, s := range pr.Streams {
 		switch {
@@ -184,9 +183,6 @@ func Shape(pr *describe.Probe, f jellyfin.VideoFile) (wire.Copy, map[string]int,
 		ids[s.ID] = true
 	}
 	for kind, file := range byKind {
-		if len(file) != len(jf[kind]) {
-			continue
-		}
 		for i, s := range file {
 			id := ""
 			switch kind {
@@ -200,7 +196,7 @@ func Shape(pr *describe.Probe, f jellyfin.VideoFile) (wire.Copy, map[string]int,
 				id = "s" + strconv.Itoa(s.Index)
 			}
 			if id == "v" || ids[id] {
-				streams[id] = jf[kind][i].Index
+				streams[id] = s.Index
 			}
 		}
 	}

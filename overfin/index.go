@@ -59,34 +59,37 @@ func (o *reelidOrders) OrderSeasons(ctx context.Context, order string) ([]rtmdb.
 }
 
 // indexedVersions are the index's versions as the keepers read files
-// (jellyfin.VideoFile): Overfin's items and versions, their files from the
-// walk, and what Jellyfin knows of each file (its streams, as Jellyfin
-// numbers them, and the subtitle files beside it) while its transcoder is
-// still Jellyfin's.
+// (jellyfin.VideoFile, the record's type until Jellyfin goes): Overfin's
+// items and versions, their files from the walk, and the subtitle files
+// beside each as reelid reads their names.
 func indexedVersions(ctx context.Context, db *store.Store) ([]jellyfin.VideoFile, error) {
 	files, err := db.IndexFiles(ctx, "", "")
 	if err != nil {
 		return nil, err
 	}
-	jf, err := db.JellyfinFiles(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return versionsOf(files, jf), nil
+	return versionsOf(files), nil
 }
 
 // itemVersions are one item's versions (indexedVersions), read alone.
 func itemVersions(ctx context.Context, db *store.Store, item string) ([]jellyfin.VideoFile, error) {
-	files, jf, err := db.ItemIndexFiles(ctx, item)
+	files, _, err := db.ItemIndexFiles(ctx, item)
 	if err != nil {
 		return nil, err
 	}
-	return versionsOf(files, jf), nil
+	return versionsOf(files), nil
 }
+
+// externalIndex numbers the subtitle files beside a video, as their
+// tracks' streams: past any stream index a file has (ffprobe's).
+const externalIndex = 10_000
+
+// subtitleCodecs are the subtitle files Overfin reads, by extension, as
+// the registry names their formats.
+var subtitleCodecs = map[string]string{".srt": "subrip", ".ass": "ass", ".ssa": "ssa", ".vtt": "webvtt", ".sup": "hdmv_pgs_subtitle"}
 
 // versionsOf groups files into versions (a version's parts are its
 // files), each as a VideoFile, by item and version.
-func versionsOf(files map[string]store.IndexFile, jf map[string]store.JellyfinFile) []jellyfin.VideoFile {
+func versionsOf(files map[string]store.IndexFile) []jellyfin.VideoFile {
 	type version struct {
 		item, source string
 		paths        []string
@@ -109,13 +112,24 @@ func versionsOf(files map[string]store.IndexFile, jf map[string]store.JellyfinFi
 	for _, v := range byVersion {
 		sort.Strings(v.paths)
 		main := v.paths[0]
-		var vf jellyfin.VideoFile
-		if j, ok := jf[main]; ok {
-			json.Unmarshal(j.File, &vf)
-		} else {
-			vf.Container = strings.TrimPrefix(strings.ToLower(filepath.Ext(main)), ".")
+		vf := jellyfin.VideoFile{ItemID: v.item, SourceID: v.source, Path: main, Size: v.size, Parts: len(v.paths),
+			Container: strings.TrimPrefix(strings.ToLower(filepath.Ext(main)), ".")}
+		n := 0
+		for _, sub := range files[main].Subtitles {
+			codec := subtitleCodecs[strings.ToLower(filepath.Ext(sub.Path))]
+			if codec == "" {
+				continue
+			}
+			index := externalIndex + n
+			n++
+			vf.Streams = append(vf.Streams, jellyfin.MediaStream{Index: index, Type: "Subtitle", Codec: codec, Language: sub.Language,
+				IsDefault: sub.Default, IsForced: sub.Forced, IsHearingImpaired: sub.HearingImpaired, IsExternal: true,
+				IsTextSubtitleStream: codec != "hdmv_pgs_subtitle"})
+			if vf.SubtitleFiles == nil {
+				vf.SubtitleFiles = map[int]string{}
+			}
+			vf.SubtitleFiles[index] = sub.Path
 		}
-		vf.ItemID, vf.SourceID, vf.Path, vf.Size, vf.Parts = v.item, v.source, main, v.size, len(v.paths)
 		out = append(out, vf)
 	}
 	sort.Slice(out, func(i, j int) bool {

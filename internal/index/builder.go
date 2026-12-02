@@ -500,8 +500,13 @@ func (b *Builder) versions(w *work, item string, videos []*analyse.Video, byRel 
 			firstPart = source
 		}
 		taken[source] = true
+		var subs []store.IndexSubtitle
+		for _, sub := range v.Subtitles {
+			subs = append(subs, store.IndexSubtitle{Path: path.Join(f.Root, sub.Path), Language: sub.Language, Forced: sub.Forced,
+				HearingImpaired: sub.HearingImpaired, Default: sub.Default})
+		}
 		w.rows = append(w.rows, store.IndexFile{Path: f.Path(), Library: f.Library, Title: w.title, Size: f.Size, Modified: f.Mod,
-			ItemID: item, SourceID: source, AddedAt: added})
+			ItemID: item, SourceID: source, AddedAt: added, Subtitles: subs})
 	}
 }
 

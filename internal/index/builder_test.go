@@ -348,3 +348,16 @@ func TestCompleteWalk(t *testing.T) {
 		t.Errorf("the title there went: %v", files)
 	}
 }
+
+// A subtitle file beside a film is kept with it, with what its name says.
+func TestSubtitlesKept(t *testing.T) {
+	ctx := context.Background()
+	b, st := setup(t)
+	b.Changed(ctx, change(file("Heat (1995)/Heat (1995) Bluray-1080p.mkv"), file("Heat (1995)/Heat (1995) Bluray-1080p.en.forced.srt")))
+	files, _ := st.IndexFiles(ctx, "", "")
+	f := files[root+"/Heat (1995)/Heat (1995) Bluray-1080p.mkv"]
+	if len(files) != 1 || len(f.Subtitles) != 1 || f.Subtitles[0].Path != root+"/Heat (1995)/Heat (1995) Bluray-1080p.en.forced.srt" ||
+		f.Subtitles[0].Language != "en" || !f.Subtitles[0].Forced {
+		t.Errorf("files: %+v", files)
+	}
+}

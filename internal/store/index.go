@@ -132,12 +132,43 @@ type IndexFile struct {
 	Fingerprint          string
 	ItemID, SourceID     string
 	AddedAt              time.Time
+	// Subtitles are the subtitle files beside it, as their names say.
+	Subtitles []IndexSubtitle
+}
+
+// IndexSubtitle is a subtitle file beside a video: its path, and what its
+// name says of it.
+type IndexSubtitle struct {
+	Path            string `json:"path"`
+	Language        string `json:"language,omitempty"`
+	Forced          bool   `json:"forced,omitempty"`
+	HearingImpaired bool   `json:"hearingImpaired,omitempty"`
+	Default         bool   `json:"default,omitempty"`
+}
+
+func subtitlesJSON(subs []IndexSubtitle) any {
+	if len(subs) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(subs)
+	return string(b)
+}
+
+func scanSubtitles(raw sql.NullString) []IndexSubtitle {
+	if !raw.Valid {
+		return nil
+	}
+	var subs []IndexSubtitle
+	if json.Unmarshal([]byte(raw.String), &subs) != nil {
+		return nil
+	}
+	return subs
 }
 
 // IndexFiles are every file of the index, or those of one library's
 // title (library and title not ""), by path.
 func (s *Store) IndexFiles(ctx context.Context, library, title string) (map[string]IndexFile, error) {
-	q := `SELECT path, library_id, title, size, modified, coalesce(fingerprint, ''), item_id, source_id, added_at FROM index_files`
+	q := `SELECT path, library_id, title, size, modified, coalesce(fingerprint, ''), item_id, source_id, added_at, subtitles FROM index_files`
 	var args []any
 	if library != "" {
 		q += ` WHERE library_id = ? AND title = ?`
@@ -152,10 +183,11 @@ func (s *Store) IndexFiles(ctx context.Context, library, title string) (map[stri
 	for rows.Next() {
 		var f IndexFile
 		var mod, added int64
-		if err := rows.Scan(&f.Path, &f.Library, &f.Title, &f.Size, &mod, &f.Fingerprint, &f.ItemID, &f.SourceID, &added); err != nil {
+		var subs sql.NullString
+		if err := rows.Scan(&f.Path, &f.Library, &f.Title, &f.Size, &mod, &f.Fingerprint, &f.ItemID, &f.SourceID, &added, &subs); err != nil {
 			return nil, err
 		}
-		f.Modified, f.AddedAt = time.Unix(mod, 0), time.Unix(added, 0)
+		f.Modified, f.AddedAt, f.Subtitles = time.Unix(mod, 0), time.Unix(added, 0), scanSubtitles(subs)
 		out[f.Path] = f
 	}
 	return out, rows.Err()
@@ -190,11 +222,12 @@ func (s *Store) SetTitleFiles(ctx context.Context, library, title string, files 
 		return err
 	}
 	for _, f := range files {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO index_files (path, library_id, title, size, modified, fingerprint, item_id, source_id, added_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (path) DO UPDATE SET library_id = excluded.library_id, title = excluded.title,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO index_files (path, library_id, title, size, modified, fingerprint, item_id, source_id, added_at, subtitles)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (path) DO UPDATE SET library_id = excluded.library_id, title = excluded.title,
 			size = excluded.size, modified = excluded.modified, fingerprint = excluded.fingerprint, item_id = excluded.item_id,
-			source_id = excluded.source_id, added_at = excluded.added_at`,
-			f.Path, library, title, f.Size, f.Modified.Unix(), nullString(f.Fingerprint), f.ItemID, f.SourceID, f.AddedAt.Unix()); err != nil {
+			source_id = excluded.source_id, added_at = excluded.added_at, subtitles = excluded.subtitles`,
+			f.Path, library, title, f.Size, f.Modified.Unix(), nullString(f.Fingerprint), f.ItemID, f.SourceID, f.AddedAt.Unix(),
+			subtitlesJSON(f.Subtitles)); err != nil {
 			return err
 		}
 	}
@@ -212,7 +245,7 @@ func (s *Store) RemoveLibraryFiles(ctx context.Context, library string) error {
 // of each (none when it doesn't know the file).
 func (s *Store) ItemIndexFiles(ctx context.Context, itemID string) (map[string]IndexFile, map[string]JellyfinFile, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT f.path, f.library_id, f.title, f.size, f.modified, coalesce(f.fingerprint, ''), f.item_id,
-		f.source_id, f.added_at, j.item_id, j.source_id, j.file FROM index_files f LEFT JOIN jellyfin_files j ON j.path = f.path
+		f.source_id, f.added_at, f.subtitles, j.item_id, j.source_id, j.file FROM index_files f LEFT JOIN jellyfin_files j ON j.path = f.path
 		WHERE f.item_id = ?`, itemID)
 	if err != nil {
 		return nil, nil, err
@@ -222,12 +255,12 @@ func (s *Store) ItemIndexFiles(ctx context.Context, itemID string) (map[string]I
 	for rows.Next() {
 		var f IndexFile
 		var mod, added int64
-		var jItem, jSource, jFile sql.NullString
-		if err := rows.Scan(&f.Path, &f.Library, &f.Title, &f.Size, &mod, &f.Fingerprint, &f.ItemID, &f.SourceID, &added,
+		var jItem, jSource, jFile, subs sql.NullString
+		if err := rows.Scan(&f.Path, &f.Library, &f.Title, &f.Size, &mod, &f.Fingerprint, &f.ItemID, &f.SourceID, &added, &subs,
 			&jItem, &jSource, &jFile); err != nil {
 			return nil, nil, err
 		}
-		f.Modified, f.AddedAt = time.Unix(mod, 0), time.Unix(added, 0)
+		f.Modified, f.AddedAt, f.Subtitles = time.Unix(mod, 0), time.Unix(added, 0), scanSubtitles(subs)
 		files[f.Path] = f
 		if jItem.Valid {
 			jf[f.Path] = JellyfinFile{Path: f.Path, ItemID: jItem.String, SourceID: jSource.String, File: json.RawMessage(jFile.String)}
