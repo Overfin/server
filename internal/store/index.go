@@ -161,6 +161,24 @@ func (s *Store) IndexFiles(ctx context.Context, library, title string) (map[stri
 	return out, rows.Err()
 }
 
+// IndexTitles are the title folders the index has files of in a library.
+func (s *Store) IndexTitles(ctx context.Context, library string) ([]string, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT DISTINCT title FROM index_files WHERE library_id = ?`, library)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // SetTitleFiles replaces the files of a library's title with files.
 func (s *Store) SetTitleFiles(ctx context.Context, library, title string, files []IndexFile) error {
 	tx, err := s.db.BeginTx(ctx, nil)

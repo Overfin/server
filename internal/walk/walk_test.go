@@ -72,6 +72,9 @@ func TestWalkAndEvents(t *testing.T) {
 	if got := rels(c.Files); !slices.Equal(got, []string{"Heat (1995)/Heat.mkv", "Loose.mkv"}) {
 		t.Fatalf("first walk: %v", got)
 	}
+	if !c.Complete {
+		t.Error("a whole walk's change not complete")
+	}
 	if !slices.Equal(c.Titles, []string{"Heat (1995)", "Loose.mkv"}) {
 		t.Errorf("titles: %v", c.Titles)
 	}
@@ -79,6 +82,9 @@ func TestWalkAndEvents(t *testing.T) {
 	// A new series folder, with a season and an episode in it.
 	write(t, filepath.Join(root, "Dark (2017)", "Season 1", "Dark - S01E01.mkv"), false)
 	c = next(t, changes)
+	if c.Complete {
+		t.Error("an event's change complete")
+	}
 	if !slices.Contains(rels(c.Files), "Dark (2017)/Season 1/Dark - S01E01.mkv") || !slices.Equal(c.Titles, []string{"Dark (2017)"}) {
 		t.Fatalf("added: %v %v", rels(c.Files), c.Titles)
 	}
@@ -87,6 +93,14 @@ func TestWalkAndEvents(t *testing.T) {
 	c = next(t, changes)
 	if !slices.Contains(rels(c.Files), "Dark (2017)/Season 1/Dark - S01E02.mkv") {
 		t.Fatalf("added to a season: %v", rels(c.Files))
+	}
+	// A folder renamed (a move): its file leaves in the same change as it
+	// arrives under the new name.
+	os.Rename(filepath.Join(root, "Heat (1995)"), filepath.Join(root, "Heat 1995"))
+	c = next(t, changes)
+	if got := rels(c.Files); slices.Contains(got, "Heat (1995)/Heat.mkv") || !slices.Contains(got, "Heat 1995/Heat.mkv") ||
+		!slices.Contains(c.Titles, "Heat (1995)") || !slices.Contains(c.Titles, "Heat 1995") {
+		t.Fatalf("renamed: %v %v", got, c.Titles)
 	}
 	// A deleted file.
 	os.Remove(filepath.Join(root, "Loose.mkv"))

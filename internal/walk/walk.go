@@ -57,6 +57,12 @@ type Change struct {
 	Library Library
 	Files   []File
 	Titles  []string
+	// Complete: told after a whole walk, Files are every title the
+	// library holds, but those whose files are still being written
+	// (Waiting): a title the index has and neither names left while
+	// Overfin wasn't looking.
+	Complete bool
+	Waiting  []string
 }
 
 // Walker keeps the libraries' files.
@@ -85,6 +91,9 @@ type Walker struct {
 	missing map[string]bool
 	events  *events
 	wake    chan struct{}
+	// unread are the titles, by library, the last walk couldn't read all
+	// of.
+	unread map[string]map[string]bool
 }
 
 type seenFile struct {
@@ -201,6 +210,9 @@ func (w *Walker) walk(ctx context.Context) error {
 	}
 	found := map[string]File{}
 	var dirs []string
+	// unread are the titles a folder of couldn't be read this walk: not
+	// taken for gone (Change.Waiting).
+	unread := map[string]map[string]bool{}
 	for _, lib := range libs {
 		for _, root := range lib.Folders {
 			err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -210,6 +222,13 @@ func (w *Walker) walk(ctx context.Context) error {
 				if err != nil {
 					if path == root {
 						return err
+					}
+					if rel, rerr := filepath.Rel(root, path); rerr == nil {
+						if unread[lib.ID] == nil {
+							unread[lib.ID] = map[string]bool{}
+						}
+						title, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+						unread[lib.ID][title] = true
 					}
 					return nil // unreadable now: the next walk
 				}
@@ -256,7 +275,10 @@ func (w *Walker) walk(ctx context.Context) error {
 	w.libs = libs
 	changed := w.apply(found, nil, true)
 	w.mu.Unlock()
-	w.tell(ctx, changed)
+	w.mu.Lock()
+	w.unread = unread
+	w.mu.Unlock()
+	w.tell(ctx, changed, true)
 	return nil
 }
 
@@ -283,6 +305,24 @@ func (w *Walker) dirty(ctx context.Context) error {
 		if err != nil {
 			continue // gone, or unreadable: its parent says which
 		}
+		// A folder in it that's gone (deleted, or renamed: a move) takes
+		// its files with it now, not at the next walk, so a file moved
+		// within the libraries leaves in the same pass it arrives.
+		there := map[string]bool{}
+		for _, e := range entries {
+			there[e.Name()] = true
+		}
+		w.mu.Lock()
+		for p := range w.files {
+			rel, ok := strings.CutPrefix(p, dir+string(filepath.Separator))
+			if !ok {
+				continue
+			}
+			if child, _, nested := strings.Cut(rel, string(filepath.Separator)); nested && !there[child] {
+				looked[filepath.Dir(p)] = true
+			}
+		}
+		w.mu.Unlock()
 		for _, e := range entries {
 			path := filepath.Join(dir, e.Name())
 			if skip(e.Name()) {
@@ -340,7 +380,7 @@ func (w *Walker) dirty(ctx context.Context) error {
 	w.mu.Lock()
 	changed := w.apply(found, looked, false)
 	w.mu.Unlock()
-	w.tell(ctx, changed)
+	w.tell(ctx, changed, false)
 	return nil
 }
 
@@ -433,12 +473,27 @@ func (w *Walker) apply(found map[string]File, looked map[string]bool, full bool)
 }
 
 // tell tells Changed of each library whose titles changed.
-func (w *Walker) tell(ctx context.Context, changed map[string]map[string]bool) {
+func (w *Walker) tell(ctx context.Context, changed map[string]map[string]bool, full bool) {
 	if w.Changed == nil {
 		return
 	}
 	w.mu.Lock()
 	libs := w.libs
+	waiting := map[string]map[string]bool{}
+	for _, s := range w.seen {
+		if waiting[s.file.Library] == nil {
+			waiting[s.file.Library] = map[string]bool{}
+		}
+		waiting[s.file.Library][s.file.Title()] = true
+	}
+	for lib, titles := range w.unread {
+		for t := range titles {
+			if waiting[lib] == nil {
+				waiting[lib] = map[string]bool{}
+			}
+			waiting[lib][t] = true
+		}
+	}
 	w.mu.Unlock()
 	for _, lib := range libs {
 		titles := changed[lib.ID]
@@ -450,7 +505,14 @@ func (w *Walker) tell(ctx context.Context, changed map[string]map[string]bool) {
 			list = append(list, t)
 		}
 		slices.Sort(list)
-		w.Changed(ctx, Change{Library: lib, Files: w.Files(lib.ID), Titles: list})
+		c := Change{Library: lib, Files: w.Files(lib.ID), Titles: list, Complete: full}
+		if full {
+			for t := range waiting[lib.ID] {
+				c.Waiting = append(c.Waiting, t)
+			}
+			slices.Sort(c.Waiting)
+		}
+		w.Changed(ctx, c)
 	}
 }
 

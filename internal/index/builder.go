@@ -161,6 +161,19 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 	for _, f := range c.Files {
 		byTitle[f.Title()] = append(byTitle[f.Title()], f)
 	}
+	// After a whole walk, the titles the index has that are no longer
+	// there (gone while Overfin wasn't looking) go too.
+	if c.Complete {
+		had, err := b.DB.IndexTitles(ctx, c.Library.ID)
+		if err != nil {
+			return err
+		}
+		for _, t := range had {
+			if _, there := byTitle[t]; !there && !slices.Contains(c.Waiting, t) && !slices.Contains(c.Titles, t) {
+				c.Titles = append(c.Titles, t)
+			}
+		}
+	}
 	var works []*work
 	oldItems := map[string]bool{}
 	for _, t := range c.Titles {

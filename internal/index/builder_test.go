@@ -314,3 +314,27 @@ func TestMoved(t *testing.T) {
 		t.Error("another file took the moved one's item")
 	}
 }
+
+// After a whole walk (Complete), a title the index has that the walk
+// didn't find goes (gone while Overfin was down); one still being
+// written (Waiting) stays.
+func TestCompleteWalk(t *testing.T) {
+	ctx := context.Background()
+	b, st := setup(t)
+	b.Changed(ctx, change(file("Heat (1995)/Heat (1995) Bluray-1080p.mkv"), file("Dark (2017)/Season 1/Dark - S01E01 - Secrets.mkv")))
+	c := change(file("Heat (1995)/Heat (1995) Bluray-1080p.mkv"))
+	c.Titles = []string{"Heat (1995)"}
+	c.Complete, c.Waiting = true, []string{"Dark (2017)"}
+	b.Changed(ctx, c)
+	if files, _ := st.IndexFiles(ctx, "lib", "Dark (2017)"); len(files) != 1 {
+		t.Errorf("a title still being written went: %v", files)
+	}
+	c.Waiting = nil
+	b.Changed(ctx, c)
+	if files, _ := st.IndexFiles(ctx, "lib", "Dark (2017)"); len(files) != 0 {
+		t.Errorf("a title gone stayed: %v", files)
+	}
+	if files, _ := st.IndexFiles(ctx, "lib", "Heat (1995)"); len(files) != 1 {
+		t.Errorf("the title there went: %v", files)
+	}
+}
