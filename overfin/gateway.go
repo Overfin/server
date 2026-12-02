@@ -60,9 +60,11 @@ type shared struct {
 	images    *images.Pipeline
 	previews  *previews.Keeper // nil unless Overfin makes previews itself
 	walker    *walk.Walker
-	maker     *delivery.OwnMaker // nil without the image's ffmpeg
-	copies    *copies.Keeper     // nil without the image's ffmpeg
-	marks     *marks.Keeper      // nil without the image's ffmpeg
+	// pruneIndex takes removed libraries out of the index.
+	pruneIndex func(context.Context) error
+	maker      *delivery.OwnMaker // nil without the image's ffmpeg
+	copies     *copies.Keeper     // nil without the image's ffmpeg
+	marks      *marks.Keeper      // nil without the image's ffmpeg
 	// delivery carries out plays of the copy index's copies; nil with
 	// copies.
 	delivery *delivery.Executor

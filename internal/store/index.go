@@ -234,11 +234,22 @@ func (s *Store) SetTitleFiles(ctx context.Context, library, title string, files 
 	return tx.Commit()
 }
 
-// RemoveLibraryFiles forgets the files of a library that's gone, or of
-// its titles not among keep (nil: all of them).
-func (s *Store) RemoveLibraryFiles(ctx context.Context, library string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM index_files WHERE library_id = ?`, library)
-	return err
+// IndexLibraries are the libraries the index has files of.
+func (s *Store) IndexLibraries(ctx context.Context) ([]string, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT DISTINCT library_id FROM index_files`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 // ItemIndexFiles are an item's files, by path.

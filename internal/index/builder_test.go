@@ -344,3 +344,57 @@ func TestSubtitlesKept(t *testing.T) {
 		t.Errorf("files: %+v", files)
 	}
 }
+
+// A library removed leaves the index with its items (Prune); the others
+// stay; and its file, found again in another library, keeps its item and
+// version, as a move does.
+func TestPrune(t *testing.T) {
+	ctx := context.Background()
+	b, st := setup(t)
+	gone, kept := t.TempDir(), t.TempDir()
+	if err := st.PutMediaLibrary(ctx, store.MediaLibrary{ID: "kept", Name: "Kept", Kind: "films", Folders: []string{kept}}); err != nil {
+		t.Fatal(err)
+	}
+	heat := realFile(t, gone, "Heat (1995)/Heat (1995) Bluray-1080p.mkv", "the film heat")
+	b.Changed(ctx, changeIn(gone, []string{"Heat (1995)"}, heat))
+	up := realFile(t, kept, "Up (2009)/Up (2009).mkv", "another film")
+	up.Library = "kept"
+	b.Changed(ctx, walk.Change{Library: walk.Library{ID: "kept", Folders: []string{kept}}, Files: []walk.File{up}, Titles: []string{"Up (2009)"}})
+	rows, _ := st.IndexFiles(ctx, "", "")
+	before := rows[heat.Path()]
+	fingerprinted(t, st, gone, heat, before.ItemID, before.SourceID)
+	if n := len(items(t, st)); n != 2 {
+		t.Fatalf("before: %d items", n)
+	}
+
+	// "lib" isn't among the libraries: removed.
+	if err := b.Prune(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := items(t, st)
+	if len(got) != 1 {
+		t.Fatalf("after: %v", got)
+	}
+	if _, ok := got[rows[up.Path()].ItemID]; !ok {
+		t.Error("the kept library's film went")
+	}
+	if libs, _ := st.IndexLibraries(ctx); len(libs) != 1 || libs[0] != "kept" {
+		t.Errorf("libraries indexed: %v", libs)
+	}
+
+	// The same file in the kept library: its item and version again.
+	again := realFile(t, kept, "Heat (1995)/Heat (1995) Bluray-1080p.mkv", "the film heat")
+	again.Library = "kept"
+	b.Changed(ctx, walk.Change{Library: walk.Library{ID: "kept", Folders: []string{kept}}, Files: []walk.File{again}, Titles: []string{"Heat (1995)"}})
+	rows, _ = st.IndexFiles(ctx, "", "")
+	if r := rows[again.Path()]; r.ItemID != before.ItemID || r.SourceID != before.SourceID {
+		t.Errorf("found again in another library: %+v, was %+v", r, before)
+	}
+	// Nothing left to prune: nothing changes.
+	if err := b.Prune(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(items(t, st)); n != 2 {
+		t.Errorf("a second prune: %d items", n)
+	}
+}

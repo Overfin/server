@@ -728,9 +728,17 @@ func run(logger *slog.Logger) error {
 		}}
 	// Titles TMDB removed are matched again by the index.
 	sh.titles.Rematch = cat.Rematch
+	sh.pruneIndex = cat.Prune
 	sh.walker = &walk.Walker{Every: 20 * time.Minute, Settle: time.Minute, Logger: logger, Changed: cat.Changed,
 		Walked: func() {
 			indexReady.Store(true)
+			// What a library removed left in the index (before this
+			// was done, or while Overfin was stopped) goes.
+			go func() {
+				if err := cat.Prune(ctx); err != nil && ctx.Err() == nil {
+					logger.Warn("index: a removed library's titles couldn't be taken out; tried again at the next start", "err", err)
+				}
+			}()
 			if sh.copies != nil {
 				sh.copies.Wake()
 			}

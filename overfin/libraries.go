@@ -138,6 +138,16 @@ func (l libraries) Remove(ctx context.Context, name string) error {
 	if err := l.g.sh.db.RemoveMediaLibrary(ctx, lib.ID); err != nil && !errors.Is(err, store.ErrNoLibrary) {
 		return err
 	}
+	// Its titles leave the index now, in the background (a large
+	// library takes a while).
+	if prune := l.g.sh.pruneIndex; prune != nil {
+		logger := l.g.sh.logger
+		go func() {
+			if err := prune(context.WithoutCancel(ctx)); err != nil {
+				logger.Warn("index: a removed library's titles couldn't be taken out; tried again at the next start", "err", err)
+			}
+		}()
+	}
 	l.walk()
 	return nil
 }

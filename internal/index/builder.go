@@ -67,6 +67,40 @@ func (b *Builder) Changed(ctx context.Context, c walk.Change) {
 	}
 }
 
+// Prune takes the libraries that are no longer Overfin's (removed in the
+// control panel) out of the index: their titles go as titles whose files
+// all left, so their items go, and a file found again in another library
+// keeps its item and version (by fingerprint), as any move does.
+func (b *Builder) Prune(ctx context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	libs, err := b.DB.MediaLibraries(ctx)
+	if err != nil {
+		return err
+	}
+	ours := map[string]bool{}
+	for _, l := range libs {
+		ours[l.ID] = true
+	}
+	indexed, err := b.DB.IndexLibraries(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range indexed {
+		if ours[id] {
+			continue
+		}
+		titles, err := b.DB.IndexTitles(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := b.changed(ctx, walk.Change{Library: walk.Library{ID: id}, Titles: titles}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Rematch indexes again the title folders of items, as they are on disk,
 // their titles matched afresh: for titles TMDB removed (an ID it removed
 // is never a hint). It says which items it couldn't find a folder of.
