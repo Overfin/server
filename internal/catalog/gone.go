@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/overfin/server/internal/identify"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/tmdb"
 )
@@ -28,11 +27,6 @@ func (a *Titles) retire(ctx context.Context, src TitleSource, kind, old string) 
 		// Only a paired server's: its own to correct.
 		return err
 	}
-	gone, err := a.Store.Gone(ctx)
-	if err != nil {
-		return err
-	}
-	gone[kind+"/"+old] = "" // the folder's tag is the old ID: not to be taken
 	now, byIMDb := "", false
 	imdb, err := a.Store.TitleIMDb(ctx, kind, old)
 	if err != nil {
@@ -56,20 +50,29 @@ func (a *Titles) retire(ctx context.Context, src TitleSource, kind, old string) 
 	at := a.clock()
 	// Without it, each file matched again, the old ID set aside; an
 	// admin's choice isn't: it usually exists because the names misled.
-	matched := map[string]store.Match{}
-	if !byIMDb {
+	// The index matches them again (Rematch), the old ID set aside as
+	// removed first, so it's no hint; each keeps its own match.
+	if !byIMDb && a.Rematch != nil {
+		if err := a.Store.SetGone(ctx, kind, old, "", at); err != nil {
+			return err
+		}
+		var ids []string
 		for _, it := range items {
-			if it.Overridden {
-				continue
+			if !it.Overridden {
+				ids = append(ids, it.ItemID)
 			}
-			r, err := identify.Match(ctx, src, identify.Files{Kind: it.Kind, Folder: it.FolderName, File: it.FileName,
-				RuntimeMs: it.RuntimeMs, Episodes: it.Episodes, Audio: it.Audio, Gone: gone})
+		}
+		if err := a.Rematch(ctx, ids); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			m, ok, err := a.Store.MatchOf(ctx, id)
 			if err != nil {
 				return err
 			}
-			matched[it.ItemID] = matchOf(r)
-			if now == "" && r.Sure && r.TMDB != "" && r.TMDB != old {
-				now = r.TMDB
+			if ok && m.Sure && m.TMDB != "" && m.TMDB != old {
+				now = m.TMDB
+				break
 			}
 		}
 	}
@@ -96,9 +99,9 @@ func (a *Titles) retire(ctx context.Context, src TitleSource, kind, old string) 
 			m.TMDB = now
 			err = a.Store.SetMatch(ctx, it.ItemID, m, it.FolderName, it.FileName, at)
 		default:
-			// Its own match: another title, or the old one's successor
-			// but unsure, says so (to check).
-			err = a.Store.SetMatch(ctx, it.ItemID, matched[it.ItemID], it.FolderName, it.FileName, at)
+			// Matched again by the index: its own match kept, another
+			// title, or the old one's successor but unsure (to check).
+			continue
 		}
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err

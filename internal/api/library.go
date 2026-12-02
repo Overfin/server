@@ -44,9 +44,6 @@ type Library struct {
 	Previews  *previews.Keeper
 	CursorKey []byte
 	Logger    *slog.Logger
-	// Folders remembers which library items the index doesn't have are in,
-	// for profiles limited to some libraries.
-	Folders *FolderCache
 	// Service is Overfin's one Jellyfin account, which serves everyone.
 	Service *provision.Service
 	// Titles, when set, fetches from TMDB what a title's page needs and
@@ -192,7 +189,7 @@ func (l Library) libraries(w http.ResponseWriter, r *http.Request) {
 		l.upstreamError(w, err)
 		return
 	}
-	if raw, err = l.keep(r.Context(), p, raw); err != nil {
+	if raw, err = l.allowedLibraries(r.Context(), p, raw); err != nil {
 		l.storeError(w, err)
 		return
 	}
@@ -367,52 +364,8 @@ func (l Library) image(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if r.URL.Query().Get("width") != "" {
-		// Other images come at their sizes only.
-		problem.Send(w, problem.NotFound, "")
-		return
-	}
-	ref, err := images.Parse(r.PathValue("id"))
-	if err != nil || !slices.Contains(images.Sizes, size) {
-		problem.Send(w, problem.NotFound, "")
-		return
-	}
-	p := l.active(w, r)
-	if p == nil {
-		return
-	}
-	ja, uid, ok := l.account(w, r)
-	if !ok {
-		return
-	}
-	v := images.Viewer{ProfileID: p.ID, UserID: uid, Auth: ja}
-	if a, err := l.access(r.Context(), p); err != nil {
-		l.storeError(w, err)
-		return
-	} else if a != nil {
-		v.May = func(ctx context.Context, it *jellyfin.RawItem) (bool, error) { return l.mayOpen(ctx, p, it) }
-	}
-	data, contentType, err := l.Images.Image(r.Context(), v, ref, size)
-	switch {
-	case err == nil:
-	case errors.Is(err, images.ErrInvalid), errors.Is(err, images.ErrHidden):
-		problem.Send(w, problem.NotFound, "")
-		return
-	case errors.Is(err, images.ErrUnsafe):
-		l.Logger.Warn("refused an unsafe image from upstream", "image", r.PathValue("id"))
-		problem.Send(w, problem.NotFound, "")
-		return
-	default:
-		l.upstreamError(w, err)
-		return
-	}
-	// The tag in the URL changes whenever the image does, so browsers may
-	// keep it; "private" keeps it out of shared caches, since images are
-	// access-checked per user.
-	w.Header().Set("Cache-Control", "private, max-age=604800, immutable")
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	_, _ = w.Write(data)
+	// No other kind of image.
+	problem.Send(w, problem.NotFound, "")
 }
 
 // ---- Paging -----------------------------------------------------------------

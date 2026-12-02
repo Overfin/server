@@ -95,7 +95,7 @@ func TestKeep(t *testing.T) {
 	// An older layout's file: TMDB's own size names.
 	os.MkdirAll(filepath.Join(dir, "poster", "w185"), 0o700)
 	os.WriteFile(filepath.Join(dir, "poster", "w185", "poster1234.jpg"), []byte("old"), 0o600)
-	p := New(nil, 1<<20)
+	p := New(1 << 20)
 	p.ArtworkDir = dir
 	ctx := context.Background()
 	poster := TMDBRef{Type: "poster", Path: "/poster1234.jpg"}
@@ -194,7 +194,7 @@ func TestTMDBNotKept(t *testing.T) {
 	f := &fakeImages{serve: func(size, path string) []byte { return sizedJPEG(t, 900, 500) }}
 	f.start(t)
 	dir := t.TempDir()
-	p := New(nil, 1<<20)
+	p := New(1 << 20)
 	p.ArtworkDir = dir
 	ctx := context.Background()
 	ok := func(context.Context) error { return nil }
@@ -228,7 +228,7 @@ func TestTMDBOriginalFallback(t *testing.T) {
 		return nil
 	}}
 	f.start(t)
-	p := New(nil, 1<<20)
+	p := New(1 << 20)
 	ctx := context.Background()
 	ok := func(context.Context) error { return nil }
 	if data, _, err := p.TMDB(ctx, TMDBRef{Type: "poster", Path: "/poster1234.jpg"}, 400, ok); err != nil || width(t, data) != 400 {

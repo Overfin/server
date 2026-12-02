@@ -52,16 +52,6 @@ type Match struct {
 	Candidates []MatchCandidate
 }
 
-// ToMatch lists up to limit films and series to match: those no admin
-// chose a title for, never matched, or whose folder or file name changed
-// since.
-func (s *Store) ToMatch(ctx context.Context, limit int) ([]MatchTarget, error) {
-	return s.matchTargets(ctx, `WHERE i.kind IN ('movie', 'series')
-			AND NOT EXISTS (`+fixesOf("i.id")+`)
-			AND (m.item_id IS NULL OR m.folder_name IS NOT i.folder_name OR (i.kind = 'movie' AND m.file_name IS NOT i.file_name))
-		ORDER BY i.id LIMIT ?`, limit)
-}
-
 // matchTargets reads the films and series where selects, from catalog_items
 // i and title_matches m.
 func (s *Store) matchTargets(ctx context.Context, where string, args ...any) ([]MatchTarget, error) {
@@ -126,48 +116,83 @@ func (s *Store) seasonEpisodes(ctx context.Context, seriesID string) (map[int]in
 // Unless an admin chose its title, the item takes it, and what profiles
 // did with its old one moves with it (as SetOverride does).
 func (s *Store) SetMatch(ctx context.Context, itemID string, m Match, folderName, fileName string, at time.Time) error {
-	reasons, err := json.Marshal(nonNil(m.Reasons))
-	if err != nil {
-		return err
-	}
-	candidates, err := json.Marshal(nonNil(m.Candidates))
-	if err != nil {
-		return err
+	return s.SetMatches(ctx, []ItemMatch{{ItemID: itemID, Match: m, FolderName: folderName, FileName: fileName}}, at)
+}
+
+// ItemMatch is a match for an item, from the names it read.
+type ItemMatch struct {
+	ItemID               string
+	Match                Match
+	FolderName, FileName string
+}
+
+// SetMatches keeps several matches (SetMatch) at once, the titles' keys
+// refreshed once after; an item that's gone is passed over.
+func (s *Store) SetMatches(ctx context.Context, ms []ItemMatch, at time.Time) error {
+	if len(ms) == 0 {
+		return nil
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	set := 0
+	for _, x := range ms {
+		ok, err := s.setMatch(ctx, tx, x, at)
+		if err != nil {
+			return err
+		}
+		if ok {
+			set++
+		}
+	}
+	if set == 0 && len(ms) == 1 {
+		return ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return s.RefreshTitleKeys(ctx)
+}
+
+// setMatch keeps one match in tx; false when its item is gone.
+func (s *Store) setMatch(ctx context.Context, tx *sql.Tx, x ItemMatch, at time.Time) (bool, error) {
+	itemID, m := x.ItemID, x.Match
+	reasons, err := json.Marshal(nonNil(m.Reasons))
+	if err != nil {
+		return false, err
+	}
+	candidates, err := json.Marshal(nonNil(m.Candidates))
+	if err != nil {
+		return false, err
+	}
 	var kind string
 	var oldKey sql.NullString
 	var overridden bool
 	err = tx.QueryRowContext(ctx, `SELECT kind, title_key, EXISTS (`+fixesOf("catalog_items.id")+`)
 		FROM catalog_items WHERE id = ? AND kind IN ('movie', 'series')`, itemID).Scan(&kind, &oldKey, &overridden)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO title_matches (item_id, tmdb, sure, reasons, candidates, folder_name,
 			file_name, source, matched_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'overfin', ?)
 		ON CONFLICT (item_id) DO UPDATE SET tmdb = excluded.tmdb, sure = excluded.sure, reasons = excluded.reasons,
 			candidates = excluded.candidates, folder_name = excluded.folder_name, file_name = excluded.file_name,
 			source = excluded.source, matched_at = excluded.matched_at`,
-		itemID, nullString(m.TMDB), m.Sure, string(reasons), string(candidates), nullString(folderName),
-		nullString(fileName), at.Unix()); err != nil {
-		return err
+		itemID, nullString(m.TMDB), m.Sure, string(reasons), string(candidates), nullString(x.FolderName),
+		nullString(x.FileName), at.Unix()); err != nil {
+		return false, err
 	}
 	if !overridden && m.TMDB != "" {
 		if err := s.retitle(ctx, tx, itemID, kind, m.TMDB, oldKey.String); err != nil {
-			return err
+			return false, err
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	return s.RefreshTitleKeys(ctx)
+	return true, nil
 }
 
 // MatchOf is what matching found for an item; false when it wasn't

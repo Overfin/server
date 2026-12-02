@@ -890,7 +890,6 @@ func (p *Panel) setRatings(w http.ResponseWriter, r *http.Request, s *session) {
 		p.fail(w, "changing the ratings country", err)
 		return
 	}
-	p.accessChanged()
 	p.Logger.Info("ratings country changed in the control panel", "country", req.Country, "by", s.logID)
 	writeJSON(w, http.StatusOK, out)
 }

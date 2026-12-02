@@ -70,7 +70,6 @@ func (p *Panel) setLanguages(w http.ResponseWriter, r *http.Request, s *session)
 		return
 	}
 	if now, err := p.Store.RatingsCountry(r.Context()); err == nil && now != ratings {
-		p.accessChanged()
 		p.Logger.Info("the ratings country follows the server's country", "country", now)
 	}
 	p.Logger.Info("the languages changed in the control panel", "country", country, "offered", req.Offered, "default", req.Default, "by", s.logID)

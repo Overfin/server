@@ -135,7 +135,7 @@ func TestPublicRoutesAreRule55s(t *testing.T) {
 		jf, _ := jellyfin.New(cfg.Jellyfin.URL, "test")
 		seen := publicLog{}
 		sh := &shared{logger: slog.New(seen), db: db, keys: k, jf: jf,
-			images: images.New(jf, 1<<20), tickets: playback.NewTickets(time.Hour)}
+			images: images.New(1 << 20), tickets: playback.NewTickets(time.Hour)}
 		if _, err := newGateway(cfgPath, cfg, sh); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

@@ -20,7 +20,6 @@ import (
 
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/images"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
 )
@@ -89,7 +88,6 @@ func framesSetup(t *testing.T, j *framesJellyfin) (*EpisodeFrames, *store.Store)
 	t.Helper()
 	srv := httptest.NewServer(j)
 	t.Cleanup(srv.Close)
-	jf, _ := jellyfin.New(srv.URL, "test")
 	box, _ := seal.New(bytes.Repeat([]byte{3}, 32))
 	path := filepath.Join(t.TempDir(), "t.db")
 	st, err := store.Open(context.Background(), path, box)
@@ -104,7 +102,7 @@ func framesSetup(t *testing.T, j *framesJellyfin) (*EpisodeFrames, *store.Store)
 	t.Cleanup(func() { db.Close() })
 	framesDB[st] = db
 	return &EpisodeFrames{
-		Store: st, Images: images.New(jf, 1<<20),
+		Store: st, Images: images.New(1 << 20),
 		Frame:  j.frame,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Every: time.Hour,
 	}, st

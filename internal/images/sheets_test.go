@@ -19,7 +19,7 @@ func TestSheetsInTransform(t *testing.T) {
 		return InProcess(raw, widths, contentType)
 	})
 	t.Cleanup(func() { SetTransformer(old) })
-	s := Sheets{P: New(nil, 1<<20)}
+	s := Sheets{P: New(1 << 20)}
 	out, err := s.Reencode(sizedJPEG(t, 320, 180), 320, 180)
 	if err != nil || width(t, out) != 320 {
 		t.Fatalf("a sheet: %v", err)

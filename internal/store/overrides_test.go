@@ -103,10 +103,6 @@ func TestClearOverrideLeavesItToCheck(t *testing.T) {
 			t.Errorf("%s not to check", lt.ItemID)
 		}
 	}
-	// Not matched again for the same names.
-	if todo, _ := s.ToMatch(ctx, 10); len(todo) != 0 {
-		t.Errorf("matched again: %+v", todo)
-	}
 }
 
 // Back to Jellyfin's title, for an item Overfin had matched otherwise:

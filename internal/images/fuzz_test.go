@@ -7,7 +7,6 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
-	"strconv"
 	"testing"
 )
 
@@ -48,27 +47,6 @@ func FuzzReencode(f *testing.F) {
 		}
 		if _, _, err := image.Decode(bytes.NewReader(out)); err != nil {
 			t.Fatalf("out does not decode: %v", err)
-		}
-	})
-}
-
-// Image IDs that parse hold only what Jellyfin paths and cache keys can
-// carry.
-func FuzzParse(f *testing.F) {
-	f.Add("img_" + itemID + "_primary_0_" + tag)
-	f.Add("img_" + itemID + "_chapter_999_" + tag)
-	f.Add("img_" + itemID + "_primary_1000_" + tag)
-	f.Fuzz(func(t *testing.T, s string) {
-		r, err := Parse(s)
-		if err != nil {
-			return
-		}
-		if r.Index < 0 || r.Index > 999 || len(r.ItemID) != 32 || len(r.Tag) != 32 || jellyfinTypes[r.Type] == "" {
-			t.Fatalf("%q -> %+v", s, r)
-		}
-		again, err := Parse("img_" + r.ItemID + "_" + r.Type + "_" + strconv.Itoa(r.Index) + "_" + r.Tag)
-		if err != nil || again != r {
-			t.Fatalf("%q -> %+v -> %+v %v", s, r, again, err)
 		}
 	})
 }

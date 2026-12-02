@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/overfin/server/internal/identify"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/tmdb"
 )
@@ -40,8 +39,12 @@ type TitleSource interface {
 type Titles struct {
 	// Source is the current source, nil when there's none.
 	Source func() TitleSource
-	Store  *store.Store
-	Logger *slog.Logger
+	// Rematch has the index match again the titles of items (their
+	// folders), for titles TMDB removed (index.Builder's Rematch); nil:
+	// none, a removed title waits for an admin.
+	Rematch func(ctx context.Context, items []string) error
+	Store   *store.Store
+	Logger  *slog.Logger
 	// Every is how often it looks for titles to fetch; Pause, how long it
 	// waits between two requests, to go easy on TMDB.
 	Every time.Duration
@@ -199,9 +202,6 @@ func (a *Titles) Once(ctx context.Context) error {
 		return err
 	}
 	if err := a.find(ctx, src); err != nil {
-		return err
-	}
-	if err := a.match(ctx, src); err != nil {
 		return err
 	}
 	if err := a.specialNames(ctx, src); err != nil {
@@ -656,61 +656,6 @@ func (a *Titles) find(ctx context.Context, src TitleSource) error {
 		a.Logger.Info("catalog: titles found on TMDB by their IMDb or TVDB ID", "titles", found)
 	}
 	return nil
-}
-
-// matchesPerPass is how many films and series a pass matches at most: a
-// library read for the first time is matched over several.
-const matchesPerPass = 200
-
-// match finds which TMDB title each new film and series of the libraries
-// is (identify.Match), and those whose folder or file name changed.
-func (a *Titles) match(ctx context.Context, src TitleSource) error {
-	todo, err := a.Store.ToMatch(ctx, matchesPerPass)
-	if err != nil {
-		return err
-	}
-	var gone map[string]string
-	if len(todo) > 0 {
-		if gone, err = a.Store.Gone(ctx); err != nil {
-			return err
-		}
-	}
-	matched, unsure := 0, 0
-	for _, t := range todo {
-		r, err := identify.Match(ctx, src, identify.Files{Kind: t.Kind, Folder: t.FolderName, File: t.FileName,
-			RuntimeMs: t.RuntimeMs, Episodes: t.Episodes, Audio: t.Audio, Gone: gone})
-		if err != nil {
-			// TMDB unreachable, or failing: tried again next pass.
-			return err
-		}
-		if err := a.Store.SetMatch(ctx, t.ItemID, matchOf(r), t.FolderName, t.FileName, a.clock()); err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
-		}
-		matched++
-		if !r.Sure {
-			unsure++
-		}
-		if err := a.pause(ctx); err != nil {
-			return err
-		}
-	}
-	if matched > 0 {
-		a.Logger.Info("catalog: films and series matched to TMDB titles", "titles", matched, "to check", unsure)
-	}
-	return nil
-}
-
-// matchOf is what identify found, as the store keeps it.
-func matchOf(r identify.Result) store.Match {
-	m := store.Match{TMDB: r.TMDB, Sure: r.Sure}
-	for _, x := range r.Reasons {
-		m.Reasons = append(m.Reasons, store.MatchReason{Code: x.Code, Text: x.Text})
-	}
-	for _, c := range r.Candidates {
-		m.Candidates = append(m.Candidates, store.MatchCandidate{TMDB: c.TMDB, Name: c.Name, Year: c.Year,
-			OriginalName: c.OriginalName, Language: c.Language, Score: c.Score})
-	}
-	return m
 }
 
 func (a *Titles) pause(ctx context.Context) error {

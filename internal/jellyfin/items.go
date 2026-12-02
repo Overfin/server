@@ -75,13 +75,10 @@ type ItemPage struct {
 	NoCount bool `json:"-"`
 }
 
-// Fields asked for in lists, and additionally on detail pages.
-const (
-	summaryFields = "ChildCount,Tags"
-	// Never Genres, Studios or People: Overfin's are TMDB's, and its
-	// Jellyfin keeps none (removed 2026-11-13).
-	detailFields = summaryFields + ",Overview,Chapters,ProviderIds"
-)
+// summaryFields are the fields asked for in lists. Never Genres, Studios
+// or People: Overfin's are TMDB's, and its Jellyfin keeps none (removed
+// 2026-11-13).
+const summaryFields = "ChildCount,Tags"
 
 // ItemQuery is a validated item listing. Values are already checked by the
 // caller; here they only become query parameters.
@@ -171,21 +168,6 @@ func (c *Client) Items(ctx context.Context, a Auth, userID string, q ItemQuery) 
 	return &out, nil
 }
 
-// Item returns one item with its details. Jellyfin answers 404 when the user
-// may not see it.
-func (c *Client) Item(ctx context.Context, a Auth, userID, itemID string) (*RawItem, error) {
-	id, err := NormalizeID(itemID)
-	if err != nil {
-		return nil, err
-	}
-	v := url.Values{"userId": {userID}, "fields": {detailFields}}
-	var out RawItem
-	if err := c.get(ctx, "item", "/Items/"+id, a, v, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
 func pageValues(userID string, startIndex, limit int) url.Values {
 	return url.Values{
 		"userId":                 {userID},
@@ -262,21 +244,3 @@ func (c *Client) ItemsByID(ctx context.Context, a Auth, userID string, ids []str
 	return out.Items, nil
 }
 
-// LibraryOf returns the library (its Jellyfin ID) an item is in, from the
-// item's ancestors, as the user sees them; "" when it's in none.
-func (c *Client) LibraryOf(ctx context.Context, a Auth, userID, itemID string) (string, error) {
-	id, err := NormalizeID(itemID)
-	if err != nil {
-		return "", err
-	}
-	var out []RawItem
-	if err := c.get(ctx, "ancestors", "/Items/"+id+"/Ancestors", a, url.Values{"userId": {userID}}, &out); err != nil {
-		return "", err
-	}
-	for _, it := range out {
-		if it.Type == "CollectionFolder" {
-			return NormalizeID(it.Id)
-		}
-	}
-	return "", nil
-}

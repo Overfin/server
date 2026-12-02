@@ -19,7 +19,7 @@ func TestTMDBRefusedOnRequests(t *testing.T) {
 		return []byte("not an image at all")
 	}}
 	f.start(t)
-	p := New(nil, 1<<20)
+	p := New(1 << 20)
 	ok := func(context.Context) error { return nil }
 	poster := TMDBRef{Type: "poster", Path: "/poster9876.jpg"}
 	for range 3 {
@@ -55,7 +55,7 @@ func TestTMDBFailureNotRefused(t *testing.T) {
 	old := tmdbImageBase
 	tmdbImageBase = srv.URL + "/"
 	t.Cleanup(func() { tmdbImageBase = old })
-	p := New(nil, 1<<20)
+	p := New(1 << 20)
 	ok := func(context.Context) error { return nil }
 	poster := TMDBRef{Type: "poster", Path: "/poster1111.jpg"}
 	for range 2 {

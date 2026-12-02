@@ -212,7 +212,6 @@ func (p *Panel) changeAccount(w http.ResponseWriter, r *http.Request, s *session
 		} else {
 			err = errors.Join(err, terr)
 		}
-		p.accessChanged()
 	}
 	// Its playbacks end when it may no longer play them: on another
 	// template, disabled, or expired. The form sends the template it has,

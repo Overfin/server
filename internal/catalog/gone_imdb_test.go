@@ -88,8 +88,9 @@ func TestRetireByTheTitlesOwnIMDb(t *testing.T) {
 	}
 }
 
-// Matched again by their files, each copy takes its own match: one that
-// finds nothing isn't made sure of the one another copy found.
+// Matched again by the index (Rematch), each copy keeps its own match: the
+// one sure of a title gives the successor; one that finds nothing isn't
+// made sure of it.
 func TestRetireEachFileItsOwnMatch(t *testing.T) {
 	st := openGoneStore(t)
 	ctx := context.Background()
@@ -103,8 +104,21 @@ func TestRetireEachFileItsOwnMatch(t *testing.T) {
 	st.SetMatch(ctx, id(2), store.Match{TMDB: "100", Sure: true}, "Other Film (2019)", "", at)
 	src := &fakeMerged{}
 	k := NewTitles(func() TitleSource { return src }, st, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Hour, 0)
+	var asked []string
+	k.Rematch = func(ctx context.Context, items []string) error {
+		asked = items
+		if now, gone, _ := st.GoneOf(ctx, "movie", "100"); !gone || now != "" {
+			t.Errorf("matched again before 100 was set aside: %q %v", now, gone)
+		}
+		st.SetMatch(ctx, id(1), store.Match{TMDB: "200", Sure: true}, "Maa (2026) [tmdbid-200]", "", at)
+		st.SetMatch(ctx, id(2), store.Match{Reasons: []store.MatchReason{{Code: "weak", Text: "No title fits clearly."}}}, "Other Film (2019)", "", at)
+		return nil
+	}
 	if err := k.Once(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if len(asked) != 2 {
+		t.Errorf("matched again: %v", asked)
 	}
 	if now, gone, _ := st.GoneOf(ctx, "movie", "100"); !gone || now != "200" {
 		t.Fatalf("100: %q %v", now, gone)

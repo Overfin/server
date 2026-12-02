@@ -66,9 +66,6 @@ func TestFixFollowsTheFile(t *testing.T) {
 	if key(id(1)) != "movie/tmdb/2" {
 		t.Errorf("matched over the fix: %s", key(id(1)))
 	}
-	if todo, _ := s.ToMatch(ctx, 10); len(todo) != 0 {
-		t.Errorf("a fixed film to match: %+v", todo)
-	}
 
 	// Its file replaced by another, in place: identified afresh.
 	if err := s.PutCopy(ctx, fixCopy(id(1), 1)); err != nil {
@@ -76,10 +73,6 @@ func TestFixFollowsTheFile(t *testing.T) {
 	}
 	if o, _ := s.Overrides(ctx); len(o) != 0 {
 		t.Errorf("a replaced file keeps the fix: %v", o)
-	}
-	todo, _ := s.ToMatch(ctx, 10)
-	if len(todo) != 1 || todo[0].ItemID != id(1) || todo[0].Overridden {
-		t.Errorf("a replaced file isn't matched again: %+v", todo)
 	}
 	if err := s.SetMatch(ctx, id(1), Match{TMDB: "3", Sure: true}, "Heat (1995)", "", time.Now()); err != nil {
 		t.Fatal(err)

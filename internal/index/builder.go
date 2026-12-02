@@ -68,6 +68,71 @@ func (b *Builder) Changed(ctx context.Context, c walk.Change) {
 	}
 }
 
+// Rematch indexes again the title folders of items, as they are on disk,
+// their titles matched afresh: for titles TMDB removed (an ID it removed
+// is never a hint). It says which items it couldn't find a folder of.
+func (b *Builder) Rematch(ctx context.Context, items []string) error {
+	libs, err := b.DB.MediaLibraries(ctx)
+	if err != nil {
+		return err
+	}
+	files, err := b.DB.IndexFiles(ctx, "", "")
+	if err != nil {
+		return err
+	}
+	want := map[string]bool{}
+	for _, id := range items {
+		want[id] = true
+	}
+	// The items' title folders, by library.
+	titles := map[string]map[string]bool{}
+	for _, f := range files {
+		if want[f.ItemID] {
+			if titles[f.Library] == nil {
+				titles[f.Library] = map[string]bool{}
+			}
+			titles[f.Library][f.Title] = true
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, l := range libs {
+		if len(titles[l.ID]) == 0 {
+			continue
+		}
+		c := walk.Change{Library: walk.Library{ID: l.ID, Folders: l.Folders}}
+		for t := range titles[l.ID] {
+			c.Titles = append(c.Titles, t)
+		}
+		for p, f := range files {
+			if f.Library != l.ID || !titles[l.ID][f.Title] {
+				continue
+			}
+			root := rootOf(p, l.Folders)
+			if root == "" {
+				continue
+			}
+			c.Files = append(c.Files, walk.File{Library: l.ID, Root: root, Rel: strings.TrimPrefix(p, root+"/"), Size: f.Size, Mod: f.Modified})
+		}
+		if err := b.changed(ctx, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rootOf is the library folder a path is in (the deepest), "" for none.
+func rootOf(p string, folders []string) string {
+	root := ""
+	for _, f := range folders {
+		f = strings.TrimSuffix(f, "/")
+		if strings.HasPrefix(p, f+"/") && len(f) > len(root) {
+			root = f
+		}
+	}
+	return root
+}
+
 // work is one title folder being indexed.
 type work struct {
 	title string
@@ -75,6 +140,9 @@ type work struct {
 	old   map[string]store.IndexFile
 	items []store.CatalogItem
 	rows  []store.IndexFile
+	// matches are reelid's matches of the folder's films and series, by
+	// item.
+	matches map[string]store.Match
 }
 
 func (b *Builder) changed(ctx context.Context, c walk.Change) error {
@@ -126,6 +194,20 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 		if err := b.DB.SetTitleFiles(ctx, c.Library.ID, w.title, w.rows); err != nil {
 			return err
 		}
+	}
+	// reelid's matches, kept as the items' matches: what they're taken for
+	// (an admin's choice first), and the doubts and other candidates the
+	// control panel's Identification shows.
+	var ms []store.ItemMatch
+	for _, w := range works {
+		for _, it := range w.items {
+			if m, ok := w.matches[it.ID]; ok {
+				ms = append(ms, store.ItemMatch{ItemID: it.ID, Match: m, FolderName: it.FolderName, FileName: it.FileName})
+			}
+		}
+	}
+	if err := b.DB.SetMatches(ctx, ms, time.Now()); err != nil {
+		return err
 	}
 	// Items no file holds any more go, with a series or a season left
 	// with nothing.
@@ -247,6 +329,17 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 	if t.Kind == analyse.Show {
 		kind = rtmdb.TV
 	}
+	gone, err := b.DB.Gone(ctx)
+	if err != nil {
+		return err
+	}
+	tagKind := q.TMDBKind
+	if tagKind == "" {
+		tagKind = kind
+	}
+	if _, removed := gone[kindName(tagKind)+"/"+strconv.Itoa(q.TMDB)]; q.TMDB != 0 && removed {
+		q.TMDB = 0 // a folder named with an ID TMDB removed: matched afresh
+	}
 	if q.TMDB == 0 {
 		for _, id := range ids {
 			it := known[id]
@@ -255,6 +348,9 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 				if s, err := b.DB.IndexedItems(ctx, []string{it.SeriesID}); err == nil {
 					hint = s[it.SeriesID].TMDB
 				}
+			}
+			if _, removed := gone[kindName(kind)+"/"+hint]; removed {
+				continue // TMDB removed it: matched afresh
 			}
 			if n, err := strconv.Atoi(hint); err == nil && n > 0 {
 				q.TMDB, q.TMDBKind = n, kind
@@ -271,6 +367,19 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 		tmdbID = strconv.Itoa(r.Best.ID)
 	}
 	now := time.Now()
+	// The film's or the series' item, made by film or series, takes the
+	// match.
+	before := len(w.items)
+	defer func() {
+		for _, it := range w.items[min(before, len(w.items)):] {
+			if it.Kind == "movie" || it.Kind == "series" {
+				if w.matches == nil {
+					w.matches = map[string]store.Match{}
+				}
+				w.matches[it.ID] = matchOf(r, tmdbID)
+			}
+		}
+	}()
 	if t.Kind != analyse.Show {
 		return b.film(library, w, t, byRel, jf, known, used, tmdbID, now)
 	}
@@ -556,4 +665,47 @@ func (b *Builder) Status(ctx context.Context) (catalog.Status, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return catalog.Status{Titles: titles, Unmatched: unmatched, FullAt: st.FullAt, ChangesAt: st.ChangesAt}, nil
+}
+
+// reasonTexts say reelid's doubts about a match in words.
+var reasonTexts = map[match.Reason]string{
+	match.ReasonWeak:          "No TMDB title fits clearly.",
+	match.ReasonClose:         "Other TMDB titles fit nearly as well.",
+	match.ReasonNameNear:      "The name is only near the title's names.",
+	match.ReasonYearOff:       "The year differs from TMDB's.",
+	match.ReasonOtherKind:     "A film taken for a series, or a series for a film.",
+	match.ReasonRuntimeOff:    "The film's length is far from TMDB's.",
+	match.ReasonLengthsOff:    "The episodes' lengths are far from TMDB's.",
+	match.ReasonSeasonsMisfit: "A season on disk that TMDB doesn't have.",
+	match.ReasonEpisodesOver:  "An episode number beyond TMDB's count.",
+}
+
+// matchOf is reelid's match of a title as the store keeps it: what it's
+// taken for, whether that's sure, why not, and the candidates weighed
+// (the best first).
+func matchOf(r match.Result, tmdbID string) store.Match {
+	m := store.Match{TMDB: tmdbID, Sure: r.Confidence == match.Sure && tmdbID != ""}
+	for _, why := range r.Reasons {
+		text := reasonTexts[why]
+		if text == "" {
+			text = string(why)
+		}
+		m.Reasons = append(m.Reasons, store.MatchReason{Code: string(why), Text: text})
+	}
+	cands := r.Others
+	if r.Best != nil {
+		cands = append([]match.Candidate{*r.Best}, cands...)
+	}
+	for _, c := range cands {
+		m.Candidates = append(m.Candidates, store.MatchCandidate{TMDB: strconv.Itoa(c.ID), Name: c.Name, Year: c.Year, Score: c.Score})
+	}
+	return m
+}
+
+// kindName is a TMDB kind as the store names it.
+func kindName(k rtmdb.Kind) string {
+	if k == rtmdb.TV {
+		return "series"
+	}
+	return "movie"
 }

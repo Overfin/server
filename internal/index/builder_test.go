@@ -20,10 +20,15 @@ import (
 
 // fakeTMDB knows a film (Heat, 949) and a series (Dark, 70523, one season
 // of three episodes, IDs 5001 to 5003).
-type fakeTMDB struct{ english int }
+type fakeTMDB struct {
+	english int
+	merged  bool // TMDB merged Heat (949) into 950
+}
 
-func (fakeTMDB) Search(_ context.Context, kind rtmdb.Kind, query string, _ int) ([]rtmdb.Found, error) {
+func (f fakeTMDB) Search(_ context.Context, kind rtmdb.Kind, query string, _ int) ([]rtmdb.Found, error) {
 	switch {
+	case kind == rtmdb.Movie && strings.Contains(query, "heat") && f.merged:
+		return []rtmdb.Found{{ID: 950, Kind: rtmdb.Movie, Name: "Heat", OriginalName: "Heat", Year: 1995}}, nil
 	case kind == rtmdb.Movie && strings.Contains(query, "heat"):
 		return []rtmdb.Found{{ID: 949, Kind: rtmdb.Movie, Name: "Heat", OriginalName: "Heat", Year: 1995}}, nil
 	case kind == rtmdb.TV && strings.Contains(query, "dark"):
@@ -34,6 +39,8 @@ func (fakeTMDB) Search(_ context.Context, kind rtmdb.Kind, query string, _ int) 
 
 func (f fakeTMDB) Details(ctx context.Context, kind rtmdb.Kind, id int) (*rtmdb.Details, error) {
 	switch {
+	case kind == rtmdb.Movie && id == 950 && f.merged:
+		return &rtmdb.Details{Found: rtmdb.Found{ID: 950, Kind: rtmdb.Movie, Name: "Heat", OriginalName: "Heat", Year: 1995}, Runtime: 170}, nil
 	case kind == rtmdb.Movie && id == 949:
 		return &rtmdb.Details{Found: rtmdb.Found{ID: 949, Kind: rtmdb.Movie, Name: "Heat", OriginalName: "Heat", Year: 1995}, Runtime: 170}, nil
 	case kind == rtmdb.TV && id == 70523:
@@ -198,3 +205,34 @@ func TestBuildKeeps(t *testing.T) {
 }
 
 var _ = analyse.Key
+
+// A film's match is kept as reelid made it; TMDB merging its title into
+// another, Rematch matches its folder again, the removed ID no hint, and
+// the film is taken for the one that took over, its item kept.
+func TestRematch(t *testing.T) {
+	ctx := context.Background()
+	b, st := setup(t)
+	b.Changed(ctx, change(file("Heat (1995)/Heat (1995) Bluray-1080p.mkv")))
+	files, _ := st.IndexFiles(ctx, "", "")
+	film := files[root+"/Heat (1995)/Heat (1995) Bluray-1080p.mkv"].ItemID
+	if m, ok, err := st.MatchOf(ctx, film); err != nil || !ok || m.TMDB != "949" || len(m.Candidates) == 0 {
+		t.Fatalf("match: %+v %v %v", m, ok, err)
+	}
+	if err := st.PutMediaLibrary(ctx, store.MediaLibrary{ID: "lib", Name: "Films", Kind: "films", Folders: []string{root}}); err != nil {
+		t.Fatal(err)
+	}
+	b.Source.(*fakeTMDB).merged = true
+	if err := st.SetGone(ctx, "movie", "949", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Rematch(ctx, []string{film}); err != nil {
+		t.Fatal(err)
+	}
+	got := items(t, st)
+	if got[film].TMDB != "950" {
+		t.Errorf("after the merge: %+v", got[film])
+	}
+	if keys, _ := st.TitleKeys(ctx, []string{film}); keys[film] != "movie/tmdb/950" {
+		t.Errorf("key: %v", keys)
+	}
+}

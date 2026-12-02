@@ -436,8 +436,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 	if o.previews != nil {
 		lib.Previews = o.previews(st)
 	}
-	lib.Images = images.New(jf, 1<<20)
-	lib.Folders = api.NewFolderCache()
+	lib.Images = images.New(1 << 20)
 	lib.Images.ArtworkDir = o.artworkDir
 	if o.discovery {
 		extra = append(extra, &api.Discovery{Library: lib, Store: st})

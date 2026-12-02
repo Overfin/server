@@ -2,9 +2,7 @@ package images
 
 import (
 	"container/list"
-	"strings"
 	"sync"
-	"time"
 )
 
 // ---- Encoded image cache ------------------------------------------------------
@@ -65,63 +63,3 @@ func (c *lru) put(key string, val entry) {
 }
 
 // ---- Access decisions -----------------------------------------------------------
-
-// accessCache remembers, for a short time, that a profile may see an item,
-// so a page of posters doesn't cost a Jellyfin call per poster. Refusals are
-// never cached: a new permission takes effect at once, and a revoked one
-// within ttl.
-type accessCache struct {
-	mu      sync.Mutex
-	ttl     time.Duration
-	max     int
-	entries map[string]access
-}
-
-// access is one remembered permission, with the item's image tags.
-type access struct {
-	expires time.Time
-	tags    map[string]string
-}
-
-func newAccessCache(ttl time.Duration, max int) *accessCache {
-	return &accessCache{ttl: ttl, max: max, entries: make(map[string]access)}
-}
-
-func (a *accessCache) allowed(key string, now time.Time) (map[string]string, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	e, ok := a.entries[key]
-	if ok && now.Before(e.expires) {
-		return e.tags, true
-	}
-	delete(a.entries, key)
-	return nil, false
-}
-
-func (a *accessCache) forget(prefix string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for k := range a.entries {
-		if strings.HasPrefix(k, prefix) {
-			delete(a.entries, k)
-		}
-	}
-}
-
-func (a *accessCache) allow(key string, tags map[string]string, now time.Time) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if len(a.entries) >= a.max {
-		// Full: drop expired entries, and if that isn't enough, start over.
-		// Losing entries only costs extra Jellyfin calls, never safety.
-		for k, e := range a.entries {
-			if !now.Before(e.expires) {
-				delete(a.entries, k)
-			}
-		}
-		if len(a.entries) >= a.max {
-			a.entries = make(map[string]access)
-		}
-	}
-	a.entries[key] = access{expires: now.Add(a.ttl), tags: tags}
-}

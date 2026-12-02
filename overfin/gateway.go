@@ -69,7 +69,6 @@ type shared struct {
 	delivery *delivery.Executor
 	tickets  *playback.Tickets
 	// folders remembers which library items the index doesn't hold are in.
-	folders *api.FolderCache
 	// service is Overfin's one Jellyfin account, shared by everything: a
 	// second sign-in on its device would cancel the first one's token.
 	service *provision.Service
@@ -234,7 +233,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		exec = &e
 	}
 	lib := api.Library{Delivery: exec, MaxBitrateKbps: cfg.Limits.MaxBitrateKbps, Sessions: sessions, Provisioner: prov, Jellyfin: sh.jf, Images: sh.images, Previews: sh.previews, CursorKey: k.Cursor, CopyKey: k.CopyID,
-		Folders: sh.folders, Service: sh.service, Titles: sh.titles, Texts: sh.texts, Searches: sh.searches, Lookups: sh.lookups, Logger: logger,
+		Service: sh.service, Titles: sh.titles, Texts: sh.texts, Searches: sh.searches, Lookups: sh.lookups, Logger: logger,
 		Interests: func(ctx context.Context) ([]store.ProfileTitle, error) { return interests(ctx, on, sh) }}
 	// The gateway's prefetch of new titles' artwork (backend only).
 	prefetch := http.HandlerFunc(lib.PrefetchArtwork)

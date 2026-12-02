@@ -85,7 +85,7 @@ func TestReload(t *testing.T) {
 	defer db.Close()
 	jf, _ := jellyfin.New(cfg.Jellyfin.URL, "test")
 	sh := &shared{logger: slog.New(slog.NewTextHandler(io.Discard, nil)), db: db, keys: k, jf: jf,
-		images: images.New(jf, 1<<20), tickets: playback.NewTickets(time.Hour)}
+		images: images.New(1 << 20), tickets: playback.NewTickets(time.Hour)}
 
 	g, err := newGateway(cfgPath, cfg, sh)
 	if err != nil {
@@ -450,7 +450,7 @@ func TestJanitorEndsIdlePlaybacks(t *testing.T) {
 	defer db.Close()
 	jf, _ := jellyfin.New(cfg.Jellyfin.URL, "test")
 	sh := &shared{logger: slog.New(slog.NewTextHandler(io.Discard, nil)), db: db, keys: k, jf: jf,
-		images: images.New(jf, 1<<20), tickets: playback.NewTickets(time.Hour)}
+		images: images.New(1 << 20), tickets: playback.NewTickets(time.Hour)}
 	g, err := newGateway(cfgPath, cfg, sh)
 	if err != nil {
 		t.Fatal(err)

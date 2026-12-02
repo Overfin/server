@@ -538,9 +538,6 @@ func (p Profiles) changeLimits(w http.ResponseWriter, r *http.Request, c *Caller
 		problem.Send(w, problem.NotFound, "")
 		return false
 	}
-	if p.Images != nil {
-		p.Images.Forget(pr.ID)
-	}
 	p.endPlaybacks(func(s *playback.Stream) bool { return s.AccountID == c.Account.ID && s.ProfileID == pr.ID })
 	return true
 }
@@ -694,9 +691,6 @@ func (p Profiles) remove(w http.ResponseWriter, r *http.Request) {
 		p.Logger.Error("deleting a profile failed", "err", err)
 		problem.Send(w, problem.Internal, "")
 		return
-	}
-	if p.Images != nil {
-		p.Images.Forget(pr.ID)
 	}
 	p.endPlaybacks(func(s *playback.Stream) bool { return s.AccountID == c.Account.ID && s.ProfileID == pr.ID })
 	w.WriteHeader(http.StatusNoContent)

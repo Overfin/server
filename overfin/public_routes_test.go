@@ -58,7 +58,7 @@ path = "` + dbPath + `"
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	jf, _ := jellyfin.New(cfg.Jellyfin.URL, "test")
-	sh := &shared{logger: logger, db: db, keys: k, jf: jf, images: images.New(jf, 1<<20), tickets: playback.NewTickets(time.Hour)}
+	sh := &shared{logger: logger, db: db, keys: k, jf: jf, images: images.New(1 << 20), tickets: playback.NewTickets(time.Hour)}
 	if _, err := newGateway(cfgPath, cfg, sh); err != nil {
 		t.Fatal(err)
 	}

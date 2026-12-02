@@ -2,27 +2,14 @@ package images
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
-	"net/http"
-	"net/http/httptest"
-	"strings"
-	"sync/atomic"
 	"testing"
-
-	"github.com/overfin/server/internal/jellyfin"
-)
-
-const (
-	itemID = "0123456789abcdef0123456789abcdef"
-	tag    = "fedcba9876543210fedcba9876543210"
 )
 
 func sampleJPEG(t *testing.T) []byte {
@@ -100,114 +87,6 @@ func TestReencodeRefuses(t *testing.T) {
 		if _, err := Reencode(raw, "image/jpeg"); !errors.Is(err, ErrUnsafe) {
 			t.Errorf("%s: err = %v, want ErrUnsafe", name, err)
 		}
-	}
-}
-
-func TestParse(t *testing.T) {
-	good := "img_" + itemID + "_primary_0_" + tag
-	if r, err := Parse(good); err != nil || r.ItemID != itemID || r.Type != "primary" {
-		t.Errorf("Parse(%q) = %+v, %v", good, r, err)
-	}
-	for _, bad := range []string{
-		"", "img_" + itemID, "img_" + itemID + "_profile_0_" + tag, "img_" + itemID + "_primary_0_" + tag + "x",
-		"img_" + itemID + "_primary_1000_" + tag, "img_../../" + itemID + "_primary_0_" + tag,
-	} {
-		if _, err := Parse(bad); err == nil {
-			t.Errorf("Parse(%q) accepted", bad)
-		}
-	}
-}
-
-// fakeJellyfin serves one item's image to the user allowed to see it.
-type fakeJellyfin struct {
-	image      []byte
-	itemCalls  atomic.Int32
-	imageCalls atomic.Int32
-}
-
-func (f *fakeJellyfin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	visible := r.URL.Query().Get("userId") == "allowed"
-	switch {
-	case r.URL.Path == "/Items/"+itemID:
-		f.itemCalls.Add(1)
-		if !visible {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		json.NewEncoder(w).Encode(map[string]any{"Id": itemID, "Type": "Movie",
-			"ImageTags": map[string]string{"Primary": tag}})
-	case strings.HasPrefix(r.URL.Path, "/Items/"+itemID+"/Images/"):
-		f.imageCalls.Add(1)
-		w.Write(f.image)
-	default:
-		w.WriteHeader(http.StatusNotFound)
-	}
-}
-
-func TestAccessCheckedEvenWhenCached(t *testing.T) {
-	fake := &fakeJellyfin{image: sampleJPEG(t)}
-	srv := httptest.NewServer(fake)
-	defer srv.Close()
-	jf, _ := jellyfin.New(srv.URL, "test")
-	p := New(jf, 1<<20)
-	ref, _ := Parse("img_" + itemID + "_primary_0_" + tag)
-	ctx := context.Background()
-
-	allowed := Viewer{ProfileID: "prof_a", UserID: "allowed"}
-	if _, ct, err := p.Image(ctx, allowed, ref, "medium"); err != nil || ct != "image/jpeg" {
-		t.Fatalf("allowed viewer: %v", err)
-	}
-	// Second time: served from both caches, no new upstream calls.
-	p.Image(ctx, allowed, ref, "medium")
-	if fake.imageCalls.Load() != 1 || fake.itemCalls.Load() != 1 {
-		t.Errorf("calls: %d image, %d item; want 1 and 1", fake.imageCalls.Load(), fake.itemCalls.Load())
-	}
-
-	// Another profile, image now cached: still refused.
-	other := Viewer{ProfileID: "prof_kid", UserID: "kid"}
-	if _, _, err := p.Image(ctx, other, ref, "medium"); !errors.Is(err, ErrHidden) {
-		t.Errorf("hidden item served from cache: %v", err)
-	}
-	if _, _, err := p.Image(ctx, allowed, ref, "huge"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("unknown size: %v", err)
-	}
-	// Access forgotten for everyone: asked again.
-	p.ForgetAll()
-	p.Image(ctx, allowed, ref, "medium")
-	if fake.itemCalls.Load() != 3 {
-		t.Errorf("after ForgetAll: %d item calls; want 3", fake.itemCalls.Load())
-	}
-}
-
-func TestMadeUpTagIsRefused(t *testing.T) {
-	fake := &fakeJellyfin{image: sampleJPEG(t)}
-	srv := httptest.NewServer(fake)
-	defer srv.Close()
-	jf, _ := jellyfin.New(srv.URL, "test")
-	p := New(jf, 1<<20)
-	v := Viewer{ProfileID: "p", UserID: "allowed"}
-	for _, id := range []string{
-		"img_" + itemID + "_primary_0_00000000000000000000000000000000", // wrong tag
-		"img_" + itemID + "_backdrop_0_" + tag,                          // image that doesn't exist
-	} {
-		ref, _ := Parse(id)
-		if _, _, err := p.Image(context.Background(), v, ref, "small"); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%s: err = %v, want ErrInvalid", id, err)
-		}
-	}
-	if fake.imageCalls.Load() != 0 {
-		t.Error("an image was fetched for a made-up URL")
-	}
-}
-
-func TestUnsafeUpstreamImage(t *testing.T) {
-	fake := &fakeJellyfin{image: []byte(`<svg onload="alert(1)"/>`)}
-	srv := httptest.NewServer(fake)
-	defer srv.Close()
-	jf, _ := jellyfin.New(srv.URL, "test")
-	ref, _ := Parse("img_" + itemID + "_primary_0_" + tag)
-	if _, _, err := New(jf, 1<<20).Image(context.Background(), Viewer{ProfileID: "p", UserID: "allowed"}, ref, "small"); !errors.Is(err, ErrUnsafe) {
-		t.Errorf("err = %v, want ErrUnsafe", err)
 	}
 }
 

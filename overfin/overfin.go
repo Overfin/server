@@ -809,6 +809,8 @@ func run(logger *slog.Logger) error {
 				}
 			}()
 		}}
+	// Titles TMDB removed are matched again by the index.
+	sh.titles.Rematch = cat.Rematch
 	walker := &walk.Walker{Every: 20 * time.Minute, Settle: time.Minute, Logger: logger, Changed: cat.Changed,
 		Walked: func() {
 			indexReady.Store(true)
@@ -1005,10 +1007,10 @@ func newShared(cfg *config.Config, db *store.Store, moduleDBs map[string]*sql.DB
 	if err != nil {
 		return nil, err
 	}
-	art := images.New(jf, 64<<20)
+	art := images.New(64 << 20)
 	art.ArtworkDir = filepath.Join(filepath.Dir(cfg.Storage.Path), "artwork")
 	sh := &shared{logger: logger, db: db, moduleDBs: moduleDBs, keys: k, jf: jf,
-		images: art, tickets: playback.NewTickets(24 * time.Hour), folders: api.NewFolderCache(),
+		images: art, tickets: playback.NewTickets(24 * time.Hour),
 		searches: &api.AccountLimiter{PerMinute: 30},
 		// TMDB asked about titles not kept yet, per account: far above
 		// browsing, and a series wished whole fits.

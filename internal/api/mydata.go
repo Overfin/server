@@ -26,16 +26,11 @@ func (a Account) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	if !a.Sessions.RequireFresh(w, c) {
 		return
 	}
-	profiles, err := a.Provisioner.DeleteAccount(r.Context(), c.Account.ID)
+	_, err := a.Provisioner.DeleteAccount(r.Context(), c.Account.ID)
 	if err != nil {
 		a.Logger.Error("deleting an account failed", "err", err)
 		problem.Send(w, problem.Internal, "")
 		return
-	}
-	for _, p := range profiles {
-		if a.Images != nil {
-			a.Images.Forget(p.ID)
-		}
 	}
 	if a.EndPlaybacks != nil {
 		a.EndPlaybacks(func(s *playback.Stream) bool { return s.AccountID == c.Account.ID })
