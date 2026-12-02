@@ -1,0 +1,259 @@
+package delivery
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/msfp-io/msfp-go/wire"
+)
+
+// SegmentSeconds is how long a converted picture's segments are: a
+// keyframe is forced every SegmentSeconds of the file's own time, so a
+// restart (a seek) cuts where the first run would have.
+const SegmentSeconds = 6
+
+// Hardware is where Overfin's own ffmpeg converts video: on an NVIDIA GPU
+// (CUDA decoding where the GPU decodes the codec, NVENC encoding), else
+// on the processor.
+type Hardware struct {
+	NVIDIA bool
+	// Device is the CUDA device's index.
+	Device int
+	// Decodes are the codecs (registry tokens) the GPU decodes.
+	Decodes []string
+}
+
+func (h Hardware) decodes(codec string) bool {
+	if !h.NVIDIA {
+		return false
+	}
+	for _, c := range h.Decodes {
+		if c == codec {
+			return true
+		}
+	}
+	return false
+}
+
+// job is one run of ffmpeg for an order: the copy's file (a path from
+// Overfin's index, never from a request), the copy's video facts, the
+// ffprobe indexes of the streams kept, the output folder, and the first
+// segment it writes (a restart after a seek starts further on).
+type job struct {
+	Input      string
+	Order      Order
+	Video      *wire.VideoStream
+	VideoIndex int
+	// AudioChannels are the kept audio stream's own channels (0: not
+	// known).
+	AudioChannels int
+	Dir           string
+	StartSegment  int
+	StartSeconds  float64
+}
+
+// errArgs is an order Overfin's ffmpeg doesn't make.
+var errArgs = errors.New("delivery: not made by Overfin's ffmpeg")
+
+// outHeight is the height a converted picture is made at: the copy's,
+// capped by the order's (even).
+func outHeight(o *VideoOrder, v *wire.VideoStream) int {
+	h := 0
+	if v != nil {
+		h = v.Height
+	}
+	if o.MaxHeight > 0 && (h == 0 || o.MaxHeight < h) {
+		h = o.MaxHeight
+	}
+	return h &^ 1
+}
+
+// outWidth is the width of a picture made at height h, the copy's shape
+// kept (even).
+func outWidth(v *wire.VideoStream, h int) int {
+	if v == nil || v.Height == 0 || v.Width == 0 {
+		return 0
+	}
+	if h >= v.Height {
+		return v.Width &^ 1
+	}
+	return (v.Width * h / v.Height) &^ 1
+}
+
+// hdr says whether the copy's picture is HDR (PQ or HLG).
+func hdr(v *wire.VideoStream) bool {
+	if v == nil || v.Colour == nil || v.Colour.Transfer == nil {
+		return false
+	}
+	t := *v.Colour.Transfer
+	return t == wire.TransferPQ || t == wire.TransferHLG
+}
+
+// ffmpegArgs are ffmpeg's arguments for a job, on hw: closed values only,
+// besides the input's and the output folder's paths, which Overfin
+// gives.
+func ffmpegArgs(j job, hw Hardware) ([]string, error) {
+	o := j.Order
+	if o.Video == nil && o.Audio == nil {
+		return nil, errArgs
+	}
+	convert := o.Video != nil && !o.Video.Copy
+	if convert && j.Video == nil {
+		return nil, errArgs
+	}
+	gpuDecode := convert && hw.decodes(j.Video.Codec)
+	a := []string{"-hide_banner", "-nostdin", "-loglevel", "warning", "-analyzeduration", "200M", "-probesize", "1G"}
+	if j.StartSeconds > 0 {
+		a = append(a, "-ss", strconv.FormatFloat(j.StartSeconds, 'f', 3, 64))
+	}
+	if gpuDecode {
+		a = append(a, "-init_hw_device", "cuda=cu:"+strconv.Itoa(hw.Device), "-filter_hw_device", "cu",
+			"-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-noautorotate", "-hwaccel_flags", "+unsafe_output", "-threads", "1")
+	}
+	a = append(a, "-i", "file:"+j.Input, "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "0")
+	if o.Video != nil {
+		a = append(a, "-map", "0:"+strconv.Itoa(j.VideoIndex))
+	}
+	if o.Audio != nil {
+		a = append(a, "-map", "0:"+strconv.Itoa(o.Audio.Index))
+	}
+	a = append(a, "-map", "-0:s")
+	if v := o.Video; v != nil {
+		if v.Copy {
+			a = append(a, "-codec:v:0", "copy")
+			if o.Segments == SegmentsMP4 && j.Video != nil && j.Video.Codec == "hevc" {
+				a = append(a, "-tag:v:0", "hvc1")
+			}
+		} else {
+			va, err := videoArgs(j, hw, gpuDecode)
+			if err != nil {
+				return nil, err
+			}
+			a = append(a, va...)
+		}
+	}
+	if au := o.Audio; au != nil {
+		if au.Copy {
+			a = append(a, "-codec:a:0", "copy")
+			if j.StartSeconds > 0 {
+				// The audio before the start, which the picture's keyframe
+				// brought in, is dropped.
+				a = append(a, "-bsf:a", fmt.Sprintf("noise=drop='lt(pts*tb\\,%.3f)'", j.StartSeconds))
+			}
+		} else {
+			aa, err := audioArgs(au, j.AudioChannels)
+			if err != nil {
+				return nil, err
+			}
+			a = append(a, aa...)
+		}
+	}
+	a = append(a, "-copyts", "-avoid_negative_ts", "disabled", "-max_muxing_queue_size", "2048",
+		"-f", "hls", "-max_delay", "5000000", "-hls_time", strconv.Itoa(SegmentSeconds))
+	switch o.Segments {
+	case SegmentsTS:
+		a = append(a, "-hls_segment_type", "mpegts", "-start_number", strconv.Itoa(j.StartSegment),
+			"-hls_segment_filename", j.Dir+"/s%d.ts")
+	case SegmentsMP4:
+		a = append(a, "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
+			"-start_number", strconv.Itoa(j.StartSegment), "-hls_segment_filename", j.Dir+"/s%d.mp4")
+	default:
+		return nil, errArgs
+	}
+	return append(a, "-hls_playlist_type", "vod", "-hls_list_size", "0", "-y", j.Dir+"/ffmpeg.m3u8"), nil
+}
+
+// videoArgs are a converted picture's arguments: the encoder, its rate,
+// a keyframe every SegmentSeconds of the file's time, and the filters
+// (tone mapping, the size).
+func videoArgs(j job, hw Hardware, gpuDecode bool) ([]string, error) {
+	v := j.Order.Video
+	if v.MaxBitrate <= 0 {
+		return nil, errArgs
+	}
+	rate := strconv.Itoa(v.MaxBitrate)
+	buf := strconv.Itoa(v.MaxBitrate * 2)
+	keys := []string{"-force_key_frames:0", "expr:gte(t,n_forced*" + strconv.Itoa(SegmentSeconds) + ")"}
+	var a []string
+	if hw.NVIDIA {
+		enc := map[string]string{"h264": "h264_nvenc", "hevc": "hevc_nvenc", "av1": "av1_nvenc"}[v.Codec]
+		if enc == "" {
+			return nil, errArgs
+		}
+		a = append(a, "-codec:v:0", enc, "-preset", "p1", "-b:v", rate, "-maxrate", rate, "-bufsize", buf, "-forced-idr", "1")
+	} else {
+		switch v.Codec {
+		case "h264":
+			a = append(a, "-codec:v:0", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", rate, "-bufsize", buf,
+				"-sc_threshold:v:0", "0")
+		case "hevc":
+			a = append(a, "-codec:v:0", "libx265", "-preset", "veryfast", "-crf", "28", "-maxrate", rate, "-bufsize", buf,
+				"-x265-params", "scenecut=0:open-gop=0")
+		case "av1":
+			a = append(a, "-codec:v:0", "libsvtav1", "-preset", "10", "-crf", "35",
+				"-svtav1-params", "mbr="+strconv.Itoa(v.MaxBitrate/1000))
+		default:
+			return nil, errArgs
+		}
+	}
+	a = append(a, keys...)
+	h := outHeight(v, j.Video)
+	scaled := h > 0 && h < j.Video.Height
+	toneMap := v.ToneMap && hdr(j.Video)
+	var f []string
+	switch {
+	case gpuDecode:
+		if toneMap {
+			f = append(f, "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc",
+				"tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=bt2390:peak=100:desat=0")
+		} else {
+			f = append(f, "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709")
+		}
+		if scaled {
+			f = append(f, "scale_cuda=w=-2:h="+strconv.Itoa(h)+":format=yuv420p")
+		} else if !toneMap {
+			f = append(f, "scale_cuda=format=yuv420p")
+		}
+	default:
+		if toneMap {
+			f = append(f, "tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format=yuv420p")
+		} else {
+			f = append(f, "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709")
+		}
+		if scaled {
+			f = append(f, "scale=w=-2:h="+strconv.Itoa(h))
+		}
+		f = append(f, "format=yuv420p")
+	}
+	return append(a, "-vf", strings.Join(f, ",")), nil
+}
+
+// audioEncoders are the encoders of the audio codecs Overfin's ffmpeg
+// converts to (registry tokens).
+var audioEncoders = map[string]string{"aac": "libfdk_aac", "ac3": "ac3", "eac3": "eac3", "mp3": "libmp3lame", "opus": "libopus", "flac": "flac"}
+
+// audioArgs are a converted audio stream's arguments: the encoder, its
+// channels and rate; a stream of more channels brought down to stereo is
+// made louder, as Jellyfin does.
+func audioArgs(au *AudioOrder, from int) ([]string, error) {
+	enc := audioEncoders[au.Codec]
+	if enc == "" || au.Channels <= 0 {
+		return nil, errArgs
+	}
+	a := []string{"-codec:a:0", enc, "-ac", strconv.Itoa(au.Channels)}
+	switch {
+	case au.Codec == "flac":
+	case au.Channels <= 2:
+		a = append(a, "-ab", "192000")
+	case au.Codec == "ac3" || au.Codec == "eac3":
+		a = append(a, "-ab", "640000")
+	default:
+		a = append(a, "-ab", "384000")
+	}
+	if au.Channels <= 2 && from > 2 {
+		a = append(a, "-af", "volume=2")
+	}
+	return a, nil
+}

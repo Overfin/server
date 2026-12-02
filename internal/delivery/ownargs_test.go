@@ -1,0 +1,110 @@
+package delivery
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/msfp-io/msfp-go/wire"
+)
+
+func intp(n int) *int { return &n }
+
+var (
+	sdr1080 = &wire.VideoStream{Codec: "h264", Width: 1920, Height: 1080}
+	hdr2160 = &wire.VideoStream{Codec: "hevc", Width: 3840, Height: 2160, BitDepth: 10,
+		Colour: &wire.VideoColour{Primaries: intp(9), Transfer: intp(wire.TransferPQ), Matrix: intp(9)}}
+	nvidia = Hardware{NVIDIA: true, Decodes: []string{"h264", "hevc"}}
+)
+
+func argsOf(t *testing.T, j job, hw Hardware) string {
+	t.Helper()
+	a, err := ffmpegArgs(j, hw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(a, " ")
+}
+
+func has(t *testing.T, got string, parts ...string) {
+	t.Helper()
+	for _, p := range parts {
+		if !strings.Contains(got, p) {
+			t.Errorf("missing %q in\n%s", p, got)
+		}
+	}
+}
+
+// On an NVIDIA GPU, a picture of a codec it decodes is decoded, filtered
+// and encoded there, as Jellyfin does on zecopter; a keyframe every 6 s
+// of the file's time; an HDR picture tone mapped by CUDA.
+func TestArgsNVIDIA(t *testing.T) {
+	o := Order{Segments: SegmentsTS, Video: &VideoOrder{Codec: "h264", MaxHeight: 720, MaxBitrate: 3_605_960},
+		Audio: &AudioOrder{Index: 2, Codec: "aac", Channels: 2}}
+	got := argsOf(t, job{Input: "/media/x.mkv", Order: o, Video: sdr1080, VideoIndex: 0, AudioChannels: 6, Dir: "/cache/d"}, nvidia)
+	has(t, got, "-init_hw_device cuda=cu:0 -filter_hw_device cu -hwaccel cuda -hwaccel_output_format cuda",
+		"-i file:/media/x.mkv", "-map 0:0 -map 0:2 -map -0:s",
+		"-codec:v:0 h264_nvenc -preset p1 -b:v 3605960 -maxrate 3605960 -bufsize 7211920",
+		"-force_key_frames:0 expr:gte(t,n_forced*6)", "scale_cuda=w=-2:h=720:format=yuv420p",
+		"-codec:a:0 libfdk_aac -ac 2 -ab 192000 -af volume=2", "-copyts -avoid_negative_ts disabled",
+		"-f hls -max_delay 5000000 -hls_time 6 -hls_segment_type mpegts -start_number 0 -hls_segment_filename /cache/d/s%d.ts",
+		"-hls_playlist_type vod")
+	tm := Order{Segments: SegmentsTS, Video: &VideoOrder{Codec: "h264", MaxHeight: 2160, MaxBitrate: 9_203_848, ToneMap: true}}
+	has(t, argsOf(t, job{Input: "/m.mkv", Order: tm, Video: hdr2160, Dir: "/d"}, nvidia),
+		"tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=bt2390:peak=100:desat=0")
+	// A codec the GPU doesn't decode: the processor decodes and filters,
+	// NVENC encodes.
+	av1 := &wire.VideoStream{Codec: "av1", Width: 1920, Height: 1080}
+	got = argsOf(t, job{Input: "/m.mkv", Order: o, Video: av1, Dir: "/d"}, nvidia)
+	if strings.Contains(got, "-hwaccel") || !strings.Contains(got, "h264_nvenc") || !strings.Contains(got, "scale=w=-2:h=720,format=yuv420p") {
+		t.Errorf("CPU decode, NVENC encode: %s", got)
+	}
+}
+
+// On the processor: x264 at a capped rate, tone mapping by tonemapx; a
+// restart after a seek starts at its segment and time, copied audio
+// before it dropped; MP4 segments with their init segment.
+func TestArgsCPU(t *testing.T) {
+	o := Order{Segments: SegmentsMP4, Video: &VideoOrder{Codec: "h264", MaxHeight: 1080, MaxBitrate: 8_000_000, ToneMap: true},
+		Audio: &AudioOrder{Index: 1, Copy: true}}
+	got := argsOf(t, job{Input: "/m.mkv", Order: o, Video: hdr2160, Dir: "/d", StartSegment: 66, StartSeconds: 396}, Hardware{})
+	has(t, got, "-ss 396.000 -i file:/m.mkv", "-codec:v:0 libx264 -preset veryfast -crf 23 -maxrate 8000000 -bufsize 16000000",
+		"tonemapx=tonemap=bt2390", "scale=w=-2:h=1080,format=yuv420p", "-codec:a:0 copy -bsf:a noise=drop='lt(pts*tb\\,396.000)'",
+		"-hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4 -start_number 66 -hls_segment_filename /d/s%d.mp4")
+	if strings.Contains(got, "hwaccel") || strings.Contains(got, "volume") {
+		t.Errorf("CPU: %s", got)
+	}
+}
+
+// A copied picture is copied (HEVC tagged for MP4 segments); audio kept
+// stereo isn't made louder; what Overfin's ffmpeg doesn't make is refused.
+func TestArgsCopyAndRefusals(t *testing.T) {
+	o := Order{Segments: SegmentsMP4, Video: &VideoOrder{Copy: true}, Audio: &AudioOrder{Index: 1, Codec: "aac", Channels: 2}}
+	got := argsOf(t, job{Input: "/m.mkv", Order: o, Video: hdr2160, AudioChannels: 2, Dir: "/d"}, nvidia)
+	has(t, got, "-codec:v:0 copy -tag:v:0 hvc1")
+	if strings.Contains(got, "volume") || strings.Contains(got, "hwaccel") {
+		t.Errorf("copy: %s", got)
+	}
+	for _, bad := range []Order{
+		{Segments: SegmentsTS},
+		{Segments: "dash", Video: &VideoOrder{Copy: true}},
+		{Segments: SegmentsTS, Video: &VideoOrder{Codec: "vp9", MaxBitrate: 1}},
+		{Segments: SegmentsTS, Video: &VideoOrder{Codec: "h264"}},
+		{Segments: SegmentsTS, Audio: &AudioOrder{Codec: "dts", Channels: 2}},
+	} {
+		if _, err := ffmpegArgs(job{Input: "/m.mkv", Order: bad, Video: sdr1080, Dir: "/d"}, Hardware{}); err == nil {
+			t.Errorf("made: %+v", bad)
+		}
+	}
+}
+
+// A converted picture's size: the copy's, capped by the order's height,
+// the shape kept, even.
+func TestOutSize(t *testing.T) {
+	v := &wire.VideoStream{Width: 1920, Height: 1080}
+	for _, c := range []struct{ max, w, h int }{{720, 1280, 720}, {2160, 1920, 1080}, {0, 1920, 1080}, {481, 852, 480}} {
+		h := outHeight(&VideoOrder{MaxHeight: c.max}, v)
+		if w := outWidth(v, h); w != c.w || h != c.h {
+			t.Errorf("cap %d: %dx%d, want %dx%d", c.max, w, h, c.w, c.h)
+		}
+	}
+}
