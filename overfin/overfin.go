@@ -686,6 +686,7 @@ func run(logger *slog.Logger) error {
 		sh.copies = &copies.Keeper{DB: db, CopyKey: sh.keys.CopyID, EtagKey: sh.keys.Etag, Every: 30 * time.Minute, Logger: logger,
 			Prober: &describe.Prober{FFprobe: filepath.Join(filepath.Dir(os.Getenv("JELLYFIN_FFMPEG")), "ffprobe"), Frames: true,
 				Nice: 19}, // the lowest priority
+			Keyframes: subtitles.Keyframes,
 			Files:     indexedFiles(db, &indexReady),
 			Libraries: libraryFolders, Layout: layout}
 		// Plays of those copies: the file from disk, or Jellyfin's

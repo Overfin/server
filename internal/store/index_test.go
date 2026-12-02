@@ -68,3 +68,35 @@ func TestSeasonEnglishNamesByID(t *testing.T) {
 		t.Errorf("names: %v", got)
 	}
 }
+
+// A file's keyframes are kept by fingerprint and read back as they were;
+// a file without them is kept as read, with none.
+func TestKeyframesKept(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	if _, ok, _ := s.Keyframes(ctx, "fp1"); ok {
+		t.Fatal("read before being kept")
+	}
+	want := []int64{0, 4171, 8342, 2_600_000}
+	if err := s.SetKeyframes(ctx, "fp1", want, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	s.SetKeyframes(ctx, "fp2", nil, time.Now())
+	got, ok, err := s.Keyframes(ctx, "fp1")
+	if err != nil || !ok || len(got) != 4 || got[3] != 2_600_000 || got[1] != 4171 {
+		t.Errorf("fp1: %v %v %v", got, ok, err)
+	}
+	if got, ok, _ := s.Keyframes(ctx, "fp2"); !ok || len(got) != 0 {
+		t.Errorf("fp2: %v %v", got, ok)
+	}
+	if read, _ := s.KeyframesRead(ctx); !read["fp1"] || !read["fp2"] || len(read) != 2 {
+		t.Errorf("read: %v", read)
+	}
+	if err := s.SetKeyframes(ctx, "fp3", []int64{5, 1}, time.Now()); err == nil {
+		t.Error("unsorted kept")
+	}
+	s.ForgetKeyframes(ctx)
+	if read, _ := s.KeyframesRead(ctx); len(read) != 0 {
+		t.Errorf("kept without a copy: %v", read)
+	}
+}

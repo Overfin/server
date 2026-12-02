@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -49,9 +50,13 @@ type Keeper struct {
 	// Layout is a file's seek-bar previews' layout, by fingerprint; nil
 	// when Overfin makes none.
 	Layout func(fingerprint string) (*wire.PreviewLayout, bool)
-	Every  time.Duration
-	Logger *slog.Logger
-	now    func() time.Time
+	// Keyframes reads a file's video keyframes (ms) from its index
+	// (subtitles.Keyframes), once per file, after the probes; nil reads
+	// none.
+	Keyframes func(ctx context.Context, file io.ReaderAt, size int64) ([]int64, error)
+	Every     time.Duration
+	Logger    *slog.Logger
+	now       func() time.Time
 	// retry is failedWait's wait, for tests.
 	retry time.Duration
 	// refused is how many files the last pass left out (said once).
@@ -208,11 +213,78 @@ func (k *Keeper) pass(ctx context.Context) error {
 		if err := k.DB.ForgetCopyProbes(ctx, start.Add(-retryAfter)); err != nil {
 			return err
 		}
+		if err := k.DB.ForgetKeyframes(ctx); err != nil {
+			return err
+		}
 	}
 	if err := k.probe(ctx, libs, queue); err != nil {
 		return err
 	}
-	return k.frames(ctx, libs, listed, failed)
+	if err := k.frames(ctx, libs, listed, failed); err != nil {
+		return err
+	}
+	return k.keyframes(ctx, libs, listed)
+}
+
+// keyframesPerPass is how many files' keyframes a pass reads at most: a
+// library read for the first time is read over several passes, new
+// files' copies never waiting long behind it.
+const keyframesPerPass = 2000
+
+// keyframes reads the keyframes of the listed files not read yet, the
+// new arrivals first (as the probes), and keeps them by fingerprint:
+// none for a file whose index doesn't give them.
+func (k *Keeper) keyframes(ctx context.Context, libs files.Libraries, listed []version) error {
+	if k.Keyframes == nil {
+		return nil
+	}
+	read, err := k.DB.KeyframesRead(ctx)
+	if err != nil {
+		return err
+	}
+	var todo []version
+	for _, v := range listed {
+		if !read[v.fingerprint] {
+			read[v.fingerprint] = true // twins: once
+			todo = append(todo, v)
+		}
+	}
+	if len(todo) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(todo, func(a, b version) int {
+		switch {
+		case a.added && !b.added:
+			return -1
+		case b.added && !a.added:
+			return 1
+		}
+		return 0
+	})
+	done := 0
+	for _, v := range todo[:min(len(todo), keyframesPerPass)] {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		file, err := libs.Open(v.f.Path)
+		if err != nil {
+			continue // unreadable now: the next pass
+		}
+		times, err := k.Keyframes(ctx, file, file.Info.Size())
+		file.Close()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			times = nil // kept as read, with none
+		}
+		if err := k.DB.SetKeyframes(ctx, v.fingerprint, times, k.clock()); err != nil {
+			return err
+		}
+		done++
+	}
+	k.Logger.Info("copy index: keyframes read", "files", done, "left", len(todo)-done)
+	return nil
 }
 
 // distinct keeps one version of each file: a file Jellyfin lists twice

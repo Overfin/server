@@ -115,16 +115,25 @@ type mkv struct {
 	fromTick, toTck float64
 }
 
-func (m *mkv) walk(place int, from, to float64) (string, []Block, error) {
-	r := m.r
+// layout is where a file's segment starts and where its Info, Tracks and
+// Cues are, from its SeekHeads, and how long a tick is (ns).
+type layout struct {
+	segmentStart             int64
+	infoAt, tracksAt, cuesAt int64
+	scale                    uint64
+}
+
+// readLayout reads a file's EBML header, its segment's start and its
+// SeekHeads, then its Info for the tick's length.
+func readLayout(r *fileReader) (layout, error) {
 	// The EBML header, then the segment, whose positions count from its data.
 	id, size, err := r.header()
 	if err != nil || id != ebmlID || size < 0 {
-		return "", nil, errNotRead
+		return layout{}, errNotRead
 	}
 	r.pos += size
 	if id, _, err = r.header(); err != nil || id != segmentID {
-		return "", nil, errNotRead
+		return layout{}, errNotRead
 	}
 	segmentStart := r.pos
 
@@ -136,11 +145,11 @@ func (m *mkv) walk(place int, from, to float64) (string, []Block, error) {
 		id, size, err = r.header()
 	}
 	if err != nil || id != seekHeadID || size < 0 || size > maxHeader {
-		return "", nil, errNotRead
+		return layout{}, errNotRead
 	}
 	head, err := r.bytes(size, maxHeader)
 	if err != nil {
-		return "", nil, err
+		return layout{}, err
 	}
 	// Some muxers keep the rest in more SeekHeads, which one names after
 	// the other: followed, four at most, none twice.
@@ -158,35 +167,47 @@ func (m *mkv) walk(place int, from, to float64) (string, []Block, error) {
 		}
 	}
 	if err != nil {
-		return "", nil, err
+		return layout{}, err
 	}
-	infoAt, ok1 := where[infoID]
-	tracksAt, ok2 := where[tracksID]
-	cuesAt, ok3 := where[cuesID]
+	l := layout{segmentStart: segmentStart, scale: 1_000_000}
+	var ok1, ok2, ok3 bool
+	l.infoAt, ok1 = where[infoID]
+	l.tracksAt, ok2 = where[tracksID]
+	l.cuesAt, ok3 = where[cuesID]
 	if !ok1 || !ok2 || !ok3 {
-		return "", nil, errNotRead
+		return layout{}, errNotRead
 	}
 
 	// Info: how long a tick is (ns).
-	m.scale = 1_000_000
-	info, err := r.elementAt(infoAt, infoID, maxHeader)
+	info, err := r.elementAt(l.infoAt, infoID, maxHeader)
 	if err != nil {
-		return "", nil, err
+		return layout{}, err
 	}
 	if err := eachChild(info, func(id uint32, data []byte) error {
 		if id == timestampScaleID {
 			v, err := uintOf(data)
-			m.scale = v
+			l.scale = v
 			return err
 		}
 		return nil
-	}); err != nil || m.scale == 0 {
-		return "", nil, errNotRead
+	}); err != nil || l.scale == 0 {
+		return layout{}, errNotRead
 	}
+	return l, nil
+}
+
+func (m *mkv) walk(place int, from, to float64) (string, []Block, error) {
+	r := m.r
+	l, err := readLayout(r)
+	if err != nil {
+		return "", nil, err
+	}
+	segmentStart, cuesAt := l.segmentStart, l.cuesAt
+	m.scale = l.scale
 
 	// Tracks: the one at that place, a subtitle track, and how its blocks
 	// are stored.
-	tracks, err := r.elementAt(tracksAt, tracksID, maxHeader)
+	tracks, err := r.elementAt(l.tracksAt, tracksID, maxHeader)
 	if err != nil {
 		return "", nil, err
 	}

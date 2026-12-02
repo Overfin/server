@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -717,5 +718,51 @@ func TestMinimalRange(t *testing.T) {
 	m.Size = c.Facts.Size
 	if !sameFacts(c.Facts, m) {
 		t.Errorf("kept %+v, made %+v", c.Facts, m)
+	}
+}
+
+// After its probes, a pass reads each file's keyframes once, by
+// fingerprint: none kept for a file whose index doesn't give them; the
+// next pass reads nothing again.
+func TestKeeperKeyframes(t *testing.T) {
+	ctx := context.Background()
+	k, db, media := keeperSetup(t)
+	write(t, filepath.Join(media, "a.mkv"), []byte("film a"))
+	write(t, filepath.Join(media, "b.mkv"), []byte("film b"))
+	k.Files = fakeFiles{
+		{ItemID: id(0), SourceID: id(0), Path: filepath.Join(media, "a.mkv"), Container: "mkv", Parts: 1},
+		{ItemID: id(1), SourceID: id(1), Path: filepath.Join(media, "b.mkv"), Container: "mkv", Parts: 1},
+	}.list
+	asked := 0
+	k.Keyframes = func(_ context.Context, file io.ReaderAt, size int64) ([]int64, error) {
+		asked++
+		b := make([]byte, size)
+		file.ReadAt(b, 0)
+		if string(b) == "film a" {
+			return []int64{0, 4000, 8000}, nil
+		}
+		return nil, errors.New("no index")
+	}
+	if err := k.pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fpOf := func(name string) string {
+		libs, _ := k.Libraries(ctx)
+		f, _ := libs.Open(filepath.Join(media, name))
+		defer f.Close()
+		fp, _ := files.Fingerprint(f)
+		return fp
+	}
+	if got, ok, _ := db.Keyframes(ctx, fpOf("a.mkv")); !ok || len(got) != 3 || got[2] != 8000 {
+		t.Errorf("a: %v %v", got, ok)
+	}
+	if got, ok, _ := db.Keyframes(ctx, fpOf("b.mkv")); !ok || len(got) != 0 {
+		t.Errorf("b: %v %v", got, ok)
+	}
+	if err := k.pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if asked != 2 {
+		t.Errorf("read %d times, want 2", asked)
 	}
 }
