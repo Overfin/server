@@ -609,8 +609,8 @@ Jellyfin account.
   until its operator confirms it.
 
 Basic federation only, out of scope: swarms of servers or of browsers (as
-PeerTube does), copying a peer's files to one's own server, and watching
-together across servers (a social feature).
+PeerTube does) and copying a peer's files to one's own server. Watch
+parties across servers are planned (see "Planned, not designed yet").
 
 ## Beyond Jellyfin
 
@@ -1071,6 +1071,8 @@ nothing beyond what that needs.
     of both.
   - Order: the resizer and its tests; originals, sizes on disk and
     `?width=`; the panel's thumbnails; uploads; `srcset` on the site.
+- **Watch parties**: watching a title together, in sync. They behave the
+  same on a single server and across paired servers (decided 2026-12-01).
 - **A series fetched again when a new episode arrives.** Today a series'
   TMDB data is fetched again only after `TitlesFresh` (120 days), so an
   episode that arrives with a placeholder name ("Episode 1") keeps it
