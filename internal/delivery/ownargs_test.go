@@ -51,6 +51,8 @@ func TestArgsNVIDIA(t *testing.T) {
 	tm := Order{Segments: SegmentsTS, Video: &VideoOrder{Codec: "h264", MaxHeight: 2160, MaxBitrate: 9_203_848, ToneMap: true}}
 	has(t, argsOf(t, job{Input: "/m.mkv", Order: tm, Video: hdr2160, Dir: "/d"}, nvidia),
 		"tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=bt2390:peak=100:desat=0")
+	hevc := Order{Segments: SegmentsMP4, Video: &VideoOrder{Codec: "hevc", MaxHeight: 1080, MaxBitrate: 4_000_000}}
+	has(t, argsOf(t, job{Input: "/m.mkv", Order: hevc, Video: sdr1080, Dir: "/d"}, nvidia), "-codec:v:0 hevc_nvenc", "-tag:v:0 hvc1")
 	// A codec the GPU doesn't decode: the processor decodes and filters,
 	// NVENC encodes.
 	av1 := &wire.VideoStream{Codec: "av1", Width: 1920, Height: 1080}

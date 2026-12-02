@@ -135,6 +135,11 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 				return nil, err
 			}
 			a = append(a, va...)
+			if o.Segments == SegmentsMP4 && v.Codec == "hevc" {
+				// As Apple's players read HEVC in MP4 (checked on
+				// zecopter's P40: NVENC writes hev1 otherwise).
+				a = append(a, "-tag:v:0", "hvc1")
+			}
 		}
 	}
 	if au := o.Audio; au != nil {
