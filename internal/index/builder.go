@@ -187,7 +187,7 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 		}
 		works = append(works, w)
 	}
-	found, left, err := b.moves(ctx, c, works, jf)
+	found, left, err := b.moves(ctx, c, works)
 	if err != nil {
 		return err
 	}
@@ -759,7 +759,7 @@ func kindName(k rtmdb.Kind) string {
 // read for its fingerprint only when some file left: a first build reads
 // none. It returns the fingerprints found again, and the files that left
 // and weren't, to wait for.
-func (b *Builder) moves(ctx context.Context, c walk.Change, works []*work, jf map[string]store.JellyfinFile) ([]string, []store.Departed, error) {
+func (b *Builder) moves(ctx context.Context, c walk.Change, works []*work) ([]string, []store.Departed, error) {
 	moved, fps := map[string]seed{}, map[string]string{}
 	for _, w := range works {
 		w.moved, w.fps = moved, fps
@@ -811,9 +811,6 @@ func (b *Builder) moves(ctx context.Context, c walk.Change, works []*work, jf ma
 		for _, f := range w.files {
 			p := f.Path()
 			if _, ok := w.old[p]; ok {
-				continue
-			}
-			if _, ok := jf[p]; ok {
 				continue
 			}
 			file, err := libs.Open(p)

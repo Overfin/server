@@ -306,6 +306,16 @@ func TestMoved(t *testing.T) {
 	if r := rows[again.Path()]; r.ItemID != before.ItemID || r.SourceID != before.SourceID {
 		t.Errorf("found again later: %+v, was %+v", r, before)
 	}
+	// Gone while Overfin was stopped, and put back: Jellyfin still knows
+	// the path, under an item the index no longer has; the file keeps its
+	// item and version all the same.
+	b.Changed(ctx, changeIn(dir, []string{"Heat"}))
+	st.SetJellyfinFiles(ctx, []store.JellyfinFile{{Path: again.Path(), ItemID: strings.Repeat("f", 32), SourceID: strings.Repeat("f", 32), File: []byte(`{}`)}})
+	b.Changed(ctx, changeIn(dir, []string{"Heat"}, again))
+	rows, _ = st.IndexFiles(ctx, "", "")
+	if r := rows[again.Path()]; r.ItemID != before.ItemID || r.SourceID != before.SourceID {
+		t.Errorf("put back, Jellyfin knowing its path: %+v, was %+v", r, before)
+	}
 	// Another file with another content: a new item.
 	other := realFile(t, dir, "Up (2009)/Up (2009).mkv", "another film")
 	b.Changed(ctx, changeIn(dir, []string{"Up (2009)"}, other))
