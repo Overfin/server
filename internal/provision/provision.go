@@ -9,17 +9,13 @@ package provision
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base32"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -405,17 +401,6 @@ func (p *Provisioner) DeleteAccount(ctx context.Context, accountID string) ([]*s
 	return profiles, nil
 }
 
-// rollback deletes a Jellyfin user created by a failed attempt. It uses its
-// own context, so a cancelled request still cleans up.
-func (p *Provisioner) rollback(userID string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	admin := jellyfin.Auth{Token: p.AdminKey, DeviceID: "overfin-admin"}
-	if err := p.Jellyfin.DeleteUser(ctx, admin, userID); err != nil {
-		p.Logger.Error("could not delete Jellyfin user after failed provisioning", "err", err)
-	}
-}
-
 // LogID is how logs name a user, an account or a profile: a keyed hash of
 // their subject or ID, so logs can correlate events without naming anyone
 // (SECURITY.md rule 54).
@@ -425,22 +410,6 @@ func (p *Provisioner) logID(id string) string {
 	h := hmac.New(sha256.New, p.LogKey)
 	h.Write([]byte(id))
 	return hex.EncodeToString(h.Sum(nil))[:16]
-}
-
-var nameEncoding = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
-
-// randomName is 60 random bits as 12 lowercase characters.
-func randomName() string {
-	b := make([]byte, 8)
-	rand.Read(b)
-	return strings.ToLower(nameEncoding.EncodeToString(b))[:12]
-}
-
-// randomSecret is a 256-bit password, used once.
-func randomSecret() string {
-	b := make([]byte, 32)
-	rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 // ---- Claim attempts -----------------------------------------------------------

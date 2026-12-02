@@ -69,9 +69,6 @@ type shared struct {
 	delivery *delivery.Executor
 	tickets  *playback.Tickets
 	// folders remembers which library items the index doesn't hold are in.
-	// service is Overfin's one Jellyfin account, shared by everything: a
-	// second sign-in on its device would cancel the first one's token.
-	service *provision.Service
 	// jellyfinSaved: Jellyfin's settings are the setup page's, in the
 	// database, not the configuration's, so the panel may change them.
 	jellyfinSaved bool

@@ -444,20 +444,3 @@ func TestCopyInto(t *testing.T) {
 		t.Errorf("allowed again: %v", err)
 	}
 }
-
-// The service account's policy holds whole: one Jellyfin changed (made an
-// administrator) doesn't.
-func TestServicePolicyHolds(t *testing.T) {
-	policy := jellyfin.Policy{"IsAdministrator": false, "EnableAllFolders": false, "SomethingNew": "kept"}
-	servicePolicy(policy)
-	raw, _ := json.Marshal(policy)
-	var fromJellyfin jellyfin.Policy
-	json.Unmarshal(raw, &fromJellyfin)
-	if differ, err := policyDiffers(fromJellyfin); err != nil || len(differ) != 0 {
-		t.Fatalf("as set: %v %v", differ, err)
-	}
-	fromJellyfin["IsAdministrator"] = true
-	if differ, _ := policyDiffers(fromJellyfin); len(differ) != 1 || differ[0] != "IsAdministrator" {
-		t.Errorf("an administrator: %v", differ)
-	}
-}

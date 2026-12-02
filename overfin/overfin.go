@@ -51,7 +51,6 @@ import (
 	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/previews"
 	"github.com/overfin/server/internal/proof"
-	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/ratings"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
@@ -761,8 +760,6 @@ func run(logger *slog.Logger) error {
 		// otherwise.
 		go clearDeliveries(ctx, sh.delivery, logger)
 	}
-	// The service account follows the configuration's admin key.
-	sh.service.Provisioner = gw.Provisioner
 	site.set(gw)
 
 	// Playbacks outlive reloads, so their janitor runs for the whole run,
@@ -1022,7 +1019,6 @@ func newShared(cfg *config.Config, db *store.Store, moduleDBs map[string]*sql.DB
 		// TMDB asked about titles not kept yet, per account: far above
 		// browsing, and a series wished whole fits.
 		lookups: &api.AccountLimiter{PerMinute: 120},
-		service: &provision.Service{},
 		// Emails, with the operator's own templates next to the database.
 		emails: &emails.Writer{Dir: filepath.Join(filepath.Dir(cfg.Storage.Path), "mail-templates"), Store: db, Logger: logger},
 		proof:  &proof.Checker{Key: k.Proof}}
