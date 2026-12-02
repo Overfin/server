@@ -10,8 +10,6 @@ export interface Problem {
   takenOverBy?: string;
   stepUp?: string;
   stepUpUrl?: string;
-  /** For account-setup-required: whether an existing account's history can be brought. */
-  claim?: 'copy';
   /** For account-setup-required: the languages the new account may choose among… */
   languages?: { tag: string; name: string }[];
   /** …and the one it gets unless it chooses. */
@@ -737,15 +735,11 @@ export class Overfin {
 
   me(): Promise<Me>;
   createAccount(): Promise<Me>;
-  claimAccount(username: string, password: string): Promise<Me>;
   /** Owner profile only: the account's language, among those offered. */
   setLanguage(language: string): Promise<Me>;
   /** Owner profile only, when the operator asks accounts what they like. */
   tastes(): Promise<TastesPage>;
   setTastes(tastes: { prefer?: 'series' | 'movies' | 'both'; genres?: number[] }): Promise<Tastes>;
-  /** Migration only: whether the active profile may bring its history. */
-  historyCopy(): Promise<{ available: boolean }>;
-  copyHistory(username: string, password: string): Promise<void>;
   logout(): Promise<{ logoutUrl?: string }>;
   /** With Overfin's own sign-in: the email, and whether a forgotten password can be reset by email. */
   signinInfo(): Promise<{ email: string; hasPassword: boolean; reset: boolean; rules: { minLength: number; digit: boolean; special: boolean } }>;

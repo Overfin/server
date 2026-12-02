@@ -130,8 +130,6 @@ func senderFor(m config.Mail, password string, db *store.Store) *mail.Sender {
 func newProvisioner(cfg *config.Config, sh *shared) *provision.Provisioner {
 	p := &provision.Provisioner{
 		Store:         sh.db,
-		Jellyfin:      sh.jf,
-		AdminKey:      cfg.Secrets.JellyfinAdminKey,
 		RequiredGroup: cfg.Identity.RequiredGroup,
 		AdminGroup:    adminGroup(cfg),
 		LogKey:        sh.keys.LogID,
@@ -265,11 +263,6 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	for i := range mounts {
 		mounts[i].Peers = mounts
 	}
-	offers, err := api.SetupOffers(mounts)
-	if err != nil {
-		return nil, err
-	}
-	sessions.SetupOffers = offers
 	if managed != nil {
 		managed.Mounts = mounts // newcomers' invitations
 		b.managed = managed

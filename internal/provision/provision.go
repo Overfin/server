@@ -14,13 +14,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/overfin/server/internal/identity"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -39,12 +37,6 @@ var (
 	ErrNoAccount = errors.New("provision: no account yet")
 	// ErrAccountExists: this identity already has an account.
 	ErrAccountExists = errors.New("provision: account already exists")
-	// ErrClaimFailed: wrong username or password, deliberately not saying
-	// which.
-	ErrClaimFailed = errors.New("provision: claim failed")
-	// ErrClaimNotAllowed: the credentials were right, but that Jellyfin
-	// account can't be adopted (an administrator, or already adopted).
-	ErrClaimNotAllowed = errors.New("provision: claim not allowed")
 )
 
 // OwnerProfileName is the display name of a new account's first profile.
@@ -54,8 +46,6 @@ const OwnerProfileName = "Main"
 // Provisioner hands out accounts.
 type Provisioner struct {
 	Store         *store.Store
-	Jellyfin      *jellyfin.Client
-	AdminKey      string
 	RequiredGroup string
 	// AdminGroup is the control panel's group: its members need no
 	// invitation for their own account.
@@ -67,9 +57,8 @@ type Provisioner struct {
 	Created func(acct *store.Account)
 	// mu serializes account creation and adoption. Both are rare, and
 	// serializing them rules out two accounts for one person.
-	mu       sync.Mutex
-	limiter  bucket
-	attempts failures
+	mu      sync.Mutex
+	limiter bucket
 }
 
 // Find returns the account and owner profile for id, or ErrNoAccount.
@@ -187,168 +176,7 @@ func (p *Provisioner) allowed(id identity.Identity) error {
 	return nil
 }
 
-// copied is a history read from another server.
-type copied struct {
-	server, user string
-	states       []store.Personal
-	skipped      int
-}
-
-// fetch signs in to the other server as the person (subject, for limiting
-// failed tries), checks that their account there wasn't copied already,
-// reads their history and signs out. Callers hold p.mu.
-// copyTimeout bounds a whole history copy from another server.
-const copyTimeout = 5 * time.Minute
-
-func (p *Provisioner) fetch(ctx context.Context, from *jellyfin.Client, username, password string, history History,
-	subject string, now time.Time) (copied, error) {
-	// Another server, holding the lock on accounts: never for long.
-	ctx, cancel := context.WithTimeout(ctx, copyTimeout)
-	defer cancel()
-	server, err := from.Public(ctx)
-	if err != nil {
-		return copied{}, err
-	}
-	// Its ID keys the one-copy rule: a Jellyfin ID, like any of its IDs.
-	if server.ID, err = jellyfin.NormalizeID(server.ID); err != nil {
-		return copied{}, err
-	}
-	token, userID, err := from.Authenticate(ctx, "overfin-migration", username, password)
-	if err != nil {
-		if jellyfin.IsStatus(err, http.StatusUnauthorized) || jellyfin.IsStatus(err, http.StatusForbidden) ||
-			jellyfin.IsStatus(err, http.StatusNotFound) || jellyfin.IsStatus(err, http.StatusBadRequest) {
-			p.attempts.fail(subject, now)
-			p.Logger.Info("history copy failed: wrong credentials", "user", p.logID(subject))
-			return copied{}, ErrClaimFailed
-		}
-		return copied{}, err
-	}
-	a := jellyfin.Auth{Token: token, DeviceID: "overfin-migration"}
-	defer func() {
-		if err := from.Logout(context.WithoutCancel(ctx), a); err != nil {
-			p.Logger.Warn("could not sign out of the other server", "err", err)
-		}
-	}()
-	// Checked under the lock, so two people can't copy the same account.
-	if into, err := p.Store.CopiedInto(ctx, server.ID, userID); err != nil {
-		return copied{}, err
-	} else if into != "" {
-		p.Logger.Warn("history copy refused: copied into another account already", "user", p.logID(subject))
-		return copied{}, ErrClaimNotAllowed
-	}
-	states, skipped, err := history(ctx, from, a, userID)
-	if err != nil {
-		return copied{}, err
-	}
-	return copied{server: server.ID, user: userID, states: states, skipped: skipped}, nil
-}
-
-// CopyInto copies the history someone had on another Jellyfin server into
-// one of their profiles here, merged with what's there, as CopyIn does for
-// a new account: once per account (until an admin allows it again), never
-// into a kids profile.
-func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, profile *store.Profile, from *jellyfin.Client,
-	username, password string, history History) error {
-	if profile.Kind == "kids" {
-		return ErrClaimNotAllowed
-	}
-	now := time.Now()
-	if !p.attempts.allow(subject, now) {
-		return ErrRateLimited
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if _, done, err := p.Store.AccountCopy(ctx, accountID); err != nil {
-		return err
-	} else if done {
-		return ErrClaimNotAllowed
-	}
-	got, err := p.fetch(ctx, from, username, password, history, subject, now)
-	if err != nil {
-		return err
-	}
-	// Merged first: a merge done twice is the same, so if the record
-	// fails, trying again is harmless.
-	if err := p.Store.MergePersonal(ctx, profile.ID, got.states); err != nil {
-		return err
-	}
-	if err := p.Store.RecordCopy(ctx, got.server, got.user, accountID); err != nil {
-		return err
-	}
-	p.attempts.reset(subject)
-	p.Logger.Info("a history was copied into an account", "user", p.logID(subject),
-		"titles", len(got.states), "left out", got.skipped)
-	return nil
-}
-
-// History reads what a user did on another Jellyfin server, signed in as
-// them (personal.FromServer).
-type History func(ctx context.Context, jf *jellyfin.Client, a jellyfin.Auth, userID string) ([]store.Personal, int, error)
-
-// CopyIn makes a fresh account with the history the visitor had on another
-// Jellyfin server, from: their username and password there prove it's
-// theirs, and are used for that one sign-in, never kept (SECURITY.md rule
-// 87). Overfin signs out again and changes nothing there. An account there
-// is copied into one Overfin account only. The account gates and modules'
-// hooks apply as to any new account.
-func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *jellyfin.Client, username, password string,
-	history History, hooks *Hooks) (*store.Account, *store.Profile, error) {
-	if err := p.allowed(id); err != nil {
-		return nil, nil, err
-	}
-	now := time.Now()
-	if !p.attempts.allow(id.Subject, now) {
-		return nil, nil, ErrRateLimited
-	}
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if _, _, err := p.Find(ctx, id); !errors.Is(err, ErrNoAccount) {
-		if err == nil {
-			return nil, nil, ErrAccountExists
-		}
-		return nil, nil, err
-	}
-	if !p.limiter.allow(now) {
-		return nil, nil, ErrRateLimited
-	}
-	// Modules have their say first (an invitation, say), before the old
-	// server is even asked.
-	if err := hooks.before(ctx); err != nil {
-		return nil, nil, err
-	}
-
-	got, err := p.fetch(ctx, from, username, password, history, id.Subject, now)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	acct, owner, err := p.create(ctx, id.Subject)
-	if err != nil {
-		return nil, nil, err
-	}
-	err = p.Store.RecordCopy(ctx, got.server, got.user, acct.ID)
-	states, skipped := got.states, got.skipped
-	if err == nil {
-		err = p.Store.MergePersonal(ctx, owner.ID, states)
-	}
-	if err == nil {
-		err = hooks.after(ctx, acct, owner)
-	}
-	if err != nil {
-		// Undone whole: the account and what was copied go.
-		if _, derr := p.DeleteAccount(ctx, acct.ID); derr != nil {
-			p.Logger.Error("undoing an account failed", "account", p.logID(acct.ID), "err", derr)
-		}
-		return nil, nil, err
-	}
-	p.attempts.reset(id.Subject)
-	p.Logger.Info("account made with a copied history", "user", p.logID(id.Subject),
-		"titles", len(states), "left out", skipped)
-	return acct, owner, nil
-}
-
+// existing is an account set up already, with its owner profile.
 func (p *Provisioner) existing(ctx context.Context, subject string) (*store.Account, *store.Profile, error) {
 	acct, err := p.Store.AccountBySubject(ctx, subject)
 	if err != nil {
@@ -410,51 +238,6 @@ func (p *Provisioner) logID(id string) string {
 	h := hmac.New(sha256.New, p.LogKey)
 	h.Write([]byte(id))
 	return hex.EncodeToString(h.Sum(nil))[:16]
-}
-
-// ---- Claim attempts -----------------------------------------------------------
-
-// failures counts failed claims per identity: at most maxFailures within
-// failureWindow, so the claim endpoint can't be used to guess passwords.
-type failures struct {
-	mu   sync.Mutex
-	seen map[string][]time.Time
-}
-
-const (
-	maxFailures   = 5
-	failureWindow = 15 * time.Minute
-)
-
-func (f *failures) recent(subject string, now time.Time) []time.Time {
-	var keep []time.Time
-	for _, t := range f.seen[subject] {
-		if now.Sub(t) < failureWindow {
-			keep = append(keep, t)
-		}
-	}
-	return keep
-}
-
-func (f *failures) allow(subject string, now time.Time) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.recent(subject, now)) < maxFailures
-}
-
-func (f *failures) fail(subject string, now time.Time) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.seen == nil {
-		f.seen = make(map[string][]time.Time)
-	}
-	f.seen[subject] = append(f.recent(subject, now), now)
-}
-
-func (f *failures) reset(subject string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.seen, subject)
 }
 
 // ---- Rate limit ---------------------------------------------------------------

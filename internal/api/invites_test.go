@@ -22,7 +22,7 @@ import (
 func TestInvites(t *testing.T) {
 	var tmpl string
 	panel := http.NewServeMux()
-	srv, fake := newServerWith(t, options{modules: []feature.Feature{invites.Feature{}}, template: &tmpl, admin: panel,
+	srv, _ := newServerWith(t, options{modules: []feature.Feature{invites.Feature{}}, template: &tmpl, admin: panel,
 		settings: map[string]map[string]string{"invites": {"required": "on"}}})
 	admin := func(method, path string, body any) (int, map[string]any) {
 		b, _ := json.Marshal(body)
@@ -56,12 +56,6 @@ func TestInvites(t *testing.T) {
 	// Without an invitation, no account.
 	if code, body := as("stranger", "POST", "/api/v1/me", "{}", nil); code != 403 || !strings.Contains(body, "invitation-required") {
 		t.Errorf("no invitation: %d %s", code, body)
-	}
-	// Bringing a previous account over needs none: it's proof enough. (The
-	// old account gets an ID of its own in the fake server.)
-	fake.users = map[string]string{"old": fmt.Sprintf("%032x", 0xe0001)}
-	if code, body := as("oldtimer", "POST", "/api/v1/me/claim", `{"username":"old","password":"pw"}`, nil); code != 201 {
-		t.Errorf("claim without an invitation: %d %s", code, body)
 	}
 
 	if code, out := admin("POST", "/templates", map[string]any{"name": "Friends", "accountTemplate": "nope",

@@ -65,12 +65,6 @@ type Host interface {
 	// found the account and the active profile (PIN, expiry, group…), and
 	// answered the caller itself if anything was missing.
 	Handle(pattern string, h Handler) error
-	// HandleVisitor registers a route for visitors: people signed in at the
-	// identity provider who have no account here yet. The pattern is like
-	// Handle's. Before h runs, the core has checked the login, that the
-	// visitor may have an account (required group…), and that they have
-	// none yet.
-	HandleVisitor(pattern string, h VisitorHandler) error
 	// HandleAdmin registers a control panel route, for the module's tab.
 	// The pattern is "METHOD /path"; the core files it under
 	// /admin/api/modules/<name>/path, on the panel's private listener, where
@@ -116,23 +110,6 @@ type Caller struct {
 	// profile's own limits (a kids rating ceiling, say) apply to everything
 	// it returns.
 	Backend Backend
-	// History brings what the caller did on another Jellyfin server into
-	// this profile.
-	History History
-}
-
-// History is bringing a history from another Jellyfin server into the
-// caller's profile, for the migration module.
-type History interface {
-	// Copied reports whether the account brought one in already: it may
-	// once, until an admin allows it again.
-	Copied(ctx context.Context) (bool, error)
-	// Copy signs in to the server at from as the caller, with their
-	// username and password there, copies their history into this profile
-	// (merged with what's here) and signs out; nothing changes on that
-	// server, and the password is never kept. It answers the request
-	// itself, and reports whether it worked.
-	Copy(w http.ResponseWriter, r *http.Request, from, username, password string) bool
 }
 
 // Backend is the media backend seen as one profile.

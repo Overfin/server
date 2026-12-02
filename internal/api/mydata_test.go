@@ -93,14 +93,18 @@ func TestDeleteAccount(t *testing.T) {
 	if code, body := put(t, srv, "DELETE", "/api/v1/me", ""); code != 403 || !strings.Contains(body, "step-up-required") {
 		t.Fatalf("delete without a fresh login: %d %s", code, body)
 	}
+	var before struct{ AccountID string }
+	get(t, srv, "/api/v1/me", &before)
+	acctID := before.AccountID
 	stepUp(t, srv, idp, subject, time.Now())
 	code, body := put(t, srv, "DELETE", "/api/v1/me", "")
 	if code != 204 {
 		t.Fatalf("delete: %d %s", code, body)
 	}
-	// Gone: the next visit finds no account.
-	if code, body := getAs(t, srv, subject, "/api/v1/me"); code != 404 || !strings.Contains(body, "account-setup-required") {
-		t.Errorf("after deletion: %d %s", code, body)
+	// Gone: the next visit starts a new account, nothing of the old one.
+	var me struct{ AccountID string }
+	if code := get(t, srv, "/api/v1/me", &me); code != 200 || me.AccountID == "" || me.AccountID == acctID {
+		t.Errorf("after deletion: %d %+v", code, me)
 	}
 }
 

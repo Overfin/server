@@ -43,16 +43,6 @@ func env(key string) func(string) string {
 	return func(name string) string { return vars[name] }
 }
 
-// switchedOn tells whether a feature is on, from its control panel tab.
-func switchedOn(g *gateway, name string) bool {
-	for _, tab := range g.Tabs() {
-		if tab.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
 // status asks the gateway for path, as a logged-out visitor.
 func status(g http.Handler, path string) int {
 	rec := httptest.NewRecorder()
@@ -91,42 +81,41 @@ func TestReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The library is always on; migration is off until switched on.
+	// The library is always on.
 	if code := status(g, "/api/v1/libraries"); code != 401 {
 		t.Fatalf("library: %d", code)
 	}
-	if switchedOn(g, "migration") {
-		t.Fatal("migration on before switching it on")
-	}
+	limit := func() int { return g.Features().Limits.MaxTranscodesTotal }
 
-	// The panel switches migration on: it applies at once, and is saved.
+	// The panel changes a setting: it applies at once, and is saved.
 	f := g.Features()
-	f.Plugins.Enable = []string{"migration"}
+	f.Limits.MaxTranscodesTotal = 7
 	if err := g.SetFeatures(context.Background(), f); err != nil {
 		t.Fatalf("set features: %v", err)
 	}
-	if !switchedOn(g, "migration") {
-		t.Fatal("migration off after switching it on")
+	if limit() != 7 {
+		t.Fatalf("not applied: %d", limit())
 	}
-	if raw, _, _ := db.Features(context.Background()); !strings.Contains(string(raw), `"migration"`) {
+	if raw, _, _ := db.Features(context.Background()); !strings.Contains(string(raw), `"maxTranscodesTotal":7`) {
 		t.Errorf("not saved: %s", raw)
 	}
 	// Invalid settings change nothing.
-	f.Plugins.Enable = []string{"requests"} // no such feature
-	if err := g.SetFeatures(context.Background(), f); err == nil {
+	bad := f
+	bad.Plugins.Enable = []string{"requests"} // no such feature
+	if err := g.SetFeatures(context.Background(), bad); err == nil {
 		t.Error("invalid features accepted")
 	}
-	if !switchedOn(g, "migration") {
+	if limit() != 7 {
 		t.Error("running settings lost")
 	}
 
 	// Reloading the file keeps the database's features, even if the file
 	// says otherwise.
-	write("[plugins]\nenable = []\n")
+	write("[limits]\nmax_transcodes_total = 3\n")
 	if err := g.reload(env("a")); err != nil {
 		t.Fatalf("reload: %v", err)
 	}
-	if !switchedOn(g, "migration") {
+	if limit() != 7 {
 		t.Error("the file overrode the panel")
 	}
 
@@ -140,7 +129,7 @@ func TestReload(t *testing.T) {
 		if err := g.reload(env("a")); err == nil {
 			t.Errorf("%s: reloaded", name)
 		}
-		if !switchedOn(g, "migration") {
+		if limit() != 7 {
 			t.Errorf("%s: running configuration lost", name)
 		}
 	}

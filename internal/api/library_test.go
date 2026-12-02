@@ -37,7 +37,6 @@ import (
 	"github.com/overfin/server/internal/identity/identitytest"
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/jellyfin"
-	"github.com/overfin/server/internal/migration"
 	"github.com/overfin/server/internal/oidc"
 	"github.com/overfin/server/internal/pin"
 	"github.com/overfin/server/internal/playback"
@@ -328,8 +327,6 @@ type options struct {
 	previews func(*store.Store) *previews.Keeper
 	// jellyfin, when set, is a real test Jellyfin in place of the fake.
 	jellyfin string
-	// adminKey is Overfin's key for that Jellyfin ("admin" by default).
-	adminKey string
 }
 
 func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
@@ -392,7 +389,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(cmp.Or[io.Writer](o.log, debugLog()), nil))
-	prov := &provision.Provisioner{Store: st, Jellyfin: jf, AdminKey: cmp.Or(o.adminKey, "admin"), LogKey: []byte("k"), Logger: logger,
+	prov := &provision.Provisioner{Store: st, LogKey: []byte("k"), Logger: logger,
 		AdminGroup: o.adminGroup}
 	sessions := &api.Sessions{Provisioner: prov, Store: st, Logger: logger, Lifetime: time.Hour}
 	extra := []plugin.Plugin{}
@@ -487,9 +484,8 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 		*o.playback = pb
 	}
 	checker := &pin.Checker{Key: []byte("pin-key"), Store: st}
-	// The watchlist and migration modules, mounted as the real program
-	// mounts them, each with a database of its own; migration copies
-	// histories from another server.
+	// The watchlist module, mounted as the real program mounts it, with a
+	// database of its own.
 	dbs := map[string]*sql.DB{}
 	moduleDB := func(m feature.Feature) *sql.DB {
 		db, err := store.OpenModule(context.Background(), m.Info().Name,
@@ -501,10 +497,9 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 		dbs[m.Info().Name] = db
 		return db
 	}
-	all := append([]feature.Feature{watchlist.Feature{}, migration.Feature{}}, o.modules...)
+	all := append([]feature.Feature{watchlist.Feature{}}, o.modules...)
 	mounts := []api.Mount{
 		{Module: watchlist.Feature{}, Library: lib, DB: moduleDB(watchlist.Feature{}), Logger: logger},
-		{Module: migration.Feature{}, Library: lib, DB: moduleDB(migration.Feature{}), Logger: logger, Settings: map[string]string{"from": otherServer(t)}},
 	}
 	for _, m := range o.modules {
 		mounts = append(mounts, api.Mount{Module: m, Library: lib, DB: moduleDB(m), Logger: logger,
@@ -520,14 +515,11 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 		extra = append(extra, mounts[i])
 	}
 	sessions.Offers = api.Offers{Discovery: o.discovery, Wishes: o.wishes}
-	if sessions.SetupOffers, err = api.SetupOffers(mounts); err != nil {
-		t.Fatal(err)
-	}
 	if managed != nil {
 		managed.Mounts = mounts
 	}
 	plugins := append([]plugin.Plugin{lib, pb, api.Stream{Playback: pb},
-		api.Account{Sessions: sessions, Provisioner: prov, Logger: logger, PINs: checker, Mounts: mounts},
+		api.Account{Sessions: sessions, Provisioner: prov, Logger: logger, PINs: checker, Mounts: mounts, AskFirst: managed != nil},
 		api.Profiles{Sessions: sessions, Provisioner: prov, Store: st, LogoutURL: "/sign-out", Logger: logger,
 			PINs: checker, EndPlaybacks: pb.EndWhere},
 		api.Branding{Store: st},
@@ -955,40 +947,6 @@ func (f testForgetter) ForgetAccount(ctx context.Context, id string) {
 			mf.ForgetAccount(ctx, f.dbs[m.Info().Name], id)
 		}
 	}
-}
-
-// otherServer is the Jellyfin server a site replaces, for migration: its
-// user "old" (password "pw") watched one film, Fight Club; "boss" too, an
-// administrator. Its address is returned.
-func otherServer(t *testing.T) string {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/System/Info/Public":
-			json.NewEncoder(w).Encode(map[string]any{"Version": "10.11.0", "Id": "0123456789abcdef0123456789abcdef", "StartupWizardCompleted": true})
-		case "/Users/AuthenticateByName":
-			var in struct{ Username, Pw string }
-			json.NewDecoder(r.Body).Decode(&in)
-			ids := map[string]string{"old": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "old2": "cccccccccccccccccccccccccccccccc"}
-			if ids[in.Username] == "" || in.Pw != "pw" {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			json.NewEncoder(w).Encode(map[string]any{"AccessToken": "old-token", "User": map[string]string{"Id": ids[in.Username]}})
-		case "/Items":
-			if r.URL.Query().Get("isPlayed") != "true" {
-				json.NewEncoder(w).Encode(map[string]any{"Items": []any{}})
-				return
-			}
-			json.NewEncoder(w).Encode(map[string]any{"Items": []any{map[string]any{"Id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "Type": "Movie",
-				"Name": "Fight Club", "ProviderIds": map[string]string{"Tmdb": "550"}, "UserData": map[string]any{"Played": true, "PlayCount": 1}}}})
-		case "/Sessions/Logout":
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL
 }
 
 // testProof is the pages' check against scripts in tests: solve answers

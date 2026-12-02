@@ -71,7 +71,9 @@ func TestAccountGate(t *testing.T) {
 	if code, _ := ask("POST", "/api/v1/me", true); code != 500 {
 		t.Errorf("failing after: %d", code)
 	}
-	if code, body := ask("GET", "/api/v1/me", false); code != 404 || !strings.Contains(body, "account-setup-required") {
+	// Nothing left behind: a visit is refused again, for want of an
+	// invitation.
+	if code, body := ask("GET", "/api/v1/me", false); code != 403 || !strings.Contains(body, "invitation-required") {
 		t.Errorf("after the undo: %d %s", code, body)
 	}
 

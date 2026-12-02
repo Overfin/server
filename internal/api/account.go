@@ -154,8 +154,8 @@ type meLimitsJSON struct {
 
 func (a Account) me(w http.ResponseWriter, r *http.Request) {
 	id, _ := identity.FromContext(r.Context()) // the registrar guarantees one
-	if len(a.Sessions.SetupOffers) == 0 && !a.AskFirst {
-		// With nothing else on offer, the first visit creates the account.
+	if !a.AskFirst {
+		// The first visit creates the account.
 		if _, _, err := a.Provisioner.Ensure(r.Context(), id, creationHooks(r, a.Mounts, a.Provisioner)); err != nil {
 			a.respond(w, r, nil, nil, err, http.StatusOK)
 			return
@@ -236,10 +236,6 @@ func accountResult(w http.ResponseWriter, r *http.Request, sessions *Sessions, l
 		problem.Send(w, problem.AccountNotAllowed, "")
 	case errors.Is(err, provision.ErrExpired):
 		problem.Send(w, problem.AccountExpired, "")
-	case errors.Is(err, provision.ErrClaimFailed):
-		problem.Send(w, problem.ClaimFailed, "")
-	case errors.Is(err, provision.ErrClaimNotAllowed):
-		problem.Send(w, problem.ClaimNotAllowed, "")
 	case errors.Is(err, provision.ErrRateLimited):
 		problem.Send(w, problem.RateLimited, "")
 	case errors.Is(err, provision.ErrAnonymous):

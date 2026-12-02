@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -12,15 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/creation"
 	"github.com/overfin/server/internal/feature"
 	"github.com/overfin/server/internal/identity"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/library"
-	"github.com/overfin/server/internal/personal"
 	"github.com/overfin/server/internal/plugin"
-	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/store"
 )
@@ -117,118 +112,11 @@ func (h *host) Handle(pattern string, fn feature.Handler) error {
 	})
 }
 
-func (h *host) HandleVisitor(pattern string, fn feature.VisitorHandler) error {
-	l := h.mount.Library
-	return h.reg.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-		id, _ := identity.FromContext(r.Context()) // the registrar guarantees one
-		_, _, err := l.Provisioner.Find(r.Context(), id)
-		switch {
-		case err == nil:
-			problem.Send(w, problem.AccountExists, "")
-		case !errors.Is(err, provision.ErrNoAccount):
-			accountResult(w, r, l.Sessions, l.Logger, nil, nil, err, 0)
-		default:
-			fn(visitor{mount: h.mount, r: r}, w, r)
-		}
-	})
-}
-
-// visitor is the core's side of feature.Visitor.
-type visitor struct {
-	mount Mount
-	r     *http.Request
-}
-
-func (v visitor) Copy(w http.ResponseWriter, from, username, password string) bool {
-	if username == "" || len(username) > 128 || password == "" || len(password) > 256 {
-		problem.Send(w, problem.InvalidRequest, "")
-		return false
-	}
-	l := v.mount.Library
-	old, err := jellyfin.New(from, "overfin")
-	if config.CheckJellyfinURL(from) != nil || err != nil {
-		l.Logger.Error("migration: the other server's address isn't usable", "from", from)
-		problem.Send(w, problem.Internal, "")
-		return false
-	}
-	id, _ := identity.FromContext(v.r.Context())
-	acct, prof, err := l.Provisioner.CopyIn(creation.Adopting(v.r.Context()), id, old, username, password,
-		personal.FromServer, creationHooks(v.r, v.mount.Peers, l.Provisioner))
-	accountResult(w, v.r, l.Sessions, l.Logger, acct, prof, err, http.StatusCreated)
-	return err == nil
-}
-
-// callerHistory is the core's side of feature.History.
-type callerHistory struct {
-	l Library
-	c *Caller
-}
-
-func (h callerHistory) Copied(ctx context.Context) (bool, error) {
-	_, done, err := h.l.Provisioner.Store.AccountCopy(ctx, h.c.Account.ID)
-	return done, err
-}
-
-func (h callerHistory) Copy(w http.ResponseWriter, r *http.Request, from, username, password string) bool {
-	if username == "" || len(username) > 128 || password == "" || len(password) > 256 {
-		problem.Send(w, problem.InvalidRequest, "")
-		return false
-	}
-	old, err := jellyfin.New(from, "overfin")
-	if config.CheckJellyfinURL(from) != nil || err != nil {
-		h.l.Logger.Error("migration: the other server's address isn't usable", "from", from)
-		problem.Send(w, problem.Internal, "")
-		return false
-	}
-	err = h.l.Provisioner.CopyInto(r.Context(), h.c.Account.Subject, h.c.Account.ID, h.c.Profile, old, username, password, personal.FromServer)
-	switch {
-	case err == nil:
-		w.WriteHeader(http.StatusNoContent)
-	case errors.Is(err, provision.ErrClaimFailed):
-		problem.Send(w, problem.ClaimFailed, "")
-	case errors.Is(err, provision.ErrClaimNotAllowed):
-		problem.Send(w, problem.ClaimNotAllowed, "")
-	case errors.Is(err, provision.ErrRateLimited):
-		problem.Send(w, problem.RateLimited, "")
-	default:
-		h.l.Logger.Error("copying a history failed", "err", err)
-		problem.Send(w, problem.Internal, "")
-	}
-	return err == nil
-}
-
-// offerName is a setup offer's member name in account-setup-required.
-var offerName = regexp.MustCompile(`^[a-z][A-Za-z0-9]{0,31}$`)
-
-// SetupOffers gathers what the modules offer visitors besides a new
-// account, as account-setup-required carries it.
-func SetupOffers(mounts []Mount) (map[string]string, error) {
-	offers := map[string]string{}
-	for _, m := range mounts {
-		so, ok := m.Module.(feature.SetupOffer)
-		if !ok {
-			continue
-		}
-		name, value, ok := so.Offer(&host{mount: m})
-		if !ok {
-			continue
-		}
-		if !offerName.MatchString(name) || slices.Contains(problem.Members, name) {
-			return nil, fmt.Errorf("module %s: setup offer %q: not a usable name", m.Name(), name)
-		}
-		if _, taken := offers[name]; taken {
-			return nil, fmt.Errorf("module %s: setup offer %q: another module offers it", m.Name(), name)
-		}
-		offers[name] = value
-	}
-	return offers, nil
-}
-
 // CallerFor is the module's view of a caller.
 func CallerFor(l Library, c *Caller) *feature.Caller {
 	return &feature.Caller{
 		AccountID: c.Account.ID, ProfileID: c.Profile.ID, Kind: c.Profile.Kind, Owner: c.IsOwner(),
-		Backend: profileBackend{l: l, p: c.Profile}, History: callerHistory{l: l, c: c},
+		Backend: profileBackend{l: l, p: c.Profile},
 	}
 }
 

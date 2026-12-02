@@ -140,15 +140,14 @@ func TestLoginCSRF(t *testing.T) {
 	}
 }
 
-// A login without an account yet can create one.
+// A login without an account yet gets one at its first visit.
 func TestLoginThenNewAccount(t *testing.T) {
 	idp := newFakeIdP(t)
 	srv, _ := newServerWith(t, options{provider: idp.provider(), login: true})
 	b := newBrowser(srv)
 	logIn(t, b, srv, idp, "brand-new-user", "/")
-	if res, body := visit(t, b, srv, "/api/v1/me", nil); res.StatusCode != 404 || !strings.Contains(body, "account-setup-required") ||
-		!strings.Contains(body, `"claim":"copy"`) {
-		t.Errorf("me before setup: %d %s", res.StatusCode, body)
+	if res, body := visit(t, b, srv, "/api/v1/me", nil); res.StatusCode != 200 || !strings.Contains(body, `"accountId":"acct_`) {
+		t.Errorf("first visit: %d %s", res.StatusCode, body)
 	}
 }
 

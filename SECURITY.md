@@ -37,8 +37,7 @@ network security expert. So the rules come in two kinds:
   - **Access to Jellyfin itself** (rule 112): closed; an admin can open it
     from the control panel, and close it again.
   - **What the operator may share or allow**, each off or at its strictest
-    by default: copying history from another server (rule 87), apps
-    reading totals (rule 85), notices (rule 68), IMDb's datasets
+    by default: apps reading totals (rule 85), notices (rule 68), IMDb's datasets
     (rule 115), how many wrong PINs block a profile (rule 34, 3 to 10),
     the password's digit and special
     character (rule 105), and whether a copied setup link signs its person
@@ -81,9 +80,7 @@ Every rule not named here is a hard rule.
    sessions. A file Overfin serves from disk has no Jellyfin session at
    all.
 6. Profiles have no Jellyfin user, and no Jellyfin token, of their own:
-   Overfin's one account serves them all (rule 4). A history from another
-   Jellyfin server is read signed in there as its owner, once, and nothing
-   of that sign-in is kept (rule 87).
+   Overfin's one account serves them all (rule 4).
 7. The Jellyfin admin key is used only for: setup; the checks and
    settings at each start (rule 113); provisioning, including a new token
    for Overfin's account when Jellyfin refuses the old one; and the
@@ -582,16 +579,8 @@ anyone. Paired servers are not trusted at all (rule 94).
 
 ### Migration
 
-87. Copying history from another Jellyfin server is off until the operator
-    names that server. Overfin signs in there with the person's own
-    username and password, reads what they watched, where they stopped and
-    their favorites, keeps a copy, and signs out; it changes nothing there.
-    The password and that server's token are used for that one sign-in,
-    never stored or logged. Failed tries are limited per person, and wrong
-    usernames and wrong passwords get the same answer. An account there
-    can be copied into one Overfin account only, once (an admin can allow
-    another copy), never into a kids profile. Nothing is matched by name
-    or email.
+87. (Removed with the history import from another Jellyfin server,
+    2026-12-02.)
 
 ### Features
 

@@ -249,11 +249,8 @@ paths:
       summary: The current account and active profile
       description: |
         On the first visit, this creates the account and its owner profile.
-        It doesn't with Overfin's own sign-in, or when the operator offers
-        bringing the history of an account on another server (migration):
-        it answers `account-setup-required` (with a `claim` member when
-        bringing a history is offered), and the site offers to start fresh
-        (`POST /me`) or to bring that history (`POST /me/claim`).
+        It doesn't with Overfin's own sign-in: it answers
+        `account-setup-required`, and the site creates it (`POST /me`).
       tags: [account]
       responses:
         "200":
@@ -344,10 +341,9 @@ paths:
     post:
       operationId: createAccount
       summary: Start fresh with a new account
-      description: Creates the account, its owner profile and a new media
-        server user. Needed with Overfin's own sign-in and when claiming is
-        enabled; otherwise `GET /me` does this on the first visit. The body
-        is not read.
+      description: Creates the account and its owner profile. Needed with
+        Overfin's own sign-in; otherwise `GET /me` does this on the first
+        visit. The body is not read.
       tags: [account]
       responses:
         "201":
@@ -382,155 +378,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
 
-  /me/claim:
-    post:
-      operationId: claimAccount
-      summary: Start a new account with the history of one on another server
-      description: |
-        Only when the operator switches migration on and names the other
-        server (`claim` is `copy` in `account-setup-required`). The username
-        and password of the account on that server prove it's theirs: Overfin
-        signs in there once, copies what they watched, where they stopped and
-        their favorites into the new account, and signs out. Nothing changes
-        on that server, and the password is used for that one sign-in, never
-        stored or logged. An account there can be copied into one account
-        here only. Failed attempts are limited per user.
-      tags: [account]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [username, password]
-              additionalProperties: false
-              properties:
-                username:
-                  type: string
-                  minLength: 1
-                  maxLength: 128
-                password:
-                  type: string
-                  minLength: 1
-                  maxLength: 256
-      responses:
-        "201":
-          description: The new account, with the history copied.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Me"
-        "400":
-          description: An empty or too long username or password (`invalid-request`).
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          description: Wrong username or password, deliberately without
-            saying which (`claim-failed`); or that account's history was
-            copied into another account already (`claim-not-allowed`); or not
-            in the required group (`account-not-allowed`); or accounts are by
-            invitation only and this visitor has none (`invitation-required`).
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          description: This identity already has an account
-            (`account-exists`).
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "429":
-          description: Too many attempts (`rate-limited`). Try again later.
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-
-  /me/history/copy:
-    get:
-      operationId: historyCopy
-      summary: Whether the active profile may bring its history
-      description: |
-        Only when the operator switches migration on. `available` is true
-        when the other server is named, this account never brought a
-        history in (or an admin allowed it again), and the active profile
-        isn't a kids profile.
-      tags: [account]
-      responses:
-        "200":
-          description: Whether it's offered.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [available]
-                properties:
-                  available:
-                    type: boolean
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
-    post:
-      operationId: copyHistory
-      summary: Bring the history of an account on another server
-      description: |
-        As `POST /me/claim`, for someone with an account already: the
-        history (what they watched, where they stopped, their favorites) is
-        copied into the active profile, merged with what's there. Nothing
-        changes on the other server; the password is used for that one
-        sign-in, never stored or logged. Once per account, until an admin
-        allows it again; never into a kids profile. Failed attempts are
-        limited per user.
-      tags: [account]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [username, password]
-              additionalProperties: false
-              properties:
-                username:
-                  type: string
-                  minLength: 1
-                  maxLength: 128
-                password:
-                  type: string
-                  minLength: 1
-                  maxLength: 256
-      responses:
-        "204":
-          description: Copied.
-        "400":
-          description: An empty or too long username or password (`invalid-request`).
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          description: Wrong username or password, deliberately without
-            saying which (`claim-failed`); or not allowed (`claim-not-allowed`)
-            because this account brought a history already, that account's
-            history went into another account, or the profile is a kids
-            profile.
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "429":
-          $ref: "#/components/responses/RateLimited"
   /me/watchlist:
     get:
       operationId: getWatchlist
@@ -4767,12 +4614,6 @@ components:
           description: For `account-setup-required`, the language the new
             account gets unless it chooses (the browser's, among those
             offered, else the default).
-        claim:
-          type: string
-          description: For `account-setup-required`, whether the history
-            of an account on another server can be brought (`copy`, see
-            `POST /me/claim`). Absent when it can't.
-          enum: [copy]
         stepUp:
           type: string
           description: For `step-up-required`, what is needed. Open set.
