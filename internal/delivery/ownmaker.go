@@ -223,8 +223,9 @@ func newDeliveryID() string {
 }
 
 // playlist is a delivery's media playlist, complete: each segment from
-// its start to the next's (the last to the end), named s<n><ext>, the MP4
-// segments' init segment first.
+// its start to the next's (the last to the end), its MP4 segments' init
+// segment first, named as Jellyfin names them (hls1/main/<n><ext>, the
+// init segment -1.mp4), the form Overfin's playlist rewriter takes.
 func playlist(starts []float64, end float64, ext string) []byte {
 	var body strings.Builder
 	longest := 0.0
@@ -235,7 +236,7 @@ func playlist(starts []float64, end float64, ext string) []byte {
 		}
 		d := max(next-s, 0.001)
 		longest = max(longest, d)
-		fmt.Fprintf(&body, "#EXTINF:%.6f,\ns%d%s\n", d, i, ext)
+		fmt.Fprintf(&body, "#EXTINF:%.6f,\nhls1/main/%d%s\n", d, i, ext)
 	}
 	var b strings.Builder
 	version := 3
@@ -245,7 +246,7 @@ func playlist(starts []float64, end float64, ext string) []byte {
 	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-VERSION:%d\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n",
 		version, int(longest+0.999))
 	if ext == ".mp4" {
-		b.WriteString("#EXT-X-MAP:URI=\"init.mp4\"\n")
+		b.WriteString("#EXT-X-MAP:URI=\"hls1/main/-1.mp4\"\n")
 	}
 	b.WriteString(body.String())
 	b.WriteString("#EXT-X-ENDLIST\n")
@@ -366,9 +367,9 @@ func (d *ownDelivery) failed() bool {
 // errNoSegment is a segment a delivery doesn't have.
 var errNoSegment = errors.New("delivery: no such segment")
 
-// Segment opens one of a delivery's segments (s<n>.ts or .mp4, or
-// init.mp4), once complete: a segment before the run or far past what it
-// made restarts ffmpeg there.
+// Segment opens one of a delivery's segments (<n>.ts or .mp4, or the init
+// segment -1.mp4), once complete: a segment before the run or far past
+// what it made restarts ffmpeg there.
 func (m *OwnMaker) Segment(ctx context.Context, id, name string) (*os.File, error) {
 	m.mu.Lock()
 	d := m.runs[id]
@@ -377,10 +378,10 @@ func (m *OwnMaker) Segment(ctx context.Context, id, name string) (*os.File, erro
 		return nil, ErrGone
 	}
 	n := -1
-	if name != "init.mp4" || d.ext != ".mp4" {
-		num, ok := strings.CutPrefix(strings.TrimSuffix(name, d.ext), "s")
+	if name != "-1.mp4" || d.ext != ".mp4" {
+		num := strings.TrimSuffix(name, d.ext)
 		v, err := strconv.Atoi(num)
-		if !ok || err != nil || !strings.HasSuffix(name, d.ext) || v < 0 || v >= len(d.starts) || strconv.Itoa(v) != num {
+		if err != nil || !strings.HasSuffix(name, d.ext) || v < 0 || v >= len(d.starts) || strconv.Itoa(v) != num {
 			return nil, errNoSegment
 		}
 		n = v

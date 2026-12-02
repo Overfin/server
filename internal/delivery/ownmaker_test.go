@@ -19,8 +19,8 @@ import (
 // segments' init segment first, and ends.
 func TestPlaylist(t *testing.T) {
 	got := string(playlist([]float64{0, 6, 12}, 15.5, ".mp4"))
-	for _, want := range []string{"#EXT-X-TARGETDURATION:6\n", "#EXT-X-MAP:URI=\"init.mp4\"\n", "#EXTINF:6.000000,\ns0.mp4\n",
-		"#EXTINF:3.500000,\ns2.mp4\n#EXT-X-ENDLIST\n"} {
+	for _, want := range []string{"#EXT-X-TARGETDURATION:6\n", "#EXT-X-MAP:URI=\"hls1/main/-1.mp4\"\n", "#EXTINF:6.000000,\nhls1/main/0.mp4\n",
+		"#EXTINF:3.500000,\nhls1/main/2.mp4\n#EXT-X-ENDLIST\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
@@ -80,13 +80,13 @@ func TestOwnMakerTranscode(t *testing.T) {
 	if n := strings.Count(string(made.Playlist), "#EXTINF"); n != 4 || made.Height != 240 || made.Width != 426 || made.VideoCodec != "h264" {
 		t.Fatalf("made: %d segments, %+v", n, made)
 	}
-	if segment(t, m, made.ID, "s0.ts") == 0 {
+	if segment(t, m, made.ID, "0.ts") == 0 {
 		t.Error("s0 empty")
 	}
-	if segment(t, m, made.ID, "s3.ts") == 0 {
+	if segment(t, m, made.ID, "3.ts") == 0 {
 		t.Error("s3 empty")
 	}
-	if _, err := m.Segment(context.Background(), made.ID, "s4.ts"); err == nil {
+	if _, err := m.Segment(context.Background(), made.ID, "4.ts"); err == nil {
 		t.Error("a segment past the end")
 	}
 	dir := filepath.Join(m.Dir, made.ID)
@@ -94,7 +94,7 @@ func TestOwnMakerTranscode(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Error("its folder stayed")
 	}
-	if _, err := m.Segment(context.Background(), made.ID, "s0.ts"); err != ErrGone {
+	if _, err := m.Segment(context.Background(), made.ID, "0.ts"); err != ErrGone {
 		t.Errorf("after stopping: %v", err)
 	}
 }
@@ -113,10 +113,10 @@ func TestOwnMakerRemux(t *testing.T) {
 	if n := strings.Count(string(made.Playlist), "#EXTINF"); n != 10 || !made.VideoCopied || !made.AudioCopied {
 		t.Fatalf("made: %d segments, %+v", n, made)
 	}
-	if segment(t, m, made.ID, "s4.ts") == 0 {
+	if segment(t, m, made.ID, "4.ts") == 0 {
 		t.Error("s4 empty")
 	}
-	if segment(t, m, made.ID, "s9.ts") == 0 {
+	if segment(t, m, made.ID, "9.ts") == 0 {
 		t.Error("s9 empty")
 	}
 	// Without keyframes read, no remux.
