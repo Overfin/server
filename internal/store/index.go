@@ -190,6 +190,34 @@ func (s *Store) RemoveLibraryFiles(ctx context.Context, library string) error {
 	return err
 }
 
+// ItemIndexFiles are an item's files, by path, with what Jellyfin knows
+// of each (none when it doesn't know the file).
+func (s *Store) ItemIndexFiles(ctx context.Context, itemID string) (map[string]IndexFile, map[string]JellyfinFile, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT f.path, f.library_id, f.title, f.size, f.modified, coalesce(f.fingerprint, ''), f.item_id,
+		f.source_id, f.added_at, j.item_id, j.source_id, j.file FROM index_files f LEFT JOIN jellyfin_files j ON j.path = f.path
+		WHERE f.item_id = ?`, itemID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	files, jf := map[string]IndexFile{}, map[string]JellyfinFile{}
+	for rows.Next() {
+		var f IndexFile
+		var mod, added int64
+		var jItem, jSource, jFile sql.NullString
+		if err := rows.Scan(&f.Path, &f.Library, &f.Title, &f.Size, &mod, &f.Fingerprint, &f.ItemID, &f.SourceID, &added,
+			&jItem, &jSource, &jFile); err != nil {
+			return nil, nil, err
+		}
+		f.Modified, f.AddedAt = time.Unix(mod, 0), time.Unix(added, 0)
+		files[f.Path] = f
+		if jItem.Valid {
+			jf[f.Path] = JellyfinFile{Path: f.Path, ItemID: jItem.String, SourceID: jSource.String, File: json.RawMessage(jFile.String)}
+		}
+	}
+	return files, jf, rows.Err()
+}
+
 // VersionFile is the path of an item's version (its file), and its
 // library; false when the index has none.
 func (s *Store) VersionFile(ctx context.Context, itemID, sourceID string) (string, bool, error) {

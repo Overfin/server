@@ -72,6 +72,21 @@ func indexedVersions(ctx context.Context, db *store.Store) ([]jellyfin.VideoFile
 	if err != nil {
 		return nil, err
 	}
+	return versionsOf(files, jf), nil
+}
+
+// itemVersions are one item's versions (indexedVersions), read alone.
+func itemVersions(ctx context.Context, db *store.Store, item string) ([]jellyfin.VideoFile, error) {
+	files, jf, err := db.ItemIndexFiles(ctx, item)
+	if err != nil {
+		return nil, err
+	}
+	return versionsOf(files, jf), nil
+}
+
+// versionsOf groups files into versions (a version's parts are its
+// files), each as a VideoFile, by item and version.
+func versionsOf(files map[string]store.IndexFile, jf map[string]store.JellyfinFile) []jellyfin.VideoFile {
 	type version struct {
 		item, source string
 		paths        []string
@@ -109,7 +124,7 @@ func indexedVersions(ctx context.Context, db *store.Store) ([]jellyfin.VideoFile
 		}
 		return out[i].SourceID < out[j].SourceID
 	})
-	return out, nil
+	return out
 }
 
 // indexedFiles lists the index's versions for a keeper, once the
@@ -139,7 +154,7 @@ var errNoVersion = errors.New("overfin: no such version in the index")
 
 // indexedVersion is one of the index's versions.
 func indexedVersion(ctx context.Context, db *store.Store, item, source string) (jellyfin.VideoFile, error) {
-	vs, err := indexedVersions(ctx, db)
+	vs, err := itemVersions(ctx, db, item)
 	if err != nil {
 		return jellyfin.VideoFile{}, err
 	}
@@ -186,7 +201,7 @@ func readJellyfinFiles(ctx context.Context, db *store.Store, jf *jellyfin.Client
 
 // indexedMain is an item's main version: its first by path.
 func indexedMain(ctx context.Context, db *store.Store, item string) (jellyfin.VideoFile, error) {
-	vs, err := indexedVersions(ctx, db)
+	vs, err := itemVersions(ctx, db, item)
 	if err != nil {
 		return jellyfin.VideoFile{}, err
 	}

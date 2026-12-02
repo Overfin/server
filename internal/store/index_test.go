@@ -1,0 +1,43 @@
+package store
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+// An item's files are read alone, with what Jellyfin knows of each it
+// knows; JellyfinVersion maps a version to Jellyfin's by its file.
+func TestItemIndexFiles(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	at := time.Unix(1_700_000_000, 0)
+	if err := s.SetTitleFiles(ctx, "lib", "Heat (1995)", []IndexFile{
+		{Path: "/m/Heat (1995)/a.mkv", Size: 1, Modified: at, ItemID: "film", SourceID: "v1", AddedAt: at},
+		{Path: "/m/Heat (1995)/b.mkv", Size: 2, Modified: at, ItemID: "film", SourceID: "v2", AddedAt: at},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetTitleFiles(ctx, "lib", "Up (2009)", []IndexFile{{Path: "/m/Up (2009)/up.mkv", Size: 3, Modified: at, ItemID: "other", SourceID: "o", AddedAt: at}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetJellyfinFiles(ctx, []JellyfinFile{{Path: "/m/Heat (1995)/a.mkv", ItemID: "jf1", SourceID: "jfs1", File: []byte(`{"Container":"mkv"}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	files, jf, err := s.ItemIndexFiles(ctx, "film")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 || files["/m/Heat (1995)/b.mkv"].SourceID != "v2" || files["/m/Heat (1995)/a.mkv"].Size != 1 {
+		t.Errorf("files: %+v", files)
+	}
+	if len(jf) != 1 || jf["/m/Heat (1995)/a.mkv"].ItemID != "jf1" || string(jf["/m/Heat (1995)/a.mkv"].File) != `{"Container":"mkv"}` {
+		t.Errorf("Jellyfin's: %+v", jf)
+	}
+	if item, source, ok, err := s.JellyfinVersion(ctx, "film", "v1"); err != nil || !ok || item != "jf1" || source != "jfs1" {
+		t.Errorf("Jellyfin's version: %s %s %v %v", item, source, ok, err)
+	}
+	if _, _, ok, _ := s.JellyfinVersion(ctx, "film", "v2"); ok {
+		t.Error("a file Jellyfin doesn't know mapped")
+	}
+}
