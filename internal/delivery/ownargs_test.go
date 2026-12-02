@@ -13,7 +13,7 @@ var (
 	sdr1080 = &wire.VideoStream{Codec: "h264", Width: 1920, Height: 1080}
 	hdr2160 = &wire.VideoStream{Codec: "hevc", Width: 3840, Height: 2160, BitDepth: 10,
 		Colour: &wire.VideoColour{Primaries: intp(9), Transfer: intp(wire.TransferPQ), Matrix: intp(9)}}
-	nvidia = Hardware{NVIDIA: true, Decodes: []string{"h264", "hevc"}}
+	nvidia = Hardware{NVIDIA: true, Decodes: []string{"h264", "hevc", "hevc10"}}
 )
 
 func argsOf(t *testing.T, j job, hw Hardware) string {
@@ -80,7 +80,7 @@ func TestArgsCPU(t *testing.T) {
 func TestArgsCopyAndRefusals(t *testing.T) {
 	o := Order{Segments: SegmentsMP4, Video: &VideoOrder{Copy: true}, Audio: &AudioOrder{Index: 1, Codec: "aac", Channels: 2}}
 	got := argsOf(t, job{Input: "/m.mkv", Order: o, Video: hdr2160, AudioChannels: 2, Dir: "/d"}, nvidia)
-	has(t, got, "-codec:v:0 copy -tag:v:0 hvc1")
+	has(t, got, "-codec:v:0 copy -tag:v:0 hvc1", "-hls_time 0.1 ")
 	if strings.Contains(got, "volume") || strings.Contains(got, "hwaccel") {
 		t.Errorf("copy: %s", got)
 	}

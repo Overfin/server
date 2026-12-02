@@ -689,14 +689,20 @@ func run(logger *slog.Logger) error {
 			Keyframes: subtitles.Keyframes,
 			Files:     indexedFiles(db, &indexReady),
 			Libraries: libraryFolders, Layout: layout}
-		// Plays of those copies: the file from disk, or Jellyfin's
-		// transcoder through the companion plugin (package delivery).
+		// Plays of those copies: the file from disk, or remuxed and
+		// transcoded by Overfin's own ffmpeg (package delivery).
+		versionPath := func(ctx context.Context, item, source string) (string, error) {
+			f, err := indexedVersion(ctx, db, item, source)
+			return f.Path, err
+		}
+		cacheRoot := os.Getenv("JELLYFIN_CACHE_DIR")
+		if cacheRoot == "" {
+			cacheRoot = filepath.Join(os.TempDir(), "overfin")
+		}
 		sh.delivery = &delivery.Executor{
-			Maker: &delivery.PluginMaker{Jellyfin: sh.jf, Admin: sh.service.Admin, Version: db.JellyfinVersion},
-			Path: func(ctx context.Context, item, source string) (string, error) {
-				f, err := indexedVersion(ctx, db, item, source)
-				return f.Path, err
-			},
+			Maker: &delivery.OwnMaker{FFmpeg: os.Getenv("JELLYFIN_FFMPEG"), Dir: filepath.Join(cacheRoot, "deliveries"),
+				Path: versionPath, Libraries: libraryFolders, Hardware: ownHardware(db), Keyframes: db.Keyframes, Logger: logger},
+			Path:      versionPath,
 			Libraries: libraryFolders,
 			Fingerprint: func(ctx context.Context, item, source string, f *files.File) (string, error) {
 				return files.Cache{DB: db}.Fingerprint(ctx, item, source, f, time.Now())
@@ -1224,4 +1230,34 @@ func clearDeliveries(ctx context.Context, e *delivery.Executor, logger *slog.Log
 		}
 	}
 	logger.Warn("could not clear the plugin's deliveries at start; its watchdog ends them")
+}
+
+// ownHardware is where Overfin's own ffmpeg converts pictures: the GPU the
+// control panel names, when it's an NVIDIA one (NVENC), else the
+// processor (the transcoder plan: NVIDIA and the processor first).
+func ownHardware(db *store.Store) func(ctx context.Context) delivery.Hardware {
+	tokens := map[gpu.Codec]string{gpu.H264: "h264", gpu.HEVC: "hevc", gpu.HEVC10: "hevc10", gpu.VP9: "vp9", gpu.VP910: "vp910",
+		gpu.AV1: "av1", gpu.MPEG2: "mpeg2video", gpu.VC1: "vc1"}
+	return func(ctx context.Context) delivery.Hardware {
+		family, _, err := db.Transcoding(ctx)
+		if err != nil {
+			return delivery.Hardware{}
+		}
+		f, ok := gpu.Find(family)
+		if !ok || f.Mode != "nvenc" {
+			return delivery.Hardware{}
+		}
+		hw := delivery.Hardware{NVIDIA: true}
+		for _, c := range f.Decodes {
+			if t := tokens[c]; t != "" && !slices.Contains(hw.Decodes, t) {
+				hw.Decodes = append(hw.Decodes, t)
+			}
+		}
+		for _, c := range f.Encodes {
+			if t := tokens[c]; (t == "h264" || t == "hevc" || t == "av1") && !slices.Contains(hw.Encodes, t) {
+				hw.Encodes = append(hw.Encodes, t)
+			}
+		}
+		return hw
+	}
 }

@@ -1,0 +1,127 @@
+package delivery
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/msfp-io/msfp-go/wire"
+	"github.com/overfin/server/internal/files"
+	"github.com/overfin/server/internal/store"
+)
+
+// A playlist lists every segment, from its start to the next's, the MP4
+// segments' init segment first, and ends.
+func TestPlaylist(t *testing.T) {
+	got := string(playlist([]float64{0, 6, 12}, 15.5, ".mp4"))
+	for _, want := range []string{"#EXT-X-TARGETDURATION:6\n", "#EXT-X-MAP:URI=\"init.mp4\"\n", "#EXTINF:6.000000,\ns0.mp4\n",
+		"#EXTINF:3.500000,\ns2.mp4\n#EXT-X-ENDLIST\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+}
+
+// ownSetup makes a 20 s video with ffmpeg (a keyframe every 2 s) and a
+// Maker on the processor; skipped without ffmpeg.
+func ownSetup(t *testing.T) (*OwnMaker, Order) {
+	t.Helper()
+	ff, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("no ffmpeg")
+	}
+	media := t.TempDir()
+	in := filepath.Join(media, "film.mkv")
+	gen := exec.Command(ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=20",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=20", "-c:v", "libx264", "-g", "50", "-c:a", "aac", "-y", in)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	m := &OwnMaker{FFmpeg: ff, Dir: t.TempDir(),
+		Path:      func(context.Context, string, string) (string, error) { return in, nil },
+		Libraries: func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{media}), nil },
+		Hardware:  func(context.Context) Hardware { return Hardware{} },
+		Keyframes: func(context.Context, string) ([]int64, bool, error) {
+			return []int64{0, 2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000}, true, nil
+		},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	c := store.IndexedCopy{ItemID: "i", SourceID: "s", Fingerprint: "fp", Streams: map[string]int{"v": 0, "a1": 1},
+		Facts: wire.Copy{DurationMs: 20_000, Video: &wire.VideoStream{Codec: "h264", Width: 640, Height: 360},
+			AudioTracks: []wire.CopyAudio{{ID: "a1", Codec: "aac", Channels: 1}}}}
+	return m, Order{ItemID: "i", SourceID: "s", Copy: c, Segments: SegmentsTS, Audio: &AudioOrder{Index: 1, Copy: true}}
+}
+
+func segment(t *testing.T, m *OwnMaker, id, name string) int64 {
+	t.Helper()
+	f, err := m.Segment(context.Background(), id, name)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	defer f.Close()
+	st, _ := f.Stat()
+	return st.Size()
+}
+
+// A transcode: its playlist of 6 s segments; a segment far past what's
+// made restarts ffmpeg there; stopping deletes its folder.
+func TestOwnMakerTranscode(t *testing.T) {
+	m, o := ownSetup(t)
+	o.Video = &VideoOrder{Codec: "h264", MaxHeight: 240, MaxBitrate: 500_000}
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+	if n := strings.Count(string(made.Playlist), "#EXTINF"); n != 4 || made.Height != 240 || made.Width != 426 || made.VideoCodec != "h264" {
+		t.Fatalf("made: %d segments, %+v", n, made)
+	}
+	if segment(t, m, made.ID, "s0.ts") == 0 {
+		t.Error("s0 empty")
+	}
+	if segment(t, m, made.ID, "s3.ts") == 0 {
+		t.Error("s3 empty")
+	}
+	if _, err := m.Segment(context.Background(), made.ID, "s4.ts"); err == nil {
+		t.Error("a segment past the end")
+	}
+	dir := filepath.Join(m.Dir, made.ID)
+	m.Stop(context.Background(), made.ID)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Error("its folder stayed")
+	}
+	if _, err := m.Segment(context.Background(), made.ID, "s0.ts"); err != ErrGone {
+		t.Errorf("after stopping: %v", err)
+	}
+}
+
+// A remux: a segment at each keyframe; started further on, its first
+// run begins at the segment holding the start.
+func TestOwnMakerRemux(t *testing.T) {
+	m, o := ownSetup(t)
+	o.Video = &VideoOrder{Copy: true}
+	o.StartMs = 9000
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+	if n := strings.Count(string(made.Playlist), "#EXTINF"); n != 10 || !made.VideoCopied || !made.AudioCopied {
+		t.Fatalf("made: %d segments, %+v", n, made)
+	}
+	if segment(t, m, made.ID, "s4.ts") == 0 {
+		t.Error("s4 empty")
+	}
+	if segment(t, m, made.ID, "s9.ts") == 0 {
+		t.Error("s9 empty")
+	}
+	// Without keyframes read, no remux.
+	m.Keyframes = func(context.Context, string) ([]int64, bool, error) { return nil, false, nil }
+	if _, err := m.Start(context.Background(), o); AsRefusal(err) == nil {
+		t.Errorf("without keyframes: %v", err)
+	}
+}

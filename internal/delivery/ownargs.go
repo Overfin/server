@@ -3,6 +3,7 @@ package delivery
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,20 +22,22 @@ type Hardware struct {
 	NVIDIA bool
 	// Device is the CUDA device's index.
 	Device int
-	// Decodes are the codecs (registry tokens) the GPU decodes.
-	Decodes []string
+	// Decodes and Encodes are the codecs (registry tokens) the GPU
+	// decodes and encodes.
+	Decodes, Encodes []string
 }
 
-func (h Hardware) decodes(codec string) bool {
-	if !h.NVIDIA {
+// decodes says whether the GPU decodes a picture: its codec, and for HEVC
+// and VP9 deeper than 8 bits, their 10-bit decoder ("hevc10", "vp910").
+func (h Hardware) decodes(v *wire.VideoStream) bool {
+	if !h.NVIDIA || v == nil {
 		return false
 	}
-	for _, c := range h.Decodes {
-		if c == codec {
-			return true
-		}
+	codec := v.Codec
+	if v.BitDepth > 8 && (codec == "hevc" || codec == "vp9") {
+		codec += "10"
 	}
-	return false
+	return slices.Contains(h.Decodes, codec)
 }
 
 // job is one run of ffmpeg for an order: the copy's file (a path from
@@ -103,7 +106,7 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	if convert && j.Video == nil {
 		return nil, errArgs
 	}
-	gpuDecode := convert && hw.decodes(j.Video.Codec)
+	gpuDecode := convert && hw.decodes(j.Video)
 	a := []string{"-hide_banner", "-nostdin", "-loglevel", "warning", "-analyzeduration", "200M", "-probesize", "1G"}
 	if j.StartSeconds > 0 {
 		a = append(a, "-ss", strconv.FormatFloat(j.StartSeconds, 'f', 3, 64))
@@ -150,8 +153,15 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 			a = append(a, aa...)
 		}
 	}
+	// A converted picture is cut every SegmentSeconds (its keyframes
+	// forced there); a copied one at every keyframe it has, whatever the
+	// run's start, so a restart cuts where the first run did.
+	step := strconv.Itoa(SegmentSeconds)
+	if o.Video != nil && o.Video.Copy {
+		step = "0.1"
+	}
 	a = append(a, "-copyts", "-avoid_negative_ts", "disabled", "-max_muxing_queue_size", "2048",
-		"-f", "hls", "-max_delay", "5000000", "-hls_time", strconv.Itoa(SegmentSeconds))
+		"-f", "hls", "-max_delay", "5000000", "-hls_time", step)
 	switch o.Segments {
 	case SegmentsTS:
 		a = append(a, "-hls_segment_type", "mpegts", "-start_number", strconv.Itoa(j.StartSegment),

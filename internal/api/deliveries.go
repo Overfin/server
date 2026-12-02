@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -246,6 +247,28 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 		contentType := "video/mp4"
 		if strings.HasSuffix(name, ".ts") {
 			contentType = "video/mp2t"
+		}
+		// Overfin's own Maker serves its segments from its folder.
+		if pb.Delivery != nil {
+			f, served, err := pb.Delivery.Segment(r.Context(), d, path.Base(up.Path))
+			if served {
+				switch {
+				case err == nil:
+				case delivery.AsRefusal(err) != nil:
+					problem.Send(w, problem.ServerBusy, "")
+					return
+				default:
+					problem.Send(w, problem.NotFound, "")
+					return
+				}
+				defer f.Close()
+				ctx, cancel := context.WithCancel(r.Context())
+				defer cancel()
+				w = pb.keepInUse(ctx, cancel, st, w)
+				w.Header().Set("Content-Type", contentType)
+				http.ServeContent(w, r, "", time.Time{}, f)
+				return
+			}
 		}
 		s.proxy(w, r, st, a, up, peerTicket(st), contentType)
 	}

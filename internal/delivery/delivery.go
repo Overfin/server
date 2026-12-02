@@ -18,6 +18,7 @@ import (
 	"errors"
 
 	"github.com/msfp-io/msfp-go/wire"
+	"github.com/overfin/server/internal/store"
 )
 
 // The kinds of delivery made (MSFP's deliveries; the baseline is made as
@@ -85,10 +86,13 @@ func (e Encoders) Wire() wire.Encoders {
 // converted to a codec and channels), and where to start.
 type Order struct {
 	ItemID, SourceID string
-	Segments         string
-	Video            *VideoOrder // nil: no picture (a copy with no video)
-	Audio            *AudioOrder // nil: no audio
-	StartMs          int64
+	// Copy is the copy ordered, for Overfin's own Maker (its file, its
+	// streams, its keyframes); never sent anywhere.
+	Copy     store.IndexedCopy
+	Segments string
+	Video    *VideoOrder // nil: no picture (a copy with no video)
+	Audio    *AudioOrder // nil: no audio
+	StartMs  int64
 }
 
 // VideoOrder is an order's picture: Copy, or converted to Codec (h264,

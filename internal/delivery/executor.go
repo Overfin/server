@@ -441,6 +441,7 @@ func (e *Executor) Start(ctx context.Context, p *Plan) (*Started, error) {
 		return nil, refused("no-maker")
 	}
 	o := *p.order
+	o.Copy = p.Copy
 	m, err := e.Maker.Start(ctx, o)
 	if err != nil {
 		return nil, err

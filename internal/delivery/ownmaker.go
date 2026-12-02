@@ -1,0 +1,537 @@
+package delivery
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/overfin/server/internal/files"
+)
+
+// OwnMaker is the Maker of Overfin's own ffmpeg (the transcoder plan's
+// part 2): it writes a delivery's segments to its own folder and serves
+// them from there, its playlist made beforehand, complete. A converted
+// picture is cut every SegmentSeconds (a keyframe forced there); a copied
+// one at each of its file's keyframes, read from the file's index
+// beforehand (package copies). ffmpeg is restarted at a segment asked
+// before its run or far past what it made, paused while far ahead of the
+// player, and stopped after Idle without a read or a ping.
+type OwnMaker struct {
+	// FFmpeg is ffmpeg's path.
+	FFmpeg string
+	// Dir is the folder deliveries are written in, each in its own; its
+	// content is Overfin's alone (Clear empties it).
+	Dir string
+	// Path is a version's file, opened only within Libraries.
+	Path      func(ctx context.Context, itemID, sourceID string) (string, error)
+	Libraries func(ctx context.Context) (files.Libraries, error)
+	// Hardware is where pictures are converted now (the control panel's
+	// choice).
+	Hardware func(ctx context.Context) Hardware
+	// Keyframes are a file's keyframes (ms), by fingerprint; ok false
+	// when not read.
+	Keyframes func(ctx context.Context, fingerprint string) ([]int64, bool, error)
+	Logger    *slog.Logger
+
+	mu    sync.Mutex
+	runs  map[string]*ownDelivery
+	watch sync.Once
+}
+
+// Idle is how long a delivery lives without a segment read or a ping.
+const Idle = 2 * time.Minute
+
+// The pause: ffmpeg is paused once this many segments past the last one
+// asked, and resumed under resumeAhead.
+const (
+	pauseAhead  = 30
+	resumeAhead = 15
+	// farAhead is how far past what's made a segment asked restarts
+	// ffmpeg there, rather than waiting for it.
+	farAhead = 4
+	// segmentWait bounds the wait for one segment.
+	segmentWait = 60 * time.Second
+)
+
+// ownDelivery is one delivery: its job (the run's template), its
+// segments' starts (s), and the run making them now.
+type ownDelivery struct {
+	id     string
+	dir    string
+	ext    string
+	ffmpeg string
+	hw     Hardware
+	tmpl   job
+	starts []float64
+	copied bool
+	logger *slog.Logger
+
+	mu       sync.Mutex
+	cmd      *exec.Cmd
+	exited   chan struct{}
+	runErr   error
+	runStart int
+	done     map[int]bool // segments complete on disk
+	paused   bool
+	lastRead time.Time
+	asked    int
+}
+
+// Encoders are what ffmpeg makes on the hardware chosen now.
+func (m *OwnMaker) Encoders(ctx context.Context) (Encoders, error) {
+	hw := m.Hardware(ctx)
+	e := Encoders{Video: []string{"h264", "hevc", "av1"}, ToneMapping: true, Hardware: hw.NVIDIA}
+	if hw.NVIDIA {
+		e.Video = hw.Encodes
+	}
+	e.Audio = []string{"aac", "ac3", "eac3", "mp3", "opus", "flac"}
+	return e, nil
+}
+
+// Start makes an order: its segments' playlist, and ffmpeg running from
+// the segment that holds its start.
+func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
+	c := o.Copy
+	if o.Video == nil && o.Audio == nil {
+		return nil, refused("nothing-asked")
+	}
+	if c.Facts.DurationMs <= 0 {
+		return nil, refused("no-duration")
+	}
+	copied := o.Video != nil && o.Video.Copy
+	var starts []float64
+	if copied {
+		kf, ok, err := m.Keyframes(ctx, c.Fingerprint)
+		if err != nil {
+			return nil, err
+		}
+		if !ok || len(kf) == 0 {
+			return nil, refused("no-keyframes")
+		}
+		for _, k := range kf {
+			if k < c.Facts.DurationMs {
+				starts = append(starts, float64(k)/1000)
+			}
+		}
+		if len(starts) == 0 {
+			return nil, refused("no-keyframes")
+		}
+	} else {
+		for t := int64(0); t < c.Facts.DurationMs; t += SegmentSeconds * 1000 {
+			starts = append(starts, float64(t)/1000)
+		}
+	}
+	path, err := m.Path(ctx, c.ItemID, c.SourceID)
+	if err != nil {
+		return nil, unreachable("no-file")
+	}
+	libs, err := m.Libraries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	real, _, err := libs.Resolve(path)
+	if err != nil {
+		return nil, unreachable("no-file")
+	}
+	j := job{Input: real, Order: o, Video: c.Facts.Video}
+	if o.Video != nil {
+		v, ok := c.Streams["v"]
+		if !ok {
+			return nil, refused("no-video-stream")
+		}
+		j.VideoIndex = v
+	}
+	if o.Audio != nil {
+		for _, t := range c.Facts.AudioTracks {
+			if i, ok := c.Streams[t.ID]; ok && i == o.Audio.Index {
+				j.AudioChannels = t.Channels
+			}
+		}
+	}
+	hw := m.Hardware(ctx)
+	if _, err := ffmpegArgs(j, hw); err != nil {
+		return nil, refused("not-made")
+	}
+	id := newDeliveryID()
+	dir := filepath.Join(m.Dir, id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	j.Dir = dir
+	ext := ".ts"
+	if o.Segments == SegmentsMP4 {
+		ext = ".mp4"
+	}
+	d := &ownDelivery{id: id, dir: dir, ext: ext, ffmpeg: m.FFmpeg, hw: hw, tmpl: j, starts: starts, copied: copied,
+		logger: m.Logger, done: map[int]bool{}, lastRead: time.Now()}
+	first := 0
+	for i, s := range starts {
+		if s*1000 <= float64(o.StartMs) {
+			first = i
+		}
+	}
+	d.mu.Lock()
+	err = d.run(first)
+	d.mu.Unlock()
+	if err != nil {
+		os.RemoveAll(dir)
+		return nil, busy("maker-failed")
+	}
+	m.mu.Lock()
+	if m.runs == nil {
+		m.runs = map[string]*ownDelivery{}
+	}
+	m.runs[id] = d
+	m.mu.Unlock()
+	m.watch.Do(func() { go m.watchdog() })
+
+	made := &Made{ID: id, Segments: o.Segments, Playlist: playlist(starts, float64(c.Facts.DurationMs)/1000, ext), AudioIndex: -1}
+	if v := o.Video; v != nil {
+		made.VideoCopied = v.Copy
+		if !v.Copy {
+			made.VideoCodec = v.Codec
+			made.Height = outHeight(v, c.Facts.Video)
+			made.Width = outWidth(c.Facts.Video, made.Height)
+			made.VideoBitrate = v.MaxBitrate
+			made.ToneMapped = v.ToneMap
+		}
+	}
+	if a := o.Audio; a != nil {
+		made.AudioIndex, made.AudioCopied = a.Index, a.Copy
+		if !a.Copy {
+			made.AudioCodec, made.AudioChannels = a.Codec, a.Channels
+		}
+	}
+	return made, nil
+}
+
+func newDeliveryID() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// playlist is a delivery's media playlist, complete: each segment from
+// its start to the next's (the last to the end), named s<n><ext>, the MP4
+// segments' init segment first.
+func playlist(starts []float64, end float64, ext string) []byte {
+	var body strings.Builder
+	longest := 0.0
+	for i, s := range starts {
+		next := end
+		if i+1 < len(starts) {
+			next = starts[i+1]
+		}
+		d := max(next-s, 0.001)
+		longest = max(longest, d)
+		fmt.Fprintf(&body, "#EXTINF:%.6f,\ns%d%s\n", d, i, ext)
+	}
+	var b strings.Builder
+	version := 3
+	if ext == ".mp4" {
+		version = 7
+	}
+	fmt.Fprintf(&b, "#EXTM3U\n#EXT-X-VERSION:%d\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n",
+		version, int(longest+0.999))
+	if ext == ".mp4" {
+		b.WriteString("#EXT-X-MAP:URI=\"init.mp4\"\n")
+	}
+	b.WriteString(body.String())
+	b.WriteString("#EXT-X-ENDLIST\n")
+	return []byte(b.String())
+}
+
+// run starts ffmpeg at segment n, the run before stopped. d.mu is held.
+func (d *ownDelivery) run(n int) error {
+	d.kill()
+	j := d.tmpl
+	j.StartSegment = n
+	if n > 0 {
+		j.StartSeconds = d.starts[n]
+		if d.copied {
+			// Just past the keyframe: the seek lands on it.
+			j.StartSeconds += 0.001
+		}
+	}
+	args, err := ffmpegArgs(j, d.hw)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(d.ffmpeg, args...)
+	cmd.Dir = d.dir
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	exited := make(chan struct{})
+	d.cmd, d.exited, d.runErr, d.runStart, d.paused = cmd, exited, nil, n, false
+	// The run writes its segments again from n: those are no longer
+	// complete.
+	for k := range d.done {
+		if k >= n {
+			delete(d.done, k)
+		}
+	}
+	go func() {
+		err := cmd.Wait()
+		d.mu.Lock()
+		if d.cmd == cmd {
+			d.runErr = err
+		}
+		d.mu.Unlock()
+		close(exited)
+	}()
+	return nil
+}
+
+// kill stops the run, if any, and waits for it. d.mu is held.
+func (d *ownDelivery) kill() {
+	if d.cmd == nil {
+		return
+	}
+	cmd, exited := d.cmd, d.exited
+	d.cmd = nil
+	if d.paused {
+		cmd.Process.Signal(syscall.SIGCONT)
+	}
+	cmd.Process.Kill()
+	d.mu.Unlock()
+	<-exited
+	d.mu.Lock()
+}
+
+// segmentPath is segment n's file.
+func (d *ownDelivery) segmentPath(n int) string {
+	return filepath.Join(d.dir, "s"+strconv.Itoa(n)+d.ext)
+}
+
+// refresh notes which segments of the run are complete: each one whose
+// next was begun, and the run's last once it ended well. d.mu is held.
+func (d *ownDelivery) refresh() int {
+	high := d.runStart - 1
+	for n := d.runStart; n < len(d.starts); n++ {
+		if d.done[n] {
+			high = n
+			continue
+		}
+		if _, err := os.Stat(d.segmentPath(n + 1)); err == nil {
+			d.done[n] = true
+			high = n
+			continue
+		}
+		if n == len(d.starts)-1 && d.cmd != nil && d.exitedWell() {
+			if _, err := os.Stat(d.segmentPath(n)); err == nil {
+				d.done[n] = true
+				high = n
+			}
+		}
+		break
+	}
+	return high
+}
+
+// exitedWell says whether the run ended, without an error. d.mu is held.
+func (d *ownDelivery) exitedWell() bool {
+	select {
+	case <-d.exited:
+		return d.runErr == nil
+	default:
+		return false
+	}
+}
+
+// failed says whether the run ended with an error. d.mu is held.
+func (d *ownDelivery) failed() bool {
+	if d.cmd == nil {
+		return true
+	}
+	select {
+	case <-d.exited:
+		return d.runErr != nil
+	default:
+		return false
+	}
+}
+
+// errNoSegment is a segment a delivery doesn't have.
+var errNoSegment = errors.New("delivery: no such segment")
+
+// Segment opens one of a delivery's segments (s<n>.ts or .mp4, or
+// init.mp4), once complete: a segment before the run or far past what it
+// made restarts ffmpeg there.
+func (m *OwnMaker) Segment(ctx context.Context, id, name string) (*os.File, error) {
+	m.mu.Lock()
+	d := m.runs[id]
+	m.mu.Unlock()
+	if d == nil {
+		return nil, ErrGone
+	}
+	n := -1
+	if name != "init.mp4" || d.ext != ".mp4" {
+		num, ok := strings.CutPrefix(strings.TrimSuffix(name, d.ext), "s")
+		v, err := strconv.Atoi(num)
+		if !ok || err != nil || !strings.HasSuffix(name, d.ext) || v < 0 || v >= len(d.starts) || strconv.Itoa(v) != num {
+			return nil, errNoSegment
+		}
+		n = v
+	}
+	deadline := time.Now().Add(segmentWait)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.lastRead = time.Now()
+	if n >= 0 {
+		d.asked = n
+		high := d.refresh()
+		if !d.done[n] && (n < d.runStart || n > high+farAhead) {
+			if err := d.run(n); err != nil {
+				return nil, busy("maker-failed")
+			}
+		}
+	}
+	if d.paused {
+		d.cmd.Process.Signal(syscall.SIGCONT)
+		d.paused = false
+	}
+	for {
+		if n < 0 {
+			// The init segment, once the run's first segment is begun.
+			if _, err := os.Stat(d.segmentPath(d.runStart)); err == nil {
+				return os.Open(filepath.Join(d.dir, "init.mp4"))
+			}
+		} else {
+			d.refresh()
+			if d.done[n] {
+				return os.Open(d.segmentPath(n))
+			}
+		}
+		if d.failed() {
+			return nil, busy("maker-failed")
+		}
+		if time.Now().After(deadline) {
+			return nil, busy("segment-late")
+		}
+		d.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			d.mu.Lock()
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+		d.mu.Lock()
+	}
+}
+
+// watchdog pauses runs far ahead of their players, and stops deliveries
+// idle for Idle.
+func (m *OwnMaker) watchdog() {
+	for {
+		time.Sleep(time.Second)
+		m.mu.Lock()
+		var all []*ownDelivery
+		for _, d := range m.runs {
+			all = append(all, d)
+		}
+		m.mu.Unlock()
+		for _, d := range all {
+			d.mu.Lock()
+			idle := time.Since(d.lastRead) > Idle
+			if !idle && d.cmd != nil {
+				high := d.refresh()
+				switch {
+				case !d.paused && high-d.asked > pauseAhead:
+					d.cmd.Process.Signal(syscall.SIGSTOP)
+					d.paused = true
+				case d.paused && high-d.asked < resumeAhead:
+					d.cmd.Process.Signal(syscall.SIGCONT)
+					d.paused = false
+				}
+			}
+			d.mu.Unlock()
+			if idle {
+				m.Stop(context.Background(), d.id)
+			}
+		}
+	}
+}
+
+// Ping keeps a delivery alive.
+func (m *OwnMaker) Ping(_ context.Context, id string) error {
+	m.mu.Lock()
+	d := m.runs[id]
+	m.mu.Unlock()
+	if d == nil {
+		return ErrGone
+	}
+	d.mu.Lock()
+	d.lastRead = time.Now()
+	d.mu.Unlock()
+	return nil
+}
+
+// Stop ends a delivery and deletes its segments.
+func (m *OwnMaker) Stop(_ context.Context, id string) error {
+	m.mu.Lock()
+	d := m.runs[id]
+	delete(m.runs, id)
+	m.mu.Unlock()
+	if d == nil {
+		return nil
+	}
+	d.mu.Lock()
+	d.kill()
+	d.mu.Unlock()
+	return os.RemoveAll(d.dir)
+}
+
+// Clear ends every delivery, and deletes what a run before left.
+func (m *OwnMaker) Clear(ctx context.Context) error {
+	m.mu.Lock()
+	var ids []string
+	for id := range m.runs {
+		ids = append(ids, id)
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		m.Stop(ctx, id)
+	}
+	entries, err := os.ReadDir(m.Dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() && len(e.Name()) == 32 {
+			os.RemoveAll(filepath.Join(m.Dir, e.Name()))
+		}
+	}
+	return nil
+}
+
+// SegmentServer is a Maker that serves its deliveries' segments itself,
+// from its own folder (OwnMaker), rather than through the proxy.
+type SegmentServer interface {
+	Segment(ctx context.Context, id, name string) (*os.File, error)
+}
+
+// Segment opens one of a delivery's segments from its Maker; served is
+// false when the Maker doesn't serve them itself.
+func (e *Executor) Segment(ctx context.Context, s *Started, name string) (f *os.File, served bool, err error) {
+	ss, ok := e.Maker.(SegmentServer)
+	if !ok || s == nil || s.ID == "" {
+		return nil, false, nil
+	}
+	f, err = ss.Segment(ctx, s.ID, name)
+	return f, true, err
+}
