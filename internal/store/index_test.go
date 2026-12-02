@@ -41,3 +41,30 @@ func TestItemIndexFiles(t *testing.T) {
 		t.Error("a file Jellyfin doesn't know mapped")
 	}
 }
+
+// A season's English names land on their episodes by TMDB's ID of each,
+// whatever numbers the season kept gives them.
+func TestSeasonEnglishNamesByID(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	if err := s.SetSeason(ctx, "2612", Season{Number: 14, Name: "Saison 14", Episodes: []Episode{
+		{Number: 18, ID: 1544510, Name: "Épisode 18"}, {Number: 19, ID: 1560030, Name: "Épisode 19"},
+	}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// TMDB now numbers them 19 and 20: the names follow the IDs.
+	if err := s.SetSeasonEnglishNames(ctx, "2612", 14, map[int]string{1544510: "Blood and Water", 1560030: "Storm Surge"}); err != nil {
+		t.Fatal(err)
+	}
+	eps, _, err := s.MatchSeasonOf(ctx, "2612", 14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int]string{}
+	for _, e := range eps {
+		got[e.ID] = e.NameEn
+	}
+	if got[1544510] != "Blood and Water" || got[1560030] != "Storm Surge" {
+		t.Errorf("names: %v", got)
+	}
+}

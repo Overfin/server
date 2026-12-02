@@ -22,7 +22,7 @@ type Fetcher interface {
 type Searcher interface {
 	SearchKind(ctx context.Context, kind, query string, year int) ([]tmdb.Found, error)
 	FindAll(ctx context.Context, source, id string) ([]tmdb.Named, error)
-	EnglishNames(ctx context.Context, seriesID, season int) (map[int]string, error)
+	EnglishNamesByID(ctx context.Context, seriesID, season int) (map[int]string, error)
 }
 
 // Source is TMDB as reelid reads it (its tmdb.Source), answered from what
@@ -127,7 +127,7 @@ func (s *Source) EnsureEnglish(ctx context.Context, series, season int) error {
 	if src == nil {
 		return nil
 	}
-	names, err := src.EnglishNames(ctx, series, season)
+	names, err := src.EnglishNamesByID(ctx, series, season)
 	if err != nil || len(names) == 0 {
 		return err // none: the server's language is English, or TMDB has none
 	}
