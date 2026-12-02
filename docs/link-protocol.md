@@ -1,7 +1,7 @@
 # The gateway and backend protocol
 
 How Overfin's gateway (the part facing the internet) and its backend (the
-data, the control panel, Jellyfin) talk, as the code does it today: each
+data, the control panel, the converting) talk, as the code does it today: each
 message, each check, each limit, and the guarantees a test can check.
 [architecture.md](architecture.md) says why there are two parts; the
 promises are [SECURITY.md](../SECURITY.md)'s (rules 119 to 135). This document says how they
@@ -187,7 +187,7 @@ written whole (a new file renamed into place), mode 0600.
   minutes, which frees its stream; one that keeps being read never is.
 - **Cancellation:** the gateway forwards with the visitor's request context.
   A visitor who leaves resets the stream; the backend's handler sees its
-  context end, and so does its request to Jellyfin.
+  context end.
 - No time or size limit on a stream: a film is never cut off (rule 13),
   as long as it is read.
 
@@ -548,7 +548,7 @@ starting point.
 ## 16. Each part taken over
 
 What an attacker holding one part can and can't do. The backend is the
-application: it holds the accounts, the data, Jellyfin, the federation
+application: it holds the accounts, the data, the media, the federation
 keys. The gateway faces the internet and holds none of them.
 
 | Taken over | Can | Can't |

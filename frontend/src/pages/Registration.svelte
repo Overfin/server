@@ -109,7 +109,7 @@
     {/if}
   {:else}
     <Card title="Who gets an account" description="People sign in at your identity provider; their account here is made at their first visit.">
-      <Setting label="Accounts only by invitation" hint="Without one, nobody gets an account; admins and people bringing a previous account still do.">
+      <Setting label="Accounts only by invitation" hint="Without one, nobody gets an account; admins still do.">
         {#snippet children(ids)}<input type="checkbox" bind:checked={only} aria-labelledby={ids.label} aria-describedby={ids.hint} />{/snippet}
       </Setting>
       {#snippet foot()}

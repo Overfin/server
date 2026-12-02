@@ -9,9 +9,8 @@ Overfin runs as two parts, from two images of the same version.
   its own page when the backend is away or being updated.
 - **The backend** (`ghcr.io/overfin/overfin-backend`) is everything else:
   Overfin's data and secrets, its API, the control panel, the setup
-  wizard, the apps' API, and Overfin's own Jellyfin with Overfin's plugin
-  for it, which the backend runs and keeps running. It sits next to your
-  media and your GPU.
+  wizard, the apps' API, and the ffmpeg it converts video with. It sits
+  next to your media and your GPU.
 
 Every backend has a gateway beside it, on its machine, from the same
 compose file: it reaches the backend through a socket in a volume only
@@ -36,8 +35,8 @@ it, and reaches paired servers through it.
   backend faces the internet, on the ports you open for it.)
 - **The LAN keeps its site.** The gateway beside the backend serves it
   over plain http to private addresses, also when the internet is down.
-- **The heavy work stays next to the media.** Video, images, subtitles and
-  Jellyfin run where the disks and the GPU are; the gateway only passes
+- **The heavy work stays next to the media.** Video, images and subtitles
+  are made where the disks and the GPU are; the gateway only passes
   bytes along, and keeps the images many people ask for.
 - **A flaw in the part facing the internet reaches little.** The gateway
   is a small program in its own container, on a minimal image; the

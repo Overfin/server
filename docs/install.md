@@ -6,11 +6,9 @@ through a mounted network share. It needs **Docker** with Compose.
 Overfin runs as two containers from two images of the same version: its
 **gateway** (`ghcr.io/overfin/overfin-gateway`), the only part the internet
 reaches, and its **backend** (`ghcr.io/overfin/overfin-backend`), with
-Overfin's data, its control panel, and a Jellyfin of its own with Overfin's
-plugin, which it sets up and runs by itself. Each comes with a signed
-attestation of how it was built, for x86 and ARM.
-[How it's built, and why](architecture.md). A Jellyfin you already use
-stays yours and untouched.
+Overfin's data, its control panel, and the ffmpeg it converts video with.
+Each comes with a signed attestation of how it was built, for x86 and ARM.
+[How it's built, and why](architecture.md).
 
 **1. Start it:**
 
@@ -27,7 +25,7 @@ Your films and series are on the media line of `compose.yaml`
 (`/srv/media:/media:ro`: the part before the colon is where they are on
 this machine; they're only read). In [.env](../deploy/.env.example),
 `OVERFIN_LAN_ADDRESS` is the machine's address on your LAN (such as
-`192.168.1.10`): the control panel, Jellyfin's pages and the plain-http
+`192.168.1.10`): the control panel and the plain-http
 site are published there only, never on every interface; left empty,
 only on 127.0.0.1, the machine itself. The rest is optional:
 `OVERFIN_DOMAIN` (see below), and your TMDB token as
@@ -56,8 +54,8 @@ only (your LAN, a VPN). That check reads the address a connection comes
 from, which Docker doesn't always keep (IPv6 through its userland proxy,
 rootless Docker: every connection then looks like a private one), so
 what keeps them off the internet is where their port is published: the
-LAN address. Never publish 8081 or 8082 on every interface, nor forward
-them on your router. The server's country comes from the default language (fr-CA gives
+LAN address. Never publish 8081 on every interface, nor forward
+it on your router. The server's country comes from the default language (fr-CA gives
 Canada); change it, and the languages offered, in the control panel
 (Server, Languages).
 
@@ -86,7 +84,7 @@ forgotten-password emails: you add people yourself, and copy their setup
 links (also for a forgotten password).
 
 The backend keeps Overfin's secret key in `secrets` and everything else in
-`data`: back both up, apart. Jellyfin's data is in `jellyfin-config`. The
+`data`: back both up, apart. The
 gateway has nothing to back up. See [Backups](../deploy/README.md#backups).
 
 **Updating:** back up first: Overfin migrates its database by itself when
@@ -94,13 +92,6 @@ it starts, and a migrated database doesn't go back to an older version.
 Then set the new `OVERFIN_VERSION` in `.env` and
 `docker compose pull && docker compose up -d`. See
 [Updating](../deploy/README.md#updating).
-
-**Jellyfin itself** is closed: nobody signs in to it, and it listens
-inside the backend's container only. To look inside, open access in the
-control panel (Server, Jellyfin): its own pages are then at
-`http://<the machine's LAN address>:8082` from your LAN, until you close
-access again.
-Changes made there may break Overfin, or be undone by it.
 
 **A gateway on another machine** (a VPS) facing the internet, with the
 backend at home and nothing opened there: see

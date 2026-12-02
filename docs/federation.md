@@ -61,7 +61,7 @@ Overfin doesn't tie your friends to Overfin.
   markers): never file names, paths, track or version names, or people. A title known here only by
   another site's ID, not TMDB's, isn't shared. The IDs a server gives
   others (its libraries', its versions', its playbacks' and their
-  tickets) are its own, and tell nothing of its files or of Jellyfin.
+  tickets) are its own, and tell nothing of its files.
 - **Only what's yours to share.** A server only ever offers its own
   libraries. What it gets from one paired server is never passed on to
   another.
@@ -91,7 +91,7 @@ called](#a-server-that-cant-be-called)). In the control panel, under
    where one side offers nothing works too.
 
 Other servers know your libraries by IDs of their own, made when you
-first offer each one; never Jellyfin's.
+first offer each one.
 
 **Pairings made before November 2026 are gone.** Overfin then spoke a
 first, test version of the protocol, and the update that followed removed

@@ -5,8 +5,8 @@
 Overfin is a complete streaming service you run yourself: sign-in by email,
 profiles, kids limits that hold, wishlists, a fast web app and an Android
 app, and servers that can share their libraries with each other.
-Underneath, it runs its own Jellyfin, used only as the engine that reads
-and converts your files. Nobody sees it, and nobody needs an account on it.
+It reads your files and converts them for each device itself, with
+ffmpeg, on your NVIDIA GPU or the processor.
 
 **Pair your server with your friends' servers**, and their libraries show
 on your site beside yours, playable with the sign-in your people already
@@ -38,12 +38,11 @@ docker compose up -d
 From your LAN, open `http://<the machine's LAN address>:8081`: a setup
 wizard takes it from there, including a free TMDB token, which Overfin
 needs for titles' names and pictures (the wizard shows how to get one).
-The site is then at `http://<the machine's LAN address>`. Overfin comes with a Jellyfin of its own and sets it
-up by itself. The [install guide](docs/install.md) covers HTTPS, reverse
+The site is then at `http://<the machine's LAN address>`. The [install guide](docs/install.md) covers HTTPS, reverse
 proxies and more media folders.
 
 Overfin runs as two parts: a small **gateway**, the only part the internet
-reaches, and a **backend** with your data, the control panel and Jellyfin,
+reaches, and a **backend** with your data, the control panel and the converting,
 next to your media. Every backend has a gateway beside it, which keeps the
 site on your LAN even when the internet is down; another can sit on a VPS,
 facing the internet while nothing is opened at home. Nothing worth taking faces the
@@ -53,7 +52,7 @@ internet: [how it's built, and why](docs/architecture.md).
 
 **For the people watching**
 
-- **Sign in with an email**: no Jellyfin account, no app to install.
+- **Sign in with an email**: no app to install.
 - **Profiles**, with PINs, and **kids profiles** that only ever see titles
   for their age.
 - **A catalog that looks the part**: artwork from TMDB, cast pages, search,
@@ -71,13 +70,12 @@ internet: [how it's built, and why](docs/architecture.md).
 
 **For you, running it**
 
-- **One compose file** for Overfin and its own Jellyfin, with HTTPS by
+- **One compose file** for Overfin, with HTTPS by
   itself when you give it a domain.
 - **A control panel**: people and invitations, what's playing, limits per
   account, categories (Films, Anime, Kids…), your GPU, your brand.
 - **Libraries shared with other servers**, paired by hand, with limits per
   pairing ([federation](#federation)).
-- **Bring people over** from another Jellyfin, watch history included.
 - **Your identity provider** (OpenID Connect) if you have one.
 - **An open API**: the official web app uses nothing else, so your own app
   can do everything it does.
@@ -117,9 +115,9 @@ Overfin started in October 2026. It runs one real server every day, and
 that's its only real-world use so far:
 
 - **The browser first**: [Overfin for Android](https://github.com/overfin/android)
-  shows a server's site in an app; there's no TV or iPhone app yet, and
-  Jellyfin's own apps don't go through Overfin.
-- **Jellyfin 12 only.**
+  shows a server's site in an app; there's no TV or iPhone app yet.
+- **Converting video on NVIDIA GPUs and the processor only**: Intel and
+  AMD GPUs make seek-bar previews, not conversions, for now.
 - **Pre-releases (0.x)**: the API and settings can still change; the
   database migrates itself (back up before updating: [Updating](deploy/README.md#updating)).
 - **HTTPS by itself is new**: tested, but not yet run on a real domain.
@@ -130,9 +128,9 @@ What's next is in [ROADMAP.md](ROADMAP.md).
 
 ## Security
 
-Every browser is untrusted, and so is what Jellyfin says. Every route is
-declared (nothing passes through to Jellyfin), Jellyfin's tokens never
-reach the browser, images are re-encoded, and nothing is collected for
+Every browser is untrusted, and so is every file it reads. Every route
+is declared, ffmpeg gets closed values only (never a path or an argument
+from a request), images are re-encoded, and nothing is collected for
 analytics. The rules are in [SECURITY.md](SECURITY.md), the threats they
 answer in [THREAT_MODEL.md](THREAT_MODEL.md). Nobody outside the project
 has reviewed them yet.
@@ -147,7 +145,6 @@ has reviewed them yet.
   where the panel answers, getting back in.
 - [Your brand, and your emails](docs/branding-and-emails.md)
 - [Notices](docs/notices.md): emails and webhooks about accounts.
-- [Moving people over from Jellyfin](docs/moving-from-jellyfin.md)
 - [Federation](docs/federation.md): pairing with other servers, sharing
   libraries, limits.
 - [Features, in detail](docs/features.md): everything it does, TMDB,
@@ -160,7 +157,7 @@ has reviewed them yet.
 
 ```
 browser ──▶ the site (overfin-web, or your own)
-   └──▶ /api/v1/*  ──▶  Overfin  ──▶  Jellyfin (private)
+   └──▶ /api/v1/*  ──▶  Overfin  ──▶  your files, ffmpeg (private)
 ```
 
 - **The API**: [api/openapi.yaml](api/openapi.yaml) (endpoints not served
@@ -191,6 +188,8 @@ Each country's languages, and their countries' names, come from
 [Unicode CLDR](https://cldr.unicode.org) 49.0.0, under the
 [Unicode License v3](https://www.unicode.org/license.txt) (Copyright © 2001–2026
 Unicode, Inc.): its notice is in full in `internal/lang/countries.go`.
+The backend's image ships [jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg),
+unmodified, under the GPL 3.0: a separate program Overfin runs.
 
 Overfin is an independent project, not affiliated with or endorsed by the
 Jellyfin project or TMDB.

@@ -1,8 +1,5 @@
 // Package provision creates an account and its owner profile the first
-// time someone logs in. Accounts need no Jellyfin user of their own:
-// Overfin's one Jellyfin account serves everyone (SECURITY.md rule 4).
-// Profiles from before that may still have one, which goes with them.
-// Only identities in the required group are provisioned, at a limited
+// time someone logs in. Only identities in the required group are provisioned, at a limited
 // rate (rule 23).
 package provision
 
@@ -55,8 +52,8 @@ type Provisioner struct {
 	// Created, when set, is told of each account made (notices). It must
 	// not block.
 	Created func(acct *store.Account)
-	// mu serializes account creation and adoption. Both are rare, and
-	// serializing them rules out two accounts for one person.
+	// mu serializes account creation. It's rare, and serializing it rules
+	// out two accounts for one person.
 	mu      sync.Mutex
 	limiter bucket
 }
@@ -119,7 +116,7 @@ func (p *Provisioner) Ensure(ctx context.Context, id identity.Identity, hooks *H
 	return acct, prof, err
 }
 
-// Create makes a fresh account with a new Jellyfin user, or returns
+// Create makes a fresh account, or returns
 // ErrAccountExists.
 func (p *Provisioner) Create(ctx context.Context, id identity.Identity, hooks *Hooks) (*store.Account, *store.Profile, error) {
 	if err := p.allowed(id); err != nil {
@@ -146,7 +143,7 @@ func (p *Provisioner) Create(ctx context.Context, id identity.Identity, hooks *H
 		return nil, nil, err
 	}
 	if err := hooks.after(ctx, acct, owner); err != nil {
-		// Undone whole: the account and its Jellyfin users go.
+		// Undone whole.
 		if _, derr := p.DeleteAccount(ctx, acct.ID); derr != nil {
 			p.Logger.Error("undoing an account failed", "account", p.logID(acct.ID), "err", derr)
 		}
@@ -198,8 +195,7 @@ func (p *Provisioner) existing(ctx context.Context, subject string) (*store.Acco
 	return acct, profiles[0], nil
 }
 
-// create makes a new account. It needs no Jellyfin user of its own:
-// Overfin's one Jellyfin account serves everyone.
+// create makes a new account.
 func (p *Provisioner) create(ctx context.Context, subject string) (*store.Account, *store.Profile, error) {
 	acct, prof, err := p.Store.CreateAccount(ctx, subject, store.NewOwner{Name: OwnerProfileName})
 	if err != nil {
@@ -209,8 +205,8 @@ func (p *Provisioner) create(ctx context.Context, subject string) (*store.Accoun
 	return acct, prof, nil
 }
 
-// AddProfile creates another profile in an account. It needs no Jellyfin
-// user of its own, and a kids profile's ceilings are Overfin's to apply.
+// AddProfile creates another profile in an account. A kids profile's
+// ceilings are Overfin's to apply.
 func (p *Provisioner) AddProfile(ctx context.Context, accountID string, np store.NewProfile, maxProfiles int) (*store.Profile, error) {
 	return p.Store.AddProfile(ctx, accountID, np, maxProfiles)
 }

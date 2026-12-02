@@ -2,8 +2,8 @@
 
 Overfin runs as two containers from two images of the same version: its
 **gateway**, the only part the internet reaches, and its **backend**,
-with Overfin's data, its control panel, and its own Jellyfin with Overfin's
-plugin. [How it's built, and why](../docs/architecture.md).
+with Overfin's data, its control panel, and the ffmpeg it converts video
+with. [How it's built, and why](../docs/architecture.md).
 
 ## Before you start
 
@@ -25,8 +25,7 @@ curl -fsSL -o .env https://raw.githubusercontent.com/overfin/server/v0.12.0/depl
 
 In `compose.yaml`, change `/srv/media` on the media line to your media
 folder. In `.env`, set `OVERFIN_LAN_ADDRESS` to the machine's address on
-your LAN (such as `192.168.1.10`): the control panel (8081), Jellyfin's
-pages (8082) and the plain-http site (80) are published there only, and
+your LAN (such as `192.168.1.10`): the control panel (8081) and the plain-http site (80) are published there only, and
 on 127.0.0.1 alone while it's empty. Set `OVERFIN_DOMAIN` to your domain if
 the gateway is to make its own HTTPS (not behind your own reverse proxy:
 leave it empty there). Then:
@@ -53,7 +52,7 @@ control panel answer only private addresses (your LAN, a VPN). That check
 relies on the visitor's real address reaching the container, which Docker
 doesn't always keep (IPv6 through its userland proxy, rootless Docker), so
 their port being published on the LAN address only is what keeps them off
-the internet: never publish 8081 or 8082 on every interface. The wizard
+the internet: never publish 8081 on every interface. The wizard
 needs no code, so whoever reaches it first sets the server up.
 
 Then, in the control panel (`http://<the machine's LAN address>:8081`):
@@ -61,7 +60,7 @@ Then, in the control panel (`http://<the machine's LAN address>:8081`):
 - **Libraries**: add yours, with folders under `/media`.
 - **Server, Email**: an SMTP server, so people can register with an
   invitation and choose a new password by email.
-- **Server, Transcoding**: your GPU, once Jellyfin has it (below).
+- **Server, Transcoding**: your GPU, once the container has it (below).
 - **People**: add them, or send invitations.
 
 The site is at `http://<the machine's LAN address>`, or your domain. With a
@@ -87,16 +86,9 @@ docker exec -it overfin-backend /overfin-backend -set-panel-password
 Uncomment the lines for yours under `backend` in `compose.yaml` (Intel or
 AMD: `/dev/dri`; NVIDIA: the `deploy` block, with the NVIDIA Container
 Toolkit installed), run `docker compose up -d`, then choose it in the
-control panel and test it on your own videos.
-
-## Looking inside Jellyfin
-
-Jellyfin listens inside the backend's container only. Open access in the
-control panel (Server, Jellyfin): it gives Overfin's administrator account
-there a new password, shown once, and Jellyfin's own pages are at
-`http://<the machine's LAN address>:8082`, from your LAN, until you close
-access again.
-Changes made there may break Overfin, or be undone by it.
+control panel and test it on your own videos. Overfin converts video on
+NVIDIA GPUs and on the processor; Intel and AMD GPUs make seek-bar
+previews only, for now.
 
 ## A gateway on another machine
 
@@ -185,14 +177,20 @@ copying over your media lines and your GPU), then
 has the `pairing` volume keeps working; the new one's socket replaces it
 (the backend then forgets that pairing by itself, and the `pairing` volume
 can go: `docker volume rm overfin_pairing`). Both images come at that
-version: there's no Jellyfin version to choose. Until both run it, the
-site says it's being updated.
+version. Until both run it, the site says it's being updated.
+
+From 0.12 or earlier: Overfin no longer runs Jellyfin, so take the new
+release's `compose.yaml`.
+Jellyfin's two volumes are then unused and Overfin doesn't reach them, so
+remove them yourself once the new version runs (a backup made before the
+update still holds `jellyfin-config`, for going back):
+`docker volume rm overfin_jellyfin-config overfin_jellyfin-cache`.
 
 ## Backups
 
 The backend's volumes: `secrets` holds Overfin's secret key, `data`
-everything else; `jellyfin-config` is Jellyfin's. `jellyfin-cache` needs no
-backup: Jellyfin makes it again. The gateway has nothing to back up (its
+everything else. `cache` needs no backup: it holds only the videos being
+converted now. The gateway has nothing to back up (its
 certificates come again; a remote one's pairing is made again). Keep the secret key
 apart from the rest: with it, anyone can read the tokens sealed in
 Overfin's database. The commands below write it, with `.env` (which may
@@ -206,7 +204,7 @@ the volumes' names start with `overfin_`, whatever the folder is called):
 ```sh
 docker compose stop
 mkdir -p backup backup-secrets
-for v in data jellyfin-config; do
+for v in data; do
   docker run --rm -v overfin_$v:/v:ro -v "$PWD/backup":/b alpine tar czf /b/$v.tgz -C /v .
 done
 docker run --rm -v overfin_secrets:/v:ro -v "$PWD/backup-secrets":/b alpine tar czf /b/secrets.tgz -C /v .
@@ -216,11 +214,11 @@ docker compose start
 ```
 
 To restore, into empty volumes (after `docker compose down` and
-`docker volume rm` of the three, or on a new machine), with both folders
+`docker volume rm` of `data` and `secrets`, or on a new machine), with both folders
 back next to `compose.yaml`:
 
 ```sh
-for v in data jellyfin-config; do
+for v in data; do
   docker volume create overfin_$v
   docker run --rm -v overfin_$v:/v -v "$PWD/backup":/b:ro alpine tar xzf /b/$v.tgz -C /v
 done

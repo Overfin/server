@@ -1,6 +1,6 @@
 # Security
 
-Overfin exists to make a Jellyfin server safe to put behind a public website.
+Overfin exists to make a home media server safe to put behind a public website.
 These rules are the point of the project; a change that breaks one is a bug.
 [THREAT_MODEL.md](THREAT_MODEL.md) explains which threat each rule answers.
 
@@ -34,8 +34,6 @@ network security expert. So the rules come in two kinds:
     machine; its settings are environment variables: its domain, the
     proxies in front of it (rule 126), a remote one's cache size (rule
     128).
-  - **Access to Jellyfin itself** (rule 112): closed; an admin can open it
-    from the control panel, and close it again.
   - **What the operator may share or allow**, each off or at its strictest
     by default: apps reading totals (rule 85), notices (rule 68), IMDb's datasets
     (rule 115), how many wrong PINs block a profile (rule 34, 3 to 10),
@@ -56,35 +54,23 @@ Every rule not named here is a hard rule.
 
 ### Upstream access
 
-1. Browsers and apps never reach Jellyfin or TMDB through Overfin:
-   Overfin calls them through typed functions, no route passes requests
-   through, the route registrar refuses catch-all patterns, and no route
-   leads to Jellyfin's dashboard.
-   - Exception: stream requests take Jellyfin paths checked against the
-     patterns of its streaming routes (rule 10).
+1. Browsers and apps never reach TMDB, ffmpeg or any other service
+   through Overfin: Overfin calls them through typed functions, no route
+   passes requests through, and the route registrar refuses catch-all
+   patterns.
 2. An ID, whether a client or an upstream service sent it, must match a
    strict format before it's used, and only such IDs appear in an
    upstream URL's path.
 3. Every other client value travels to upstream encoded, in a query or a
    body, checked against a fixed set of values, a range or a pattern;
    free text (a search term) is cut to a fixed length.
-4. Every Jellyfin call runs as Overfin's one Jellyfin account: an ordinary
-   user, never an administrator, hidden, with every library and none of
-   Jellyfin's limits. It holds nothing personal: what each profile may see
-   is Overfin's decision (rules 41 and 42), and what each profile does is
+4. (Removed with Jellyfin, 2026-12-02.) What each profile may see is
+   Overfin's decision (rules 41 and 42), and what each profile does is
    Overfin's to keep (rule 58).
-5. Each playback runs on a Jellyfin device of its own, so playbacks never
-   share a session or a transcode. A remux or a transcode Overfin's plugin
-   makes (a delivery, rule 142) runs on a Jellyfin device and play session
-   of its own, the plugin's; Overfin reports nothing of it to Jellyfin's
-   sessions. A file Overfin serves from disk has no Jellyfin session at
-   all.
-6. Profiles have no Jellyfin user, and no Jellyfin token, of their own:
-   Overfin's one account serves them all (rule 4).
-7. The Jellyfin admin key is used only for: setup; the checks and
-   settings at each start (rule 113); provisioning, including a new token
-   for Overfin's account when Jellyfin refuses the old one; and the
-   control panel.
+5. Each remux or transcode (a delivery, rule 142) is a run of Overfin's
+   ffmpeg of its own, in a folder of its own: playbacks never share one.
+6. (Removed with Jellyfin, 2026-12-02.)
+7. (Removed with Jellyfin, 2026-12-02.)
 8. (Removed with Seerr support, 2026-11-24.) No client ever chooses who
    acts for it upstream.
 9. Upstream tokens never reach a browser or an app, stream addresses and
@@ -94,30 +80,26 @@ Every rule not named here is a hard rule.
 
 ### Upstream data
 
-Jellyfin and TMDB are trusted services serving untrusted data:
-metadata comes from the internet, and media files can be written by
-anyone. Paired servers are not trusted at all (rule 94).
+TMDB is a trusted service serving untrusted data: its metadata comes
+from the internet. Media files can be written by anyone (rule 141). Paired servers are not trusted at all (rule 94).
 
-10. Overfin fetches no absolute URL found in upstream data. From Jellyfin it
-    takes no stream address at all (it asks Jellyfin for none: no playback
-    info, no device profile); from TMDB, only image paths in a strict
-    format, fetched from TMDB's own image host. A delivery's media playlist, as
-    Overfin's plugin passes on Jellyfin's, is read under the version's one
-    playlist path that Overfin builds itself (`/Videos/{item}/main.m3u8`),
-    its segment addresses held to the same patterns: the plugin sends no
-    path or URL of its own.
+10. Overfin fetches no absolute URL found in upstream data. From TMDB it
+    takes only image paths in a strict format, fetched from TMDB's own
+    image host. A delivery's media playlist, which Overfin's own Maker
+    writes, is read under the version's one playlist path that Overfin
+    builds itself (`/Videos/{item}/main.m3u8`), its segment addresses held
+    to fixed patterns.
 11. Only files play: a copy is read, and played, only from a file inside a
     library folder that passes rule 78's checks and sniffs to a type
-    that is probed (rule 141). Jellyfin's remote sources and `.strm`
-    files never get a copy, so they never play.
-12. Overfin follows no redirect from any server it calls: Jellyfin,
-    TMDB, IMDb, the identity provider, paired servers, the notice webhook.
+    that is probed (rule 141). `.strm` files never get a copy, so they
+    never play.
+12. Overfin follows no redirect from any server it calls: TMDB, IMDb, the identity provider, paired servers, the notice webhook.
 13. Answers from upstream have size and time limits.
-    - Exception: media streams, Jellyfin's or a paired server's, must start
+    - Exception: a paired server's media streams must start
       within a minute, then have no limit, so a film is never cut off.
 14. HLS playlists are parsed, never searched and replaced. A delivery's
-    media playlist keeps only entries matching Jellyfin's known segment
-    addresses, and drops tags outside MSFP's media subset; what is left
+    media playlist keeps only entries matching the segment addresses
+    Overfin's Maker writes, and drops tags outside MSFP's media subset; what is left
     passes MSFP's check of a media playlist (media section 3.1), for this
     server's players as for its peers, or the playback is refused. The
     master playlist is Overfin's own (rule 142). A paired server's playlists pass only when every address
@@ -139,8 +121,8 @@ anyone. Paired servers are not trusted at all (rule 94).
     refused unless every part of it is well-formed and within its limits
     (a stretch with no pictures is an empty one, served empty). A paired
     server's are checked again here. Fonts and other attached
-    files are never served on their own. Overfin asks Jellyfin for no
-    subtitle track inside remuxed and transcoded streams, and drops
+    files are never served on their own. Overfin's ffmpeg puts no
+    subtitle track inside remuxed and transcoded streams, and Overfin drops
     subtitle entries from playlists. Subtitles are never burned into the
     picture for this server's players; for a paired server's viewer, only
     with the operator's burn-in switch (`federation.burn_in`, off by
@@ -282,7 +264,7 @@ anyone. Paired servers are not trusted at all (rule 94).
     images, playback. A title without an age is hidden from it.
 42. The libraries and categories a profile gets (its own and its account
     template's) and the tags hidden from it apply to every profile, and
-    Overfin applies them, not Jellyfin:
+    Overfin applies them:
     - what can't be placed in a library or a category, like every title no
       library has, is hidden from a profile limited to some, and can't be
       wished for;
@@ -299,7 +281,7 @@ anyone. Paired servers are not trusted at all (rule 94).
     session, and for the profile, that started it, and is refused when a
     browser says another site asked.
     - A previews ticket (`POST /previews`) opens one copy's seek-bar
-      previews only, those Overfin made of its file, never Jellyfin's or a
+      previews only, those Overfin made of its file, never a
       stream: given after the profile's access to the copy is checked, it
       lasts 10 minutes, works only in that session and for that profile,
       is refused like a stream ticket when another site asks, and a
@@ -344,11 +326,12 @@ anyone. Paired servers are not trusted at all (rule 94).
       theirs) is replaced: any other named is ignored, and counts as
       itself.
 50. A transcode stops as soon as its playback stops, its ticket ends or its
-    reports go silent. Overfin's plugin keeps a delivery alive while Overfin
-    pings it (every 30 seconds, while its playback lives) and stops it
-    after two minutes with neither a segment read nor a ping; Overfin stops
-    every one left when it starts (a run that ended without stopping
-    them).
+    reports go silent. Overfin keeps a delivery alive while its playback
+    lives (a ping every 30 seconds) and stops it after two minutes with
+    neither a segment read nor a ping. Its ffmpeg is paused while far
+    ahead of the player. Overfin stops every one left when it starts,
+    and deletes what a run that ended without stopping them left in the
+    cache.
 51. Heavy work runs a few at a time: decoding images, hashing passwords,
     reading subtitles. Caches have byte limits.
 
@@ -387,7 +370,7 @@ anyone. Paired servers are not trusted at all (rule 94).
 57. Only admins upload files: branding pictures (4 MB at most, PNG or JPEG,
     kept as PNG) and titles' artwork (10 MB at most). Uploads get rule 16's
     treatment, are made no wider than they're ever shown, and are kept by
-    Overfin, never in Jellyfin (whose image routes check no permission). An
+    Overfin. An
     artwork upload no edit uses is deleted after an hour. A title's artwork
     goes only to profiles that may see the title.
 
@@ -431,7 +414,7 @@ anyone. Paired servers are not trusted at all (rule 94).
     site shows only each film's and series' rank (its place by value
     among what the profile may see), never a score or what makes it up.
 62. No analytics, no telemetry, no calls home. Overfin contacts only what
-    the operator set up: Jellyfin, TMDB, IMDb, the identity
+    the operator set up: TMDB, IMDb, the identity
     provider, the email server, the notice webhook, paired servers, and
     Let's Encrypt for the gateway's own certificate (`OVERFIN_DOMAIN`).
 63. Client addresses are used in memory (limits) and never stored or
@@ -459,8 +442,7 @@ anyone. Paired servers are not trusted at all (rule 94).
 69. Overfin has no social features: no relations between people, comments,
     likes or messages. Operators who want them build them in their own
     backend, signing people in with the same identity provider.
-70. Overfin's Jellyfin users have opaque names (`overfin-service-…`),
-    never real names or emails.
+70. (Removed with Jellyfin, 2026-12-02.)
 71. Search words and other personal input travel in request bodies, never
     in the API's addresses.
     - Exception: the site's own search page keeps the words in its address,
@@ -487,7 +469,7 @@ anyone. Paired servers are not trusted at all (rule 94).
     icons from elsewhere.
 77. Titles are served without file names, tags (TMDB's keywords), or
     photos' time, place and camera; versions and tracks get no names from
-    the server, Jellyfin's included (they come from file names): a
+    the server (they'd come from file names): a
     title's copies (MSFP's copy objects) carry facts only, and players
     build their labels from the facts. Chapter
     names come from files: plain text, cut to 64 characters, dropped when
@@ -496,11 +478,11 @@ anyone. Paired servers are not trusted at all (rule 94).
     - Exception: owners see the list of the libraries' tags, to hide some
       from a profile.
 78. File paths, server internals and permission flags are never served.
-    File paths reach only the backend, next to its Jellyfin, for its
-    seek-bar previews, its copy index and the file delivery (rule 142). A path Jellyfin gives is first
-    resolved to its real path, which must be under one of the folders of
+    File paths reach only the backend, for its walk of the libraries, its
+    seek-bar previews, its copy index and deliveries (rule 142). A path is
+    first resolved to its real path, which must be under one of the folders of
     Overfin's libraries (kept by Overfin, edited in the control panel
-    only, and written to its Jellyfin), and under none of Overfin's own
+    only), and under none of Overfin's own
     (/data, /secrets, /config, /cache, /local, /pairing, /tmp); the file
     is opened read-only, without following a last link, and checked once
     open to be the regular file that path names. Anything else (a link out
@@ -515,11 +497,11 @@ anyone. Paired servers are not trusted at all (rule 94).
     real path, size and time); the path stays in that playback's memory
     only. The rest of Overfin never gets one: its index gets a film's file
     and folder names, a series' folder name, and an episode's file name
-    (to tell a special by its title), from its plugin.
+    (to tell a special by its title), from the walk.
     - Exception, control panel only: Identification shows a film's or a
       series' folder and file names (never the whole path), to tell a title
-      Jellyfin matched wrong; Libraries shows each library's folders, and
-      the folders Jellyfin can read, to choose them.
+      matched wrong; Libraries shows each library's folders, and the
+      folders the backend can read, to choose them.
 79. Overfin asks TMDB, never the browser: what's trending, popular or
     upcoming, titles' details and ratings, search words, titles found by
     IMDb or TheTVDB ID (a search by ID too), and posters from TMDB's image
@@ -546,8 +528,7 @@ anyone. Paired servers are not trusted at all (rule 94).
 84. Until Overfin is set up, it serves only the setup page, on the
     backend's own listener (rule 129), which answers private addresses
     only: no one-time code is needed. Each step is checked before it's
-    saved; the control panel's login is made there (rule 130); Jellyfin's
-    key is kept sealed.
+    saved; the control panel's login is made there (rule 130).
 85. Other apps (Overtide…) read under `/apps/`, on the backend's own
     listener with the panel (rule 129), never through the gateway, each with a key an admin made
     for what they ticked (values, watch statistics, in the libraries or
@@ -587,7 +568,7 @@ anyone. Paired servers are not trusted at all (rule 94).
 88. Every feature is built in. No code is loaded into Overfin while it
     runs, and there's no way to plug code of one's own into it.
 89. Features built on the internal feature contract (watchlist,
-    invitations, migration) get only: routes acting as the calling profile
+    invitations) get only: routes acting as the calling profile
     (or, on a visitor's route, Overfin setting the visitor's account up);
     control-panel routes under `/admin/api/modules/<name>/`, behind the
     panel's sign-in; a database of their own. Never the admin key, the
@@ -647,8 +628,8 @@ anyone. Paired servers are not trusted at all (rule 94).
     Overfin's secret; never files, paths, file or track names, or people.
     A copy of several files isn't offered. Every
     ID a server gives a peer (a library's, a version's, a playback's, a
-    ticket) is its own, random or a keyed MAC, never Jellyfin's or one a
-    peer could work out from Jellyfin's, a file or a name. Playing
+    ticket) is its own, random or a keyed MAC, never one a peer could
+    work out from a file or a name. Playing
     stays within the pairing's limits (2 streams and 1 transcode at first,
     the owner's to change). What a paired server sends is cleaned like any
     upstream data (rules 14, 15, 16, 17).
@@ -749,37 +730,12 @@ anyone. Paired servers are not trusted at all (rule 94).
 
 ### Overfin's Jellyfin
 
-110. Overfin's Jellyfin is its own, and Overfin changes nothing on any
-     other. It takes a Jellyfin over only when it's fresh (its setup never
-     run: Overfin runs it), when it answers to a key Overfin created, or
-     when the operator hands it over: they give an admin login, see what
-     that server holds, and confirm it's for Overfin. That login is used
-     only to look and to create Overfin's key, signed out each time, and
-     never stored.
-111. Overfin uses only keys it created, kept sealed, and revokes those of
-     earlier takeovers.
-112. Access to Overfin's Jellyfin is closed: from the takeover on, every
-     administrator there has a password nobody knows.
-     - Opening it, from the control panel, gives Overfin's administrator
-       account there (made if missing) a new password, shown once, with a
-       warning that changes made in Jellyfin may break Overfin and be
-       undone by it.
-     - Closing it gives every administrator a new password nobody knows;
-       Jellyfin then ends their sign-ins. Other users and other apps' keys
-       are never touched.
-     - Exception: when closing fails, access stays open. Overfin says so in
-       its log at every start and in the panel; it closes again only from
-       the panel.
-     - While access is open, Jellyfin's own pages are on the backend's
-       listener, for private addresses only (rule 131).
-113. The settings Overfin needs on its Jellyfin are Overfin's: it sets
-     them, and sets them back at every start.
-114. Overfin installs nothing on its Jellyfin but Overfin's own plugin,
-     which the backend's image carries at the version made with that
-     release and puts in place at every start: only where Jellyfin's API
-     falls short. Intro Skipper, which earlier versions installed when the
-     operator asked, is taken off at start (Overfin marks intros and
-     credits itself, rule 141).
+110. (Removed with Jellyfin, 2026-12-02: Overfin runs no Jellyfin.)
+111. (Removed with Jellyfin, 2026-12-02.)
+112. (Removed with Jellyfin, 2026-12-02.)
+113. (Removed with Jellyfin, 2026-12-02.)
+114. (Removed with Jellyfin, 2026-12-02.) Overfin installs nothing:
+     everything it runs is in its image.
 
 ### Outside data
 
@@ -815,7 +771,7 @@ anyone. Paired servers are not trusted at all (rule 94).
 
 119. Overfin runs as a gateway, the only part the internet reaches, and a
      backend, with Overfin's data and secrets, its control panel and its
-     own Jellyfin. Every backend has a gateway beside it, on its machine,
+     own ffmpeg. Every backend has a gateway beside it, on its machine,
      which reaches it through a unix socket in a volume only the two
      share, open to their user only. A backend may also have one remote
      gateway, on another machine: it connects out to it, and that
@@ -872,7 +828,7 @@ anyone. Paired servers are not trusted at all (rule 94).
      its own state only: no visitor's address, email or title. What it
      keeps about sessions (its cache's answers, ended logins, per-address
      limits) is in memory only. It holds no secret of Overfin's: no
-     secret key, Jellyfin key, identity provider's secret or federation
+     secret key, identity provider's secret or federation
      key; its settings are environment variables.
 128. The gateway caches only images, which change URL when they change.
      Before serving one from its cache, it asks the backend whether this
@@ -884,8 +840,7 @@ anyone. Paired servers are not trusted at all (rule 94).
      - Exception: new titles' artwork is fetched ahead into the cache
        without a session; it's served only after the same check.
 129. The backend's own listener serves the control panel, the setup page,
-     the apps' API, and Jellyfin's own pages while access to it is open;
-     it answers only private addresses (loopback, link-local, private
+     and the apps' API; it answers only private addresses (loopback, link-local, private
      ranges, 100.64.0.0/10, unique-local IPv6) and refuses anything else,
      saying so in its log. Plain http: the LAN or a VPN carries it.
 130. The control panel has its own login: one account, a username and a
@@ -893,10 +848,7 @@ anyone. Paired servers are not trusted at all (rule 94).
      hashed at the backend, nothing in common with the site's accounts.
      Five wrong tries from an address, or twenty from everyone, within 15
      minutes, and it waits.
-131. Jellyfin is reachable only from inside the backend: the backend has
-     it listen on 127.0.0.1 only, set before each start, and runs it.
-     Looking inside goes through the backend's listener (rule 129) while
-     access is open (rule 112), never a published port.
+131. (Removed with Jellyfin, 2026-12-02.)
 132. The backend's connections to paired servers (federation's calls,
      their streams) go through its remote gateway when it has one, which
      connects only to an address the backend asked for in the last minute
@@ -909,7 +861,7 @@ anyone. Paired servers are not trusted at all (rule 94).
 133. With an identity provider, its callback reaches the gateway and
      passes over the link; the code exchange, the client secret and the
      provider's tokens stay at the backend.
-134. Images from outside (TMDB, Jellyfin, uploads, paired servers'
+134. Images from outside (TMDB, uploads, paired servers'
      preview sheets) are decoded on the backend in worker processes, each
      capped at 1 GiB of memory and 30 seconds an image, started with none
      of the backend's environment (no key, no token); a worker that fails,
@@ -1052,13 +1004,7 @@ anyone. Paired servers are not trusted at all (rule 94).
      look like a file name, an address or a site. The raw probe is kept
      for the identifier only, by fingerprint, without the file's name, its
      attachments or any string naming its library folder: never served,
-     never logged. ffprobe runs at the lowest priority. A header read
-     imported by the operator (-import-probes, ffprobe's output made
-     before) is held to the same: a record is used only for a file
-     Jellyfin lists, that passes rule 78's checks, still has the read's
-     size and time, and whose first bytes sniff to a type that is probed;
-     it is shaped as a probe's would be, under the same output cap, its
-     error text dropped; counts only are said, never a path.
+     never logged. ffprobe runs at the lowest priority.
      Stretches of subtitle tracks are read by Overfin too, from the copy's
      file once it's checked to be the copy (its fingerprint and size), or
      from a subtitle file beside it, opened through rule 78's checks like
@@ -1100,11 +1046,14 @@ anyone. Paired servers are not trusted at all (rule 94).
      member is refused. It never raises the profile's, the server's or the request's
      bitrate cap, nor the stream and transcode limits: a playback is
      counted before anything starts, a transcode only when its video is
-     converted. Overfin's plugin is given Jellyfin's IDs and those closed
-     values only, and answers IDs, closed values and Jellyfin's media
-     playlist (rule 10); the ffmpeg arguments are Jellyfin's own, which the
-     plugin reads when ffmpeg starts and at each restart (a seek). What was
-     made is checked against what was asked, by the plugin and by Overfin:
+     converted. Overfin's Maker builds ffmpeg's arguments itself from
+     those closed values only, the copy's stream indexes from Overfin's
+     own probe, and two paths Overfin gives: the copy's file, from the
+     index and resolved through rule 78's folder checks (handed to ffmpeg
+     by that path, not as a file held open), and the delivery's folder
+     (rule 143). It writes the media playlist itself, complete, from the
+     copy's length or its keyframes (rule 10). What was
+     made is checked against what was asked:
      a stream copied or converted otherwise, another codec, a picture
      smaller or larger than asked, a bitrate above the one asked, tone
      mapping otherwise, another audio stream, more channels, other
@@ -1120,23 +1069,22 @@ anyone. Paired servers are not trusted at all (rule 94).
      often than with the direct play of older versions; a paired server's viewer goes
      by MSFP's file delivery and the pairing's limits. A paired server's
      play goes through the same executor and the same checks, the copy the
-     one its catalog gave, its handle the copy index's ID; Jellyfin is
-     never asked about it but through the plugin's deliveries.
+     one its catalog gave, its handle the copy index's ID.
+143. A delivery's segments are written only under Overfin's cache folder
+     (`OVERFIN_CACHE_DIR`, `/cache` in the image), each delivery in a
+     folder of its own named by 128 random bits, readable by Overfin
+     alone. A segment is served only by its number, within that
+     delivery's playlist; the path is Overfin's own. The folder is deleted
+     when the delivery stops, and the cache emptied of earlier runs'
+     folders at each start.
 
 ## Deployment
 
 Advice for operators. These aren't promises of Overfin's: they're what
 keeps the promises above meaningful.
 
-- Overfin needs a Jellyfin of its own (rule 110), on the same media as any
-  other the operator runs. Until Overfin has set a fresh Jellyfin up, its
-  setup is open to whoever reaches it first: keep it reachable only by
-  Overfin until then.
-- Keep Jellyfin off the internet: ideally, reachable only from
-  Overfin's host and the operator's admin network. Overfin's rules protect
-  only what goes through Overfin.
-- Publish the backend's listener (the panel, the setup page, Jellyfin's
-  pages while access is open) on the LAN or a VPN only, never through the
+- Publish the backend's listener (the panel, the setup page, the apps'
+  API) on the LAN or a VPN only, never through the
   reverse proxy that serves the site: it refuses public addresses anyway
   (rule 129).
 - HTTPS is recommended for any server reachable from the internet: the

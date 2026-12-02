@@ -1,7 +1,7 @@
 # Overfin
 
-Overfin is a platform: this Go server over a Jellyfin of its own
-(required; TMDB, with the operator's own token, needed for now) and
+Overfin is a platform: this Go server, which reads and converts the
+media itself with ffmpeg (TMDB, with the operator's own token, needed for now) and
 Overfin's own apps (overfin-web first, its own repository). The server holds everything that matters (people, rules,
 limits); apps, official or not, use only its public API. MIT, public.
 
@@ -9,7 +9,7 @@ limits); apps, official or not, use only its public API. MIT, public.
 - Follow every rule in SECURITY.md. Never add a passthrough or catch-all route;
   routes go through `plugin.Registrar`, which enforces this.
 - Never copy or port code from other projects (Streamyfin, jellyfin-web, etc.).
-  Build from the Jellyfin and TMDB API specs and official docs.
+  Build from the specs (TMDB's API, MSFP, ffmpeg's) and official docs.
 - Standard library first. Any new dependency needs a stated reason.
 - This repo is public. Never commit details of the maintainer's own setup:
   domains, IPs, hostnames, usernames, emails, network layout or secrets. Use

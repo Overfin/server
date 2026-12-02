@@ -9,9 +9,8 @@
 // template, when its access ends, a label) and counts as used. With
 // Overfin's own sign-in, a registration takes its use at once (Hold), and
 // its account gets that use later. With "accounts only by invitation" on,
-// nobody gets an account without one, except people bringing their
-// previous account over, whose old account is proof enough, the site's
-// admins, and people an admin added to Overfin's own sign-in.
+// nobody gets an account without one, except the site's admins and people
+// an admin added to Overfin's own sign-in.
 package invites
 
 import (
@@ -71,7 +70,7 @@ func (Feature) Info() feature.Info {
 		Settings: []feature.Setting{{
 			Key:   "required",
 			Label: "Accounts only by invitation",
-			Hint:  "Without one, nobody can set up an account; bringing a previous account still works",
+			Hint:  "Without one, nobody can set up an account",
 		}},
 		Migrations: migrations,
 	}
@@ -213,7 +212,7 @@ func (Feature) NewAccount(ctx context.Context, h feature.Host, r *http.Request) 
 		}
 	}
 	if inv == nil {
-		if h.Setting("required") == "on" && !feature.Adopting(ctx) && !feature.Admin(ctx) && !feature.Admitted(ctx) {
+		if h.Setting("required") == "on" && !feature.Admin(ctx) && !feature.Admitted(ctx) {
 			return nil, &feature.Refusal{Type: feature.InvitationRequired}
 		}
 		return nil, nil

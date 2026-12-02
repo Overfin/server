@@ -4,8 +4,7 @@
 
 **For the people watching**
 
-- **Signing in with their email** and a password. No Jellyfin account, no
-  app to install.
+- **Signing in with their email** and a password. No app to install.
 - **Profiles**, each with its own history and an optional PIN. **Kids
   profiles** see only titles for their age, which the account's owner
   sets: a title's age comes from TMDB's ratings, those of the ratings
@@ -67,8 +66,9 @@
 
 **For you, running it**
 
-- **Overfin and its own Jellyfin, in one compose file**: Overfin sets
-  Jellyfin up and keeps its settings, and nothing else talks to it. HTTPS
+- **Overfin in one compose file**, converting video itself with ffmpeg,
+  on an NVIDIA GPU or the processor (Intel and AMD GPUs make seek-bar
+  previews only, for now). HTTPS
   by itself (Let's Encrypt) when you give it a domain, behind your own
   reverse proxy, or plain http on a LAN. The LAN keeps a site of its own
   when the internet is down, and a second gateway can face the internet
@@ -92,9 +92,6 @@
   those offered before stay until you turn them off), libraries, the GPU that converts videos (tested on your own files),
   seek-bar previews (off by default: they take time and disk space; Overfin makes them itself, kept by file, so a file moved keeps them), email, each title's metadata (how it's matched, its texts and artwork), what each title is
   worth to your server (Valuation).
-- **Bringing people over** from another Jellyfin, their watch history
-  included, with their old username and password, once. Nothing changes on
-  that server.
 - **Your own identity provider** instead of Overfin's sign-in, if you have
   one: OpenID Connect (Authentik, Pocket ID…).
 - **An API** for your own apps, and a key-protected one for tools such as
@@ -103,7 +100,7 @@
 
 ```
 browser ──▶ the site (overfin-web, or your own)
-   └──▶ /api/v1/*  ──▶  Overfin  ──▶  Jellyfin (private)
+   └──▶ /api/v1/*  ──▶  Overfin  ──▶  your files, ffmpeg (private)
                           │
                           └──▶  its own sign-in, or your identity provider
 ```
@@ -145,11 +142,10 @@ are marked `x-status: planned`.
 
 ## Security, in short
 
-Overfin treats every browser as untrusted and Jellyfin's data as untrusted
-input. Among its rules: every route is declared (no passthrough to
-Jellyfin), Jellyfin tokens never reach the browser and are encrypted at
-rest, Overfin reaches Jellyfin as one locked-down account and decides
-itself what each profile may see, images are
+Overfin treats every browser as untrusted, and every file it reads as
+untrusted input. Among its rules: every route is declared (no
+passthrough), ffmpeg gets closed values only (never a path or an argument
+from a request), Overfin decides itself what each profile may see, images are
 re-encoded, nothing is collected for analytics, and between Overfin servers
 ([federation](federation.md)) nothing is ever trusted by default. The
 control panel answers private addresses only (your LAN, a VPN), never the
@@ -170,7 +166,6 @@ control panel.
 | Playback | Watching, subtitles, limits | Always on |
 | Watchlist | Each profile's watchlist | Always on |
 | Invitations | Invitations and invite templates | Always on |
-| Migration | Bringing Jellyfin accounts over | Switch |
 | Catalog | The library's index, matched to TMDB by Overfin | Always on |
 | Discovery | Trending, popular and upcoming titles, from TMDB | With a TMDB token; kids profiles see what their age allows |
 | Wishlists | Each profile's films and seasons to get, taken in turns account by account | When the operator sends wishes to Overtide |
@@ -190,8 +185,7 @@ folder or file name (`[tmdbid-…]`, `[imdbid-…]`, `[tvdbid-…]`) or in an
 `.nfo` file first, else TMDB searched by its name and year and the closest
 taken, by its length or its seasons and its audio's language too. What it
 isn't sure of waits in the control panel's Metadata, with why and the
-other candidates. Its own Jellyfin fetches no metadata or images from the
-internet: it reads the files, and Overfin does the rest.
+other candidates.
 
 Overfin asks TMDB by itself, by title, never saying who's asking; browsers
 never contact TMDB. It keeps TMDB's data as its terms allow (five months at

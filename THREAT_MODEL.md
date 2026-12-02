@@ -1,14 +1,14 @@
 # Threat model
 
-Overfin sits between the internet and a Jellyfin server of its own (plus
-TMDB, with the operator's own token). It protects Jellyfin from strangers, and users from strangers and from
-each other. Numbers in brackets refer to the rules in
+Overfin sits between the internet and a home's media files (plus TMDB,
+with the operator's own token). It protects the server from strangers, and
+users from strangers and from each other. Numbers in brackets refer to the rules in
 [SECURITY.md](SECURITY.md).
 
 ## Trust boundaries
 
 ```
-internet ──▶ reverse proxy ──▶ gateway ◀══ link ══ backend ──▶ Jellyfin / TMDB
+internet ──▶ reverse proxy ──▶ gateway ◀══ link ══ backend ──▶ ffmpeg / TMDB
  untrusted     operator's,      the first   (opened   the        trusted code,
                optional         boundary    by the    boundary   untrusted data
                (TLS, identity)              backend)
@@ -32,15 +32,15 @@ in front) or a remote one, over the link [119, 120].
 | Overfin's gateway, to its backend | Partly: it may be compromised, so the backend checks every session itself and trusts only the client address it gives [123, 126] |
 | Other Overfin servers (federation) | No: each proves who it is and gets only what was shared with it [94, 96] |
 | Other sites on the same domain (sibling subdomains) | No |
-| Jellyfin and TMDB as services | Yes |
-| Data from Jellyfin and TMDB (metadata, files, subtitles, images) | No |
+| ffmpeg and TMDB as services | Yes |
+| Data from TMDB, and the media files (metadata, streams, subtitles, images) | No |
 | The operator | Yes, by design |
 
 ## Attackers
 
 | Attacker | Goal | Main defenses |
 |---|---|---|
-| Stranger on the internet | Reach Jellyfin, exploit it, get an account | Small fixed API [1], identity before any route [21], provisioning only for allowed identities [23], registration only with an invitation, a confirmed email and a check against scripts [92, 102, 106], rate limits [48] |
+| Stranger on the internet | Reach the backend, exploit it, get an account | Small fixed API [1], identity before any route [21], provisioning only for allowed identities [23], registration only with an invitation, a confirmed email and a check against scripts [92, 102, 106], rate limits [48] |
 | Logged-in, malicious user | Other users' data, more access, exhausting the server | Ownership checks [8, 35, 36, 37, 39], owner-only account actions [38], signed cursors [56], limits [47, 48, 49] |
 | Script injected into the website (XSS) | Act as the user, take over the account, send users to a phishing page | No tokens in reach [9, 26], step-up for lasting damage [31], checked return addresses [29] |
 | A compromised sibling subdomain | Make requests in the user's name | Same-origin requests only [27], `__Host-` cookies over HTTPS [26] |
@@ -57,7 +57,7 @@ A site built on Overfin has an XSS bug, so an attacker's script runs in a
 logged-in user's browser on that site.
 
 - **It can't steal anything durable.** Session cookies are `HttpOnly`, and
-  `__Host-` scoped over HTTPS [26], and Jellyfin tokens never reach the
+  `__Host-` scoped over HTTPS [26], and upstream tokens never reach the
   browser [9].
 - **Nothing else can do what it does.** Only same-origin requests are
   accepted, which excludes other sites and sibling subdomains alike, and state
@@ -82,10 +82,9 @@ The user controls their browser and can call the API directly with any input.
 Nothing is enforced by the UI.
 
 - **Other people's things:** Overfin IDs are random and checked against the
-  current account [35, 36]. Library items are filtered by Overfin, which reaches
-  Jellyfin as one account and checks every item, listing, image and playback
-  against the profile's access before it's shown [4, 41, 42]. Jellyfin's image endpoints don't check
-  permissions, so Overfin checks every image itself, cached or not [39].
+  current account [35, 36]. Library items are filtered by Overfin, which
+  checks every item, listing, image and playback against the profile's
+  access before it's shown [41, 42], every image too, cached or not [39].
   Hidden things return 404, so their existence doesn't leak [37].
 - **Acting for the whole account:** account-wide actions (managing profiles,
   deleting the account, exporting all of it, ending other devices' sessions)
@@ -111,16 +110,17 @@ Nothing is enforced by the UI.
 
 ## Case 3: untrusted upstream data
 
-Jellyfin and TMDB are trusted, but much of what they serve isn't.
+TMDB is trusted, but much of what it serves isn't, and neither are the
+media files.
 Metadata comes from internet providers and TMDB's contributors, subtitles from
 subtitle sites, and media files (with their embedded titles, chapters,
 subtitles and attachments) from anywhere.
 
-- **Server-side request forgery:** a `.strm` file or remote media source can
-  point at any URL, including the operator's internal network. Overfin never
-  fetches URLs from data and never follows upstream redirects [10, 11, 12]. The only
-  exceptions are Jellyfin's own stream paths and TMDB image paths, both
-  format-checked and fetched only from their fixed host [10].
+- **Server-side request forgery:** a `.strm` file or a playlist can point
+  at any URL, including the operator's internal network. Overfin never
+  fetches URLs from data and never follows upstream redirects [10, 11, 12].
+  The only exception is TMDB's image paths, format-checked and fetched only
+  from its fixed host [10].
 - **Redirecting the browser:** playlists are parsed and filtered [14], and only
   a few upstream headers are passed on [18].
 - **Script or markup in metadata:** plain text only [15].
@@ -138,8 +138,8 @@ The gateway is the part the internet reaches, possibly on a rented
 server the operator doesn't fully trust. Suppose an attacker controls it.
 
 - **People's data:** the gateway holds none, on its disk or in its logs
-  [127]: no accounts, progress, emails, secrets, or the keys to Jellyfin,
-  the identity provider or federation.
+  [127]: no accounts, progress, emails, secrets, or the keys to the
+  identity provider or federation.
 - **Acting as a user or an admin:** the backend checks every session
   itself; the gateway can only pass along what real visitors send while
   it's compromised, never make up a session or reach the control panel,
@@ -183,13 +183,6 @@ server the operator doesn't fully trust. Suppose an attacker controls it.
   can end it. Seeing a code isn't enough: only the screen that asked can
   collect the sign-in, and guessing one is limited per person and address
   [116–118].
-- **Taking someone else's history:** copying it from another server
-  requires that account's password, attempts are limited, and an account
-  there can be copied into only one Overfin account. The token that sign-in
-  gives is for that server only, used once and dropped [87].
-- **Overfin taking over the wrong Jellyfin:** it takes over only a fresh
-  one, one that answers to its own key, or one the operator explicitly
-  hands over after seeing what it holds; it never changes another [110].
 
 ## Known limitations
 
@@ -199,6 +192,12 @@ server the operator doesn't fully trust. Suppose an attacker controls it.
   attached files (fonts, pictures) and tags inside it reach the device
   unchecked, as with any media server; the device's own player reads them,
   and whoever is given it can save it [17, 142].
+- **Converting runs ffmpeg on untrusted files.** A file crafted against
+  one of ffmpeg's decoders could run code as the backend's user (not root)
+  in its container, which holds Overfin's data and key. Probes and frame
+  grabs give ffmpeg the checked file as a descriptor and the file protocol
+  only, probes with the sniffed format forced too [141]; remuxes and
+  transcodes give it the file's checked path, with neither limit yet [142].
 - **Stream tickets appear in the reverse proxy's access logs,** because media
   players request them by URL. They work only in the session and for the
   profile that started them, and end with the playback (24 hours at most),
@@ -218,8 +217,7 @@ server the operator doesn't fully trust. Suppose an attacker controls it.
 
 ## Out of scope
 
-- **A compromised Jellyfin or TMDB.** Overfin can't protect those
-  services themselves, but rules 10–18 keep a compromised upstream from automatically
+- **A compromised TMDB.** Overfin can't protect that service itself, but rules 10–18 keep a compromised upstream from automatically
   compromising Overfin and its users (a file played as it is aside, see Known
   limitations).
 - **A compromised user device.** No web application can help there.

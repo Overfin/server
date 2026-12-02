@@ -12,9 +12,8 @@ Overfin is two programs, run as two images:
 
 - `cmd/overfin-backend` (the `overfin-backend` image, `backend/Dockerfile`):
   Overfin itself, with its data, the control panel on its own listener
-  (private addresses only), and its own Jellyfin with Overfin's plugin
-  beside it, in the same container. It runs inside its image only: it
-  starts that Jellyfin and installs the plugin the image ships.
+  (private addresses only), and the ffmpeg it converts video with in its
+  image (`OVERFIN_FFMPEG`; its cache folder: `OVERFIN_CACHE_DIR`).
 - `cmd/overfin-gateway` (the `overfin-gateway` image, `Dockerfile`): the
   part facing visitors. It reaches its backend through a socket beside it,
   or over the link a remote backend opens to it, and holds no data.

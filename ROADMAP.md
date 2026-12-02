@@ -7,7 +7,7 @@ once they are implemented and tested.
 
 ## Direction
 
-Overfin is a platform: a server over Jellyfin and a suite of official apps
+Overfin is a platform: a media server and a suite of official apps
 (the site first, then mobile and TV). The server holds everything that
 matters: who people are, what each profile may see, limits, sharing between
 servers. The apps hold the experience, and nothing else.
@@ -28,7 +28,8 @@ servers. The apps hold the experience, and nothing else.
   depend on the hardware, or who may sign up. A feature that does nothing
   until it's used needs no switch, and an outside service is on once it's
   configured.
-- **Overfin over Jellyfin.** Overfin owns people; Jellyfin plays media.
+- **Overfin on its own.** Overfin owns people and plays the media itself:
+  since 2026-12-02, no Jellyfin runs beside it.
 - **No Seerr (since 2026-11-24).** Seerr lists libraries only through a
   media server, and Overfin used it only to request titles, which the
   wishlists do. TMDB, with the operator's own token, is the only source of
@@ -855,15 +856,14 @@ nothing beyond what that needs.
   per root folder, a few series at a time. When it needs space, it reads
   every title's value from Overfin, weighs it with what only it knows
   (sizes, from the filesystem, and the torrents sharing them), and decides
-  what goes. It depends on Jellyfin as little as possible. Overfin keeps
+  what goes. Overfin keeps
   the limits on people (quotas, approval, kids), Overtide those on
   resources. It tells Overfin each wish's status and what's **leaving
   soon**, which titles then show, so people get a last chance to watch
   them.
 - Profile avatars, profile transfers. Security conditions, from
   SECURITY.md before its rewrite: avatars get rule 16's treatment, with
-  stricter size limits and a rate limit, kept by Overfin, never in
-  Jellyfin; transfer codes are long, random, single-use, rate-limited and
+  stricter size limits and a rate limit, kept by Overfin; transfer codes are long, random, single-use, rate-limited and
   expire within minutes.
 - ~~Trickplay~~ (done), lyrics, bitrate test.
 
@@ -949,7 +949,7 @@ nothing beyond what that needs.
     straight to the provider and never sees where a code would show: still
     to design);
   - an Overfin-issued token sent in an `Authorization` header, revocable and
-    listed among the account's devices, never a Jellyfin token;
+    listed among the account's devices;
   - a way through the reverse proxy for token requests, which Overfin then
     checks itself.
 - **TV apps.** The site is ready for them: arrows between items, the player
@@ -961,17 +961,19 @@ nothing beyond what that needs.
   webOS's browser, at least, keeps the remote's arrows for its cursor.
 - **More SDKs** beyond JavaScript (done: [sdk/js](sdk/js), hand-written,
   with TypeScript types), for native apps.
-- **Jellyfin 10.11 adapter**, so servers that haven't upgraded aren't left
-  behind.
 - **Live updates** (server-sent events): new items, playback taken over,
   request status.
 - **Casting** to Chromecast and similar devices, using stream tickets.
 - **Downloads** for offline viewing in apps.
-- **Jellyfin companion plugin**, only where the Jellyfin API falls short.
-  Started: it's required and shipped in the backend's image. It only
-  shrinks: subtitles, episode frames, media segments and the index started
-  there and are now Overfin's own (plugin 0.9.12 to 0.9.15, 2026-12-01).
-  It keeps deliveries only.
+- ~~**Jellyfin companion plugin**~~ Gone with Jellyfin (2026-12-02).
+  Subtitles, episode frames, media segments and the index left it first
+  (plugin 0.9.12 to 0.9.15, 2026-12-01), then its deliveries.
+- ~~**Overfin without Jellyfin**~~ Done (2026-12-02). Overfin walks and
+  indexes its libraries, probes its files, reads their keyframes and
+  converts video itself, with jellyfin-ffmpeg in the backend's image, on
+  NVIDIA GPUs and the processor (Intel and AMD GPUs make seek-bar previews
+  only). The backend's image went from 1.75 GB to 383 MB. Next: running
+  the backend on Linux without Docker.
 - **Example clients**, beside overfin-web: small sites in common
   frameworks, showing how to build on the API and the SDK.
 - ~~**Custom categories**~~ Done, first step (0.6): the operator makes
@@ -990,7 +992,7 @@ nothing beyond what that needs.
   habits. First step: the slideshow shows the titles that fit that profile
   (from Tastes and what it watches), instead of the same ones for everyone.
 - ~~**Media in several places.**~~ Done (0.5), in `docs/install.md`: one line
-  per folder under Jellyfin's `volumes` in the Compose file (anyone
+  per folder under the backend's `volumes` in the Compose file (anyone
   running Docker edits one), and a library's folders are the paths after
   the colon. The first one, at `/media`, is in the Compose file too
   (no `MEDIA_DIR` any more, since 0.7).
@@ -1088,7 +1090,7 @@ built on Overfin without changing it:
 - It logs users in with the same identity provider, so it knows the same
   user IDs without asking Overfin.
 - It refers to titles by **external IDs** (TMDB, IMDb, TVDB), not Overfin's
-  item IDs: Jellyfin can give an item a new ID (a moved file, a rebuilt
+  item IDs: a server can give an item a new ID (a moved file, a rebuilt
   server), while external IDs name the title itself. They also work across
   Overfin servers, and for titles not in the library. Episodes are the
   show's external ID plus season and episode numbers.

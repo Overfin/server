@@ -1,6 +1,6 @@
 // Command overfin-backend is Overfin's backend, the entrypoint of the
 // overfin-backend image: Overfin with its data, next to the media, with
-// its Jellyfin and Overfin's plugin for it beside it. It serves the site
+// the ffmpeg it converts video with. It serves the site
 // to its gateway over the link it opens to it, and the control panel on
 // its own listener, for private addresses only.
 //
