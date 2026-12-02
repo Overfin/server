@@ -28,6 +28,7 @@ import (
 	"github.com/C0PT3R/reelid/match"
 	rtmdb "github.com/C0PT3R/reelid/tmdb"
 	"github.com/overfin/server/internal/catalog"
+	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/walk"
 )
@@ -143,6 +144,12 @@ type work struct {
 	// matches are reelid's matches of the folder's films and series, by
 	// item.
 	matches map[string]store.Match
+	// moved are the folder's files found again after leaving another
+	// place (by fingerprint), with the item and version they had there;
+	// fps, the fingerprints taken of its new files. Shared by a pass's
+	// folders.
+	moved map[string]seed
+	fps   map[string]string
 }
 
 func (b *Builder) changed(ctx context.Context, c walk.Change) error {
@@ -167,10 +174,25 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 		}
 		works = append(works, w)
 	}
+	found, left, err := b.moves(ctx, c, works, jf)
+	if err != nil {
+		return err
+	}
 	used := map[string]bool{}
 	for _, w := range works {
 		if err := b.title(ctx, c.Library.ID, w, jf, used); err != nil {
 			return err
+		}
+	}
+	// The files' fingerprints, where known: kept from before while a file
+	// is unchanged, else taken now.
+	for _, w := range works {
+		for i, r := range w.rows {
+			if o, ok := w.old[r.Path]; ok && o.Fingerprint != "" && o.Size == r.Size && o.Modified.Equal(r.Modified) {
+				w.rows[i].Fingerprint = o.Fingerprint
+			} else if fp := w.fps[r.Path]; fp != "" {
+				w.rows[i].Fingerprint = fp
+			}
 		}
 	}
 	var items []store.CatalogItem
@@ -198,6 +220,9 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 	// reelid's matches, kept as the items' matches: what they're taken for
 	// (an admin's choice first), and the doubts and other candidates the
 	// control panel's Identification shows.
+	if err := b.DB.SetDeparted(ctx, left, found, time.Now()); err != nil {
+		return err
+	}
 	var ms []store.ItemMatch
 	for _, w := range works {
 		for _, it := range w.items {
@@ -294,6 +319,9 @@ func (b *Builder) seedOf(w *work, f walk.File, jf map[string]store.JellyfinFile,
 	if o, ok := w.old[p]; ok {
 		return seed{o.ItemID, o.SourceID, o.AddedAt}, true
 	}
+	if s, ok := w.moved[p]; ok {
+		return s, true
+	}
 	if j, ok := jf[p]; ok {
 		if it, ok := known[j.ItemID]; ok {
 			return seed{j.ItemID, j.SourceID, it.AddedAt}, true
@@ -312,6 +340,8 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 		f := byRel[v.Path]
 		if o, ok := w.old[f.Path()]; ok {
 			ids = append(ids, o.ItemID)
+		} else if m, ok := w.moved[f.Path()]; ok {
+			ids = append(ids, m.item)
 		} else if j, ok := jf[f.Path()]; ok {
 			ids = append(ids, j.ItemID)
 		}
@@ -708,4 +738,94 @@ func kindName(k rtmdb.Kind) string {
 		return "series"
 	}
 	return "movie"
+}
+
+// moves finds the pass's new files that are files that left another place
+// (moved): those that left its folders in this pass, and those that left
+// in another lately (store.DepartedFiles), by fingerprint. A new file is
+// read for its fingerprint only when some file left: a first build reads
+// none. It returns the fingerprints found again, and the files that left
+// and weren't, to wait for.
+func (b *Builder) moves(ctx context.Context, c walk.Change, works []*work, jf map[string]store.JellyfinFile) ([]string, []store.Departed, error) {
+	moved, fps := map[string]seed{}, map[string]string{}
+	for _, w := range works {
+		w.moved, w.fps = moved, fps
+	}
+	now := map[string]bool{}
+	for _, w := range works {
+		for _, f := range w.files {
+			now[f.Path()] = true
+		}
+	}
+	var leaving []store.IndexFile
+	var unknown [][2]string
+	for _, w := range works {
+		for p, o := range w.old {
+			if !now[p] {
+				leaving = append(leaving, o)
+				if o.Fingerprint == "" {
+					unknown = append(unknown, [2]string{o.ItemID, o.SourceID})
+				}
+			}
+		}
+	}
+	taken, err := b.DB.VersionFingerprints(ctx, unknown)
+	if err != nil {
+		return nil, nil, err
+	}
+	pool, err := b.DB.DepartedFiles(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var left []store.Departed
+	for _, o := range leaving {
+		fp := o.Fingerprint
+		if fp == "" {
+			fp = taken[[2]string{o.ItemID, o.SourceID}]
+		}
+		if fp != "" {
+			d := store.Departed{Fingerprint: fp, ItemID: o.ItemID, SourceID: o.SourceID, AddedAt: o.AddedAt}
+			pool[fp] = d
+			left = append(left, d)
+		}
+	}
+	if len(pool) == 0 {
+		return nil, nil, nil
+	}
+	libs := files.NewLibraries(c.Library.Folders)
+	var found []string
+	for _, w := range works {
+		for _, f := range w.files {
+			p := f.Path()
+			if _, ok := w.old[p]; ok {
+				continue
+			}
+			if _, ok := jf[p]; ok {
+				continue
+			}
+			file, err := libs.Open(p)
+			if err != nil {
+				continue // unreadable now: a new file
+			}
+			fp, err := files.Fingerprint(file)
+			file.Close()
+			if err != nil {
+				continue
+			}
+			fps[p] = fp
+			if d, ok := pool[fp]; ok {
+				moved[p] = seed{d.ItemID, d.SourceID, d.AddedAt}
+				delete(pool, fp)
+				found = append(found, fp)
+			}
+		}
+	}
+	// What left and wasn't found again is waited for.
+	gone := left[:0]
+	for _, d := range left {
+		if _, still := pool[d.Fingerprint]; still {
+			gone = append(gone, d)
+		}
+	}
+	return found, gone, nil
 }

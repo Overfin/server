@@ -364,3 +364,82 @@ func (s *Store) SeriesItems(ctx context.Context, seriesID string) (map[string]In
 	}
 	return scanIndexed(rows)
 }
+
+// ---- Files that left, by fingerprint -----------------------------------------
+
+// Departed is a file that left the index: its item and version, kept a
+// while for it to be found again elsewhere (moved).
+type Departed struct {
+	Fingerprint      string
+	ItemID, SourceID string
+	AddedAt          time.Time
+}
+
+// departedFor is how long a file that left is waited for elsewhere.
+const departedFor = 7 * 24 * time.Hour
+
+// DepartedFiles are the files that left the index lately, by fingerprint.
+func (s *Store) DepartedFiles(ctx context.Context) (map[string]Departed, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT fingerprint, item_id, source_id, added_at FROM index_departed WHERE left_at >= ?`,
+		time.Now().Add(-departedFor).Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Departed{}
+	for rows.Next() {
+		var d Departed
+		var added int64
+		if err := rows.Scan(&d.Fingerprint, &d.ItemID, &d.SourceID, &added); err != nil {
+			return nil, err
+		}
+		d.AddedAt = time.Unix(added, 0)
+		out[d.Fingerprint] = d
+	}
+	return out, rows.Err()
+}
+
+// SetDeparted keeps files that left (left), forgets those found again
+// (found, by fingerprint) and those waited for long enough.
+func (s *Store) SetDeparted(ctx context.Context, left []Departed, found []string, now time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, fp := range found {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM index_departed WHERE fingerprint = ?`, fp); err != nil {
+			return err
+		}
+	}
+	for _, d := range left {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO index_departed (fingerprint, item_id, source_id, added_at, left_at)
+			VALUES (?, ?, ?, ?, ?) ON CONFLICT (fingerprint) DO UPDATE SET item_id = excluded.item_id,
+			source_id = excluded.source_id, added_at = excluded.added_at, left_at = excluded.left_at`,
+			d.Fingerprint, d.ItemID, d.SourceID, d.AddedAt.Unix(), now.Unix()); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM index_departed WHERE left_at < ?`, now.Add(-departedFor).Unix()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// VersionFingerprints are the fingerprints the keepers took of versions'
+// files (files.Cache), by item and version.
+func (s *Store) VersionFingerprints(ctx context.Context, versions [][2]string) (map[[2]string]string, error) {
+	out := map[[2]string]string{}
+	for _, v := range versions {
+		var fp string
+		err := s.read.QueryRowContext(ctx, `SELECT fingerprint FROM preview_files WHERE item_id = ? AND source_id = ?`, v[0], v[1]).Scan(&fp)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[v] = fp
+	}
+	return out, nil
+}

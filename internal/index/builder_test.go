@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/C0PT3R/reelid/analyse"
 	rtmdb "github.com/C0PT3R/reelid/tmdb"
+	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/walk"
@@ -234,5 +236,81 @@ func TestRematch(t *testing.T) {
 	}
 	if keys, _ := st.TitleKeys(ctx, []string{film}); keys[film] != "movie/tmdb/950" {
 		t.Errorf("key: %v", keys)
+	}
+}
+
+// realFile writes a file of its own bytes under dir and returns it as
+// the walk finds it.
+func realFile(t *testing.T, dir, rel, content string) walk.File {
+	t.Helper()
+	p := filepath.Join(dir, rel)
+	os.MkdirAll(filepath.Dir(p), 0o700)
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(p)
+	return walk.File{Library: "lib", Root: dir, Rel: rel, Size: info.Size(), Mod: info.ModTime()}
+}
+
+// fingerprinted keeps a version's fingerprint as the keepers do.
+func fingerprinted(t *testing.T, st *store.Store, dir string, f walk.File, item, source string) {
+	t.Helper()
+	if _, err := (files.Cache{DB: st}).Fingerprint(context.Background(), item, source, open(t, dir, f), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func open(t *testing.T, dir string, f walk.File) *files.File {
+	t.Helper()
+	file, err := files.NewLibraries([]string{dir}).Open(f.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { file.Close() })
+	return file
+}
+
+func changeIn(dir string, titles []string, fs ...walk.File) walk.Change {
+	return walk.Change{Library: walk.Library{ID: "lib", Folders: []string{dir}}, Files: fs, Titles: titles}
+}
+
+// A file moved to another folder keeps its item and version: seen in the
+// same pass as it left, or in a later one (its item gone meanwhile).
+func TestMoved(t *testing.T) {
+	ctx := context.Background()
+	b, st := setup(t)
+	dir := t.TempDir()
+	heat := realFile(t, dir, "Heat (1995)/Heat (1995) Bluray-1080p.mkv", "the film heat")
+	b.Changed(ctx, changeIn(dir, []string{"Heat (1995)"}, heat))
+	rows, _ := st.IndexFiles(ctx, "", "")
+	before := rows[heat.Path()]
+	fingerprinted(t, st, dir, heat, before.ItemID, before.SourceID)
+
+	// Moved to another folder, seen in the same pass.
+	moved := realFile(t, dir, "Heat 1995/Heat (1995) Bluray-1080p.mkv", "the film heat")
+	os.RemoveAll(filepath.Join(dir, "Heat (1995)"))
+	b.Changed(ctx, changeIn(dir, []string{"Heat (1995)", "Heat 1995"}, moved))
+	rows, _ = st.IndexFiles(ctx, "", "")
+	if r := rows[moved.Path()]; r.ItemID != before.ItemID || r.SourceID != before.SourceID || r.Fingerprint == "" {
+		t.Fatalf("moved in one pass: %+v, was %+v", r, before)
+	}
+
+	// Gone in one pass, found in another.
+	b.Changed(ctx, changeIn(dir, []string{"Heat 1995"}))
+	if got := items(t, st); len(got) != 0 {
+		t.Fatalf("left: %v", got)
+	}
+	again := realFile(t, dir, "Heat/Heat (1995) Bluray-1080p.mkv", "the film heat")
+	b.Changed(ctx, changeIn(dir, []string{"Heat"}, again))
+	rows, _ = st.IndexFiles(ctx, "", "")
+	if r := rows[again.Path()]; r.ItemID != before.ItemID || r.SourceID != before.SourceID {
+		t.Errorf("found again later: %+v, was %+v", r, before)
+	}
+	// Another file with another content: a new item.
+	other := realFile(t, dir, "Up (2009)/Up (2009).mkv", "another film")
+	b.Changed(ctx, changeIn(dir, []string{"Up (2009)"}, other))
+	rows, _ = st.IndexFiles(ctx, "", "")
+	if r := rows[other.Path()]; r.ItemID == before.ItemID {
+		t.Error("another file took the moved one's item")
 	}
 }
