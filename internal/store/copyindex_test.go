@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -264,5 +265,43 @@ func TestCopiesMigration(t *testing.T) {
 		if !slices.Contains(names, want) {
 			t.Errorf("%s missing: %v", want, names)
 		}
+	}
+}
+
+// The GPU test's copies: one H.264, the HDR one among the HEVC 10-bit,
+// one AV1; nothing else.
+func TestTestCopies(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	id := func(n int) string { return strings.Repeat("0", 31) + string(rune('a'+n)) }
+	var items []CatalogItem
+	for i := range 5 {
+		items = append(items, CatalogItem{ID: id(i), Kind: "movie", Name: "F", SortName: "f", TMDB: strconv.Itoa(i + 1)})
+	}
+	if err := s.PutCatalog(ctx, items, 1); err != nil {
+		t.Fatal(err)
+	}
+	pq := wire.TransferPQ
+	videos := []*wire.VideoStream{
+		{Codec: "hevc", BitDepth: 10, Width: 3840, Height: 2160},
+		{Codec: "h264", Width: 1920, Height: 1080},
+		{Codec: "hevc", BitDepth: 10, Width: 3840, Height: 2160, Colour: &wire.VideoColour{Transfer: &pq}},
+		{Codec: "vp9", Width: 1920, Height: 1080},
+		{Codec: "av1", BitDepth: 10, Width: 3840, Height: 2160},
+	}
+	for i, v := range videos {
+		c := probedCopy(id(i), id(i), "v"+strconv.Itoa(i), 1080)
+		c.Fingerprint = "1-" + strings.Repeat(strconv.Itoa(i), 32)
+		c.Facts.Video = v
+		if err := s.PutCopy(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.TestCopies(ctx)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%d copies, %v", len(got), err)
+	}
+	if got[0].ItemID != id(1) || got[1].ItemID != id(2) || got[2].ItemID != id(4) {
+		t.Errorf("picked %s %s %s", got[0].ItemID, got[1].ItemID, got[2].ItemID)
 	}
 }

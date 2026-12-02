@@ -19,9 +19,8 @@ import (
 
 // Playbacks the executor serves (package delivery): a copy of the index
 // played as MSFP's play asks, the file from disk or a remux or transcode
-// by the companion plugin. Jellyfin has no session of them (rule 5): the
-// plugin's delivery runs on a Jellyfin device of its own, kept alive by
-// Overfin's pings and stopped with the playback.
+// by Overfin's ffmpeg, kept alive by the player's reads and pings and
+// stopped with the playback.
 
 // deliveryArgs are whose a delivery's playback is and under which limits.
 type deliveryArgs struct {

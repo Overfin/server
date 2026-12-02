@@ -1,17 +1,5 @@
 // What the Server page's API calls answer, as far as it uses them.
 
-export interface JellyfinAccess {
-  open?: boolean;
-  since?: string;
-}
-
-export interface Jellyfin {
-  url: string;
-  inFile?: boolean;
-  beside?: boolean;
-  access?: JellyfinAccess;
-}
-
 export interface GpuFamily {
   id: string;
   name: string;
@@ -34,13 +22,11 @@ export interface TranscodingTest {
   running?: boolean;
   total?: number;
   error?: string;
-  results?: { kind: string; title: string; ok: boolean; speed: number; firstPicture: number; reason?: string }[];
+  results?: { kind: string; title: string; ok: boolean; speed: number; reason?: string }[];
 }
 
 export interface Previews {
   on: boolean;
-  /** Overfin makes them itself (else its Jellyfin does). */
-  own?: boolean;
 }
 
 export interface Mail {

@@ -10,8 +10,6 @@ package previews
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -162,43 +160,4 @@ func (s *Store) clearMaking() {
 	for _, e := range left {
 		os.RemoveAll(filepath.Join(s.dir, ".making", e.Name()))
 	}
-}
-
-// adopt copies a set of sheets made elsewhere (Jellyfin's) into the store
-// under fp, then deletes them there: across disks or mounts, a copy, file
-// by file.
-func (s *Store) adopt(fp string, set Set, from string) error {
-	made, err := s.making()
-	if err != nil {
-		return err
-	}
-	for n := range set.Sheets() {
-		name := strconv.Itoa(n) + ".jpg"
-		if err := copyFile(filepath.Join(from, name), filepath.Join(made, name)); err != nil {
-			os.RemoveAll(made)
-			return fmt.Errorf("sheet %d: %w", n, err)
-		}
-	}
-	if err := s.put(fp, set, made); err != nil {
-		os.RemoveAll(made)
-		return err
-	}
-	return os.RemoveAll(from)
-}
-
-func copyFile(from, to string) error {
-	in, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
 }

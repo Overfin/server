@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/msfp-io/msfp-go"
@@ -13,14 +14,11 @@ import (
 )
 
 // A library removed is offered to nobody any more: neither the paired
-// servers nor the groups it was offered to; the others' offers stay. A
-// library made again under its name (the same Jellyfin ID) isn't offered
-// by itself.
+// servers nor the groups it was offered to; the others' offers stay.
 func TestLibraryRemoveWithdrawsOffers(t *testing.T) {
 	ctx := context.Background()
-	l, j := libSetup(t)
-	j.libs = []fakeLib{{Name: "Films", Type: "movies", Folders: []string{"/media/films"}}, {Name: "Series", Type: "tvshows", Folders: []string{"/media/series"}}}
-	films, series := libID("Films"), libID("Series")
+	l := libSetup(t)
+	films, series := strings.Repeat("f", 32), strings.Repeat("e", 32)
 	db := l.g.sh.db
 	if err := db.SetMediaLibraries(ctx, []store.MediaLibrary{{ID: films, Name: "Films", Kind: "films"}, {ID: series, Name: "Series", Kind: "series"}}); err != nil {
 		t.Fatal(err)
@@ -61,8 +59,6 @@ func TestLibraryRemoveWithdrawsOffers(t *testing.T) {
 		}
 		return ids
 	}
-	// The index still lists Films until its next sync: as a library made
-	// again under its name would be.
 	if libs, err := eng.Offers(ctx, "p1"); err != nil || !slices.Equal(offered(libs), []string{series}) {
 		t.Errorf("offered the paired server: %v, %v", offered(libs), err)
 	}

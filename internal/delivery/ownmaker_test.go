@@ -125,3 +125,21 @@ func TestOwnMakerRemux(t *testing.T) {
 		t.Errorf("without keyframes: %v", err)
 	}
 }
+
+// Try converts the first seconds of a copy, as the panel's GPU test, and
+// leaves nothing behind; a picture ffmpeg can't read says why.
+func TestOwnMakerTry(t *testing.T) {
+	m, o := ownSetup(t)
+	name, took, reason, err := m.Try(context.Background(), o.Copy, Hardware{})
+	if err != nil || reason != "" || took <= 0 || name != "film" {
+		t.Fatalf("try: %q %v %q %v", name, took, reason, err)
+	}
+	broken := o.Copy
+	broken.Streams = map[string]int{"v": 7}
+	if _, _, reason, err := m.Try(context.Background(), broken, Hardware{}); err != nil || reason == "" {
+		t.Errorf("a stream that isn't: %q %v", reason, err)
+	}
+	if left, _ := os.ReadDir(m.Dir); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}

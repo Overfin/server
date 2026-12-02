@@ -27,7 +27,7 @@ import (
 
 	"github.com/msfp-io/msfp-go/describe"
 	"github.com/msfp-io/msfp-go/wire"
-	"github.com/overfin/server/internal/jellyfin"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/tracks"
 )
@@ -89,14 +89,14 @@ const shapeVersion = "shape 2"
 // externals are the subtitle files beside a version, in the index's
 // order, and a hash of them and of shapeVersion: when it changes, the
 // copy is shaped again.
-func externals(f jellyfin.VideoFile) ([]jellyfin.MediaStream, string) {
-	var out []jellyfin.MediaStream
+func externals(f media.VideoFile) ([]media.MediaStream, string) {
+	var out []media.MediaStream
 	for _, s := range f.Streams {
 		if s.IsExternal && s.Type == "Subtitle" {
 			out = append(out, s)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b jellyfin.MediaStream) int { return a.Index - b.Index })
+	slices.SortStableFunc(out, func(a, b media.MediaStream) int { return a.Index - b.Index })
 	h := sha256.New()
 	h.Write([]byte(shapeVersion + "\n"))
 	for _, s := range out {
@@ -126,7 +126,7 @@ func subtitleFormat(codec string) string {
 }
 
 // describeExternals are the subtitle files as describe numbers them.
-func describeExternals(ext []jellyfin.MediaStream) []describe.External {
+func describeExternals(ext []media.MediaStream) []describe.External {
 	var out []describe.External
 	for _, s := range ext {
 		out = append(out, describe.External{Language: s.Language, Format: subtitleFormat(s.Codec), Default: s.IsDefault,
@@ -137,15 +137,15 @@ func describeExternals(ext []jellyfin.MediaStream) []describe.External {
 
 // embedded are a version's streams in its file, as Jellyfin lists them,
 // by type (Video, Audio, Subtitle), each in Jellyfin's order.
-func embedded(f jellyfin.VideoFile) map[string][]jellyfin.MediaStream {
-	out := map[string][]jellyfin.MediaStream{}
+func embedded(f media.VideoFile) map[string][]media.MediaStream {
+	out := map[string][]media.MediaStream{}
 	for _, s := range f.Streams {
 		if !s.IsExternal {
 			out[s.Type] = append(out[s.Type], s)
 		}
 	}
 	for _, l := range out {
-		slices.SortStableFunc(l, func(a, b jellyfin.MediaStream) int { return a.Index - b.Index })
+		slices.SortStableFunc(l, func(a, b media.MediaStream) int { return a.Index - b.Index })
 	}
 	return out
 }
@@ -156,7 +156,7 @@ func embedded(f jellyfin.VideoFile) map[string][]jellyfin.MediaStream {
 // file's index among the version's), and its languages as the catalog
 // keeps them. The copy's ID, etag, previews and segments are left to the
 // caller.
-func Shape(pr *describe.Probe, f jellyfin.VideoFile) (wire.Copy, map[string]int, *store.CopyLanguages) {
+func Shape(pr *describe.Probe, f media.VideoFile) (wire.Copy, map[string]int, *store.CopyLanguages) {
 	ext, _ := externals(f)
 	c := describe.Shape(pr, describeExternals(ext))
 	c.Parts = 0
@@ -209,9 +209,9 @@ func Shape(pr *describe.Probe, f jellyfin.VideoFile) (wire.Copy, map[string]int,
 	}
 	// Its languages, by the rules the player lists tracks with (a region
 	// from the track's title, "VFQ"), from the file's own tags.
-	var ms []jellyfin.MediaStream
+	var ms []media.MediaStream
 	for _, s := range pr.Streams {
-		m := jellyfin.MediaStream{Index: s.Index, Codec: s.CodecName, Language: s.Tags.Get("language"), Title: s.Tags.Get("title"),
+		m := media.MediaStream{Index: s.Index, Codec: s.CodecName, Language: s.Tags.Get("language"), Title: s.Tags.Get("title"),
 			Channels: s.Channels, IsDefault: s.Disposition.Default == 1, IsForced: s.Disposition.Forced == 1,
 			IsHearingImpaired: s.Disposition.HearingImpaired == 1}
 		switch s.CodecType {
@@ -247,7 +247,7 @@ func textSubtitle(codec string) bool {
 // it is (the baseline plays it). Its track IDs are file indexes as
 // Jellyfin's suggest them. Its size is Jellyfin's; the caller sets the
 // file's own when it has it.
-func Minimal(f jellyfin.VideoFile) (wire.Copy, map[string]int) {
+func Minimal(f media.VideoFile) (wire.Copy, map[string]int) {
 	c := wire.Copy{Size: max(f.Size, 0), AudioTracks: []wire.CopyAudio{}}
 	if ms := f.RunTimeTicks / 10_000; ms > 0 && ms <= wire.MaxCopyDurationMs {
 		c.DurationMs = ms
@@ -312,7 +312,7 @@ func Minimal(f jellyfin.VideoFile) (wire.Copy, map[string]int) {
 // high range (HDR10, HDR10+, Dolby Vision); nil when SDR or unknown. A
 // converted copy is then tone mapped, as Jellyfin does (the delivery
 // checks what it made against that).
-func rangeOf(s jellyfin.MediaStream) *wire.VideoColour {
+func rangeOf(s media.MediaStream) *wire.VideoColour {
 	if s.VideoRange != "HDR" {
 		return nil
 	}

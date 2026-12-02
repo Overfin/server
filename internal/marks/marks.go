@@ -33,7 +33,7 @@ import (
 	"github.com/C0PT3R/reelmark"
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/files"
-	"github.com/overfin/server/internal/jellyfin"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/previews"
 	"github.com/overfin/server/internal/store"
 )
@@ -46,7 +46,7 @@ type Keeper struct {
 
 	DB *store.Store
 	// Files lists the libraries' files (jellyfin.Client.VideoFiles).
-	Files func(ctx context.Context, each func(jellyfin.VideoFile) bool) error
+	Files func(ctx context.Context, each func(media.VideoFile) bool) error
 	// Libraries are the libraries' folders (rule 78).
 	Libraries func(ctx context.Context) (files.Libraries, error)
 	// On says whether the operator has marks on.
@@ -156,7 +156,7 @@ func (k *Keeper) pass(ctx context.Context) error {
 	}
 	byFP := map[string]*file{}
 	var all []*file
-	err = k.Files(ctx, func(f jellyfin.VideoFile) bool {
+	err = k.Files(ctx, func(f media.VideoFile) bool {
 		if ctx.Err() != nil {
 			return false
 		}

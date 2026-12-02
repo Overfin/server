@@ -5,10 +5,8 @@
 // and the index (catalog_items, index_files) is written.
 //
 // An item's ID is given once and kept: an item stays the same as long as
-// it holds one of its files or its folder. At the first build, a file
-// Jellyfin knew keeps the item and the version Jellyfin had given it, its
-// series and season too: nothing that names them changes (viewers' data,
-// copies, marks, fixes, links).
+// it holds one of its files or its folder: nothing that names it changes
+// (viewers' data, copies, marks, fixes, links).
 package index
 
 import (
@@ -153,10 +151,6 @@ type work struct {
 }
 
 func (b *Builder) changed(ctx context.Context, c walk.Change) error {
-	jf, err := b.DB.JellyfinFiles(ctx)
-	if err != nil {
-		return err
-	}
 	byTitle := map[string][]walk.File{}
 	for _, f := range c.Files {
 		byTitle[f.Title()] = append(byTitle[f.Title()], f)
@@ -193,7 +187,7 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 	}
 	used := map[string]bool{}
 	for _, w := range works {
-		if err := b.title(ctx, c.Library.ID, w, jf, used); err != nil {
+		if err := b.title(ctx, c.Library.ID, w, used); err != nil {
 			return err
 		}
 	}
@@ -298,7 +292,7 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 
 // title indexes one title folder: what reelid finds there, matched, its
 // items and their files.
-func (b *Builder) title(ctx context.Context, library string, w *work, jf map[string]store.JellyfinFile, used map[string]bool) error {
+func (b *Builder) title(ctx context.Context, library string, w *work, used map[string]bool) error {
 	if len(w.files) == 0 {
 		return nil
 	}
@@ -313,7 +307,7 @@ func (b *Builder) title(ctx context.Context, library string, w *work, jf map[str
 		if len(t.Videos) == 0 {
 			continue
 		}
-		if err := b.analysed(ctx, library, w, t, byRel, jf, used); err != nil {
+		if err := b.analysed(ctx, library, w, t, byRel, used); err != nil {
 			return err
 		}
 	}
@@ -321,13 +315,13 @@ func (b *Builder) title(ctx context.Context, library string, w *work, jf map[str
 }
 
 // seed is what the index already says of a file: its item and version,
-// by its path (kept from before) or, at the first build, Jellyfin's.
+// by its path (kept from before), or by its fingerprint after a move.
 type seed struct {
 	item, source string
 	added        time.Time
 }
 
-func (b *Builder) seedOf(w *work, f walk.File, jf map[string]store.JellyfinFile, known map[string]store.IndexedItem) (seed, bool) {
+func (b *Builder) seedOf(w *work, f walk.File, known map[string]store.IndexedItem) (seed, bool) {
 	p := f.Path()
 	if o, ok := w.old[p]; ok {
 		return seed{o.ItemID, o.SourceID, o.AddedAt}, true
@@ -335,17 +329,11 @@ func (b *Builder) seedOf(w *work, f walk.File, jf map[string]store.JellyfinFile,
 	if s, ok := w.moved[p]; ok {
 		return s, true
 	}
-	if j, ok := jf[p]; ok {
-		if it, ok := known[j.ItemID]; ok {
-			return seed{j.ItemID, j.SourceID, it.AddedAt}, true
-		}
-	}
 	return seed{}, false
 }
 
 // analysed indexes one title reelid found in a title folder.
-func (b *Builder) analysed(ctx context.Context, library string, w *work, t *analyse.Title, byRel map[string]walk.File,
-	jf map[string]store.JellyfinFile, used map[string]bool) error {
+func (b *Builder) analysed(ctx context.Context, library string, w *work, t *analyse.Title, byRel map[string]walk.File, used map[string]bool) error {
 	// What the index already knows of these files, and of the folder's
 	// files before (an upgraded file keeps its item: its folder).
 	var ids []string
@@ -355,8 +343,6 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 			ids = append(ids, o.ItemID)
 		} else if m, ok := w.moved[f.Path()]; ok {
 			ids = append(ids, m.item)
-		} else if j, ok := jf[f.Path()]; ok {
-			ids = append(ids, j.ItemID)
 		}
 	}
 	for _, o := range w.old {
@@ -424,7 +410,7 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 		}
 	}()
 	if t.Kind != analyse.Show {
-		return b.film(library, w, t, byRel, jf, known, used, tmdbID, now)
+		return b.film(library, w, t, byRel, known, used, tmdbID, now)
 	}
 	var places map[string]match.Place
 	if r.Best != nil && r.Best.Kind == rtmdb.TV {
@@ -433,16 +419,16 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 			return err
 		}
 	}
-	return b.series(ctx, library, w, t, byRel, jf, known, used, tmdbID, places, now)
+	return b.series(ctx, library, w, t, byRel, known, used, tmdbID, places, now)
 }
 
 // film indexes a film: one item, each version a file (a film in parts, its
 // first part's version).
-func (b *Builder) film(library string, w *work, t *analyse.Title, byRel map[string]walk.File, jf map[string]store.JellyfinFile,
+func (b *Builder) film(library string, w *work, t *analyse.Title, byRel map[string]walk.File,
 	known map[string]store.IndexedItem, used map[string]bool, tmdbID string, now time.Time) error {
 	item, added := "", now
 	for _, v := range t.Videos {
-		if s, ok := b.seedOf(w, byRel[v.Path], jf, known); ok && !used[s.item] {
+		if s, ok := b.seedOf(w, byRel[v.Path], known); ok && !used[s.item] {
 			if item == "" || s.item < item {
 				item = s.item
 			}
@@ -472,14 +458,14 @@ func (b *Builder) film(library string, w *work, t *analyse.Title, byRel map[stri
 		ci.Name, ci.SortName = path.Base(main.Rel), store.SortName(path.Base(main.Rel))
 	}
 	w.items = append(w.items, ci)
-	b.versions(w, item, t.Videos, byRel, jf, known, added)
+	b.versions(w, item, t.Videos, byRel, known, added)
 	return nil
 }
 
 // versions gives an item's videos their versions: a file's version kept,
-// or Jellyfin's at the first build, or a new one; a film's parts after the
+// or a new one; a film's parts after the
 // first are its first part's version.
-func (b *Builder) versions(w *work, item string, videos []*analyse.Video, byRel map[string]walk.File, jf map[string]store.JellyfinFile,
+func (b *Builder) versions(w *work, item string, videos []*analyse.Video, byRel map[string]walk.File,
 	known map[string]store.IndexedItem, added time.Time) {
 	taken := map[string]bool{}
 	var firstPart string
@@ -488,7 +474,7 @@ func (b *Builder) versions(w *work, item string, videos []*analyse.Video, byRel 
 	for _, v := range sorted {
 		f := byRel[v.Path]
 		source := ""
-		if s, ok := b.seedOf(w, f, jf, known); ok && s.item == item && !taken[s.source] {
+		if s, ok := b.seedOf(w, f, known); ok && s.item == item && !taken[s.source] {
 			source = s.source
 		}
 		if v.Part > 1 && firstPart != "" {
@@ -554,8 +540,7 @@ type episode struct {
 
 // series indexes a series: the series, its seasons, its episodes, each
 // episode's versions.
-func (b *Builder) series(ctx context.Context, library string, w *work, t *analyse.Title, byRel map[string]walk.File,
-	jf map[string]store.JellyfinFile, known map[string]store.IndexedItem, used map[string]bool, tmdbID string,
+func (b *Builder) series(ctx context.Context, library string, w *work, t *analyse.Title, byRel map[string]walk.File, known map[string]store.IndexedItem, used map[string]bool, tmdbID string,
 	places map[string]match.Place, now time.Time) error {
 	// The series' item: the one its files' episodes are in, kept.
 	seriesID, added := "", now
@@ -612,8 +597,7 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 		}
 		e.videos = append(e.videos, v)
 	}
-	// Seasons: kept by number, else Jellyfin's at the first build (an
-	// episode's), else new.
+	// Seasons: kept by number, else an episode's, else new.
 	seasons := map[int]string{}
 	for _, it := range children {
 		if it.Kind == "season" && it.Season >= 0 && !used[it.ID] {
@@ -646,7 +630,7 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 		w.items = append(w.items, store.CatalogItem{ID: id, Kind: "season", Name: name, SortName: store.SortName(name),
 			SeriesID: seriesID, SeasonNumber: &n, LibraryID: library, AddedAt: added})
 	}
-	// Each episode's item: its files' kept (or Jellyfin's), else the
+	// Each episode's item: its files' kept, else the
 	// series' episode at that place, else new.
 	byPlace := map[[2]int]string{}
 	for _, it := range children {
@@ -658,7 +642,7 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 		e := eps[k]
 		item, eadded := "", now
 		for _, v := range e.videos {
-			if s, ok := b.seedOf(w, byRel[v.Path], jf, known); ok && !used[s.item] {
+			if s, ok := b.seedOf(w, byRel[v.Path], known); ok && !used[s.item] {
 				if item == "" || s.item < item {
 					item = s.item
 				}
@@ -691,7 +675,7 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 		}
 		ci.SortName = store.SortName(ci.Name)
 		w.items = append(w.items, ci)
-		b.versions(w, item, e.videos, byRel, jf, known, eadded)
+		b.versions(w, item, e.videos, byRel, known, eadded)
 	}
 	return nil
 }

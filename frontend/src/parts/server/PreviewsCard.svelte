@@ -1,5 +1,4 @@
-<!-- Whether seek-bar previews are made, off by default: by Overfin itself
-     next to its Jellyfin, else by Jellyfin. -->
+<!-- Whether Overfin makes seek-bar previews, off by default. -->
 <script lang="ts">
   import { Card, Badge, Setting, Status, Busy, toast } from '@overfin/ui';
   import { api } from '../../lib/api';
@@ -21,19 +20,14 @@
       return;
     }
     const out = await api<Previews>('PUT', '/admin/api/previews', { on });
-    const who = out.own ? 'Overfin' : 'Jellyfin';
-    toast(out.on ? `${who} makes previews now.` : `${who} makes no more previews.`);
+    toast(out.on ? 'Overfin makes previews now.' : 'Overfin makes no more previews.');
     reload();
   }
 </script>
 
-<Card title="Seek-bar previews" description={pv.own
-  ? 'Small pictures shown above the seek bar while seeking. Overfin makes them from each video file, kept by file: a file moved or renamed keeps them. It takes time and disk space (a few MB per video), and pauses while a stream is being converted.'
-  : 'Small pictures shown above the seek bar while seeking. Jellyfin makes them from each video: it takes time, the GPU, and disk space (a few MB per video).'}>
+<Card title="Seek-bar previews" description="Small pictures shown above the seek bar while seeking. Overfin makes them from each video file, kept by file: a file moved or renamed keeps them. It takes time and disk space (a few MB per video), and pauses while a stream is being converted.">
   {#snippet badge()}{#if pv.on}<Badge kind="ok">On</Badge>{:else}<Badge kind="plain">Off</Badge>{/if}{/snippet}
-  <Setting label="Make previews" hint={pv.own
-    ? 'On: Overfin makes them for every video, new arrivals first, then the most valued; the first time, with a large library, that takes days. Those Jellyfin made are taken over. Off: no more are made; those made stay.'
-    : 'On: Jellyfin makes them for every video, new ones as they arrive; the first time, with a large library, that takes days. Off: no more are made.'}>
+  <Setting label="Make previews" hint="On: Overfin makes them for every video, new arrivals first, then the most valued; the first time, with a large library, that takes days. Off: no more are made; those made stay.">
     {#snippet children(ids)}<input type="checkbox" bind:checked={on} aria-labelledby={ids.label} aria-describedby={ids.hint} />{/snippet}
   </Setting>
   {#snippet foot()}

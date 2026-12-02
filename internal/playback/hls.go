@@ -13,17 +13,17 @@ import (
 	"github.com/msfp-io/msfp-go/wire"
 )
 
-// A delivery's media playlist, made by Jellyfin through Overfin's plugin,
-// is parsed, never searched and replaced (SECURITY.md rule 14). Every URI
-// in it may carry Jellyfin's token; each one is replaced by a neutral name,
-// and the real URL stays on the server. Tags outside MSFP's media subset
+// A delivery's media playlist, made by a Maker, is parsed, never searched
+// and replaced (SECURITY.md rule 14). Each URI in it is replaced by a
+// neutral name, and the real one stays on the server. Tags outside MSFP's media subset
 // are dropped (alternate renditions, subtitles, keys, I-frame playlists).
 
 // ErrBadPlaylist: a playlist Overfin can't vouch for.
 var ErrBadPlaylist = errors.New("playback: unexpected playlist content")
 
 var (
-	// URIs as Jellyfin writes them, relative to the playlist.
+	// URIs as Makers write them (Jellyfin's form), relative to the
+	// playlist.
 	segmentURI = regexp.MustCompile(`^hls1/([A-Za-z0-9_-]{1,32})/(-?[0-9]{1,6})\.(mp4|m4s|ts|aac|mp3)$`)
 	mapURI     = regexp.MustCompile(`^#EXT-X-MAP:URI="([^"]*)"$`)
 	// Where those URIs may lead on Jellyfin.

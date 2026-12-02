@@ -4,8 +4,7 @@
 <script lang="ts">
   import { PageHead, Loading } from '@overfin/ui';
   import { api } from '../lib/api';
-  import type { Catalog, Jellyfin, Languages, Mail, MailTemplates, Marks, Previews, Ratings, Transcoding } from '../lib/types-server';
-  import JellyfinCard from '../parts/server/JellyfinCard.svelte';
+  import type { Catalog, Languages, Mail, MailTemplates, Marks, Previews, Ratings, Transcoding } from '../lib/types-server';
   import TranscodingCard from '../parts/server/TranscodingCard.svelte';
   import PreviewsCard from '../parts/server/PreviewsCard.svelte';
   import CatalogCard from '../parts/server/CatalogCard.svelte';
@@ -18,7 +17,6 @@
   import InFile from '../parts/server/InFile.svelte';
 
   interface Data {
-    jellyfin: Jellyfin | null;
     transcoding: Transcoding | null;
     previews: Previews | null;
     mail: Mail | null;
@@ -36,8 +34,7 @@
   const get = <T,>(path: string) => api<T>('GET', path).catch(() => null);
 
   async function load() {
-    const [jellyfin, transcoding, previews, marks, mail, catalog, ratings, languages, templates] = await Promise.all([
-      get<Jellyfin>('/admin/api/jellyfin'),
+    const [transcoding, previews, marks, mail, catalog, ratings, languages, templates] = await Promise.all([
       get<Transcoding>('/admin/api/transcoding'),
       get<Previews>('/admin/api/previews'),
       get<Marks>('/admin/api/marks'),
@@ -47,7 +44,7 @@
       get<Languages>('/admin/api/languages'),
       get<MailTemplates>('/admin/api/mail/templates'),
     ]);
-    data = { jellyfin, transcoding, previews, marks, mail, catalog, ratings, languages, templates };
+    data = { transcoding, previews, marks, mail, catalog, ratings, languages, templates };
     version++;
   }
 
@@ -63,7 +60,6 @@
 {:else}
   {#key version}
     <div class="cards">
-      {#if data.jellyfin}<JellyfinCard j={data.jellyfin} />{/if}
       {#if data.transcoding}<TranscodingCard t={data.transcoding} />{/if}
       {#if data.previews}<PreviewsCard pv={data.previews} {reload} />{/if}
       {#if data.marks}<MarksCard mk={data.marks} {reload} />{/if}

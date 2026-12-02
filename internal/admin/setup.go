@@ -21,20 +21,14 @@ import (
 
 // Setup is the first-run setup wizard, served until Overfin is set up, on
 // the control panel's listener. One step per screen, each saved as it's
-// done, for what's missing: the default language; Overfin's own Jellyfin
-// (SECURITY.md rule 110), which it sets up if it's fresh, and otherwise
-// shows, then takes only when its administrator hands it over; TMDB's
-// token; the panel's own login; and with managed sign-in the first admin.
+// done, for what's missing: the default language; TMDB's token; the
+// panel's own login; and with managed sign-in the first admin.
 // It answers private addresses only, never the internet, so nobody else
 // can reach it first and claim a fresh install: it asks for no code.
 type Setup struct {
 	// Language, when set, asks for the default language (a lang.Choices
 	// tag), and saves it.
 	Language func(ctx context.Context, tag string) error
-	// Jellyfin takes one step towards Overfin's Jellyfin, and saves it once
-	// it's Overfin's (Done). Its error says what's wrong in plain words, and
-	// is shown as is. Nil when Jellyfin is set up already.
-	Jellyfin func(ctx context.Context, req JellyfinRequest) (JellyfinAnswer, error)
 	// TMDB, when set, offers TMDB's token: it tests and saves one, and says
 	// so. The step may be skipped.
 	TMDB func(ctx context.Context, token string) (string, error)
@@ -59,7 +53,6 @@ type Setup struct {
 // The wizard's steps, in order; those with nothing to ask are left out.
 const (
 	stepLanguage = "language"
-	stepJellyfin = "jellyfin"
 	stepTMDB     = "tmdb"
 	stepAdmin    = "admin"
 	stepPanel    = "panel"
@@ -74,42 +67,6 @@ var optional = map[string]bool{stepTMDB: true}
 type Problem string
 
 func (p Problem) Error() string { return string(p) }
-
-// JellyfinRequest is what the setup page sends about Jellyfin.
-type JellyfinRequest struct {
-	URL string
-	// Username and Password are an administrator's login, for a server
-	// Overfin didn't set up: used once, never kept.
-	Username, Password string
-	// Confirm is the ID of the server the operator saw and confirmed is
-	// dedicated to Overfin.
-	Confirm string
-}
-
-// JellyfinAnswer is where the Jellyfin step stands.
-type JellyfinAnswer struct {
-	Done    bool           `json:"done"`
-	Summary string         `json:"summary,omitempty"`
-	Server  JellyfinServer `json:"server"`
-	// NeedsLogin: set up by someone else; only its administrator can hand
-	// it over.
-	NeedsLogin bool `json:"needsLogin,omitempty"`
-	// Survey is what it holds, to confirm before it's handed over.
-	Survey *JellyfinSurvey `json:"survey,omitempty"`
-}
-
-// JellyfinServer is the server found.
-type JellyfinServer struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Version string `json:"version"`
-}
-
-// JellyfinSurvey is what a server holds.
-type JellyfinSurvey struct {
-	Users     []string `json:"users"`
-	Libraries int      `json:"libraries"`
-}
 
 // Handler serves the setup page, with the control panel's guards: private
 // addresses only, same-origin JSON requests.
@@ -148,7 +105,6 @@ func (s *Setup) handler() http.Handler {
 		writeJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("POST /admin/api/setup/language", s.step(s.language))
-	mux.HandleFunc("POST /admin/api/setup/jellyfin", s.step(s.jellyfin))
 	mux.HandleFunc("POST /admin/api/setup/tmdb", s.step(s.tmdb))
 	mux.HandleFunc("POST /admin/api/setup/admin", s.step(s.admin))
 	mux.HandleFunc("POST /admin/api/setup/panel", s.step(s.panelLogin))
@@ -165,7 +121,7 @@ func (s *Setup) stepList() []string {
 		for _, st := range []struct {
 			id  string
 			ask bool
-		}{{stepLanguage, s.Language != nil}, {stepJellyfin, s.Jellyfin != nil},
+		}{{stepLanguage, s.Language != nil},
 			{stepTMDB, s.TMDB != nil}, {stepPanel, s.PanelLogin != nil}, {stepAdmin, s.FirstAdmin != nil}} {
 			if st.ask {
 				s.steps = append(s.steps, st.id)
@@ -248,38 +204,6 @@ func (s *Setup) language(w http.ResponseWriter, r *http.Request, body json.RawMe
 	}
 	s.saved[stepLanguage] = true
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Setup) jellyfin(w http.ResponseWriter, r *http.Request, body json.RawMessage) {
-	var req struct {
-		URL      string `json:"url"`
-		Username string `json:"username"`
-		Password string `json:"password"`
-		Confirm  string `json:"confirm"`
-	}
-	if !decodeStep(w, body, &req) {
-		return
-	}
-	if s.Jellyfin == nil || s.saved[stepJellyfin] {
-		if s.saved[stepJellyfin] {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "Overfin has its Jellyfin already."})
-			return
-		}
-		http.NotFound(w, r)
-		return
-	}
-	ans, err := s.Jellyfin(r.Context(), JellyfinRequest{URL: req.URL, Username: strings.TrimSpace(req.Username),
-		Password: req.Password, Confirm: req.Confirm})
-	if err != nil {
-		s.failed(w, err, "Jellyfin's step")
-		return
-	}
-	// Not done: the next thing to ask, an administrator's login or a
-	// confirmation of what the server holds.
-	if ans.Done {
-		s.saved[stepJellyfin] = true
-	}
-	writeJSON(w, http.StatusOK, ans)
 }
 
 func (s *Setup) tmdb(w http.ResponseWriter, r *http.Request, body json.RawMessage) {

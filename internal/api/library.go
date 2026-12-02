@@ -19,8 +19,8 @@ import (
 	"github.com/overfin/server/internal/catalog"
 	"github.com/overfin/server/internal/delivery"
 	"github.com/overfin/server/internal/images"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/library"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/previews"
 	"github.com/overfin/server/internal/problem"
@@ -29,16 +29,14 @@ import (
 )
 
 // Library serves browsing: libraries, item queries, details and the home
-// rows. Every call to Jellyfin runs as Overfin's one Jellyfin account
-// (milestone 4, step 4); what each profile may see is Overfin's to decide
-// (access.go), and what it did with titles is Overfin's to keep.
+// rows, from Overfin's index; what each profile may see is Overfin's to
+// decide (access.go), and what it did with titles is Overfin's to keep.
 type Library struct {
 	Sessions    *Sessions
 	Provisioner *provision.Provisioner
-	Jellyfin    *jellyfin.Client
 	Images      *images.Pipeline
-	// Previews are the seek-bar previews Overfin makes itself, nil when it
-	// doesn't (it isn't next to Jellyfin): Jellyfin's are served then.
+	// Previews are the seek-bar previews Overfin makes, nil when it
+	// doesn't (no ffmpeg).
 	Previews  *previews.Keeper
 	CursorKey []byte
 	Logger    *slog.Logger
@@ -172,18 +170,18 @@ func (l Library) libraries(w http.ResponseWriter, r *http.Request) {
 
 // libraryItems are the libraries, as the index last read them; from
 // Jellyfin itself only before the index's first read.
-func (l Library) libraryItems(ctx context.Context) ([]jellyfin.RawItem, error) {
+func (l Library) libraryItems(ctx context.Context) ([]media.RawItem, error) {
 	return libraryItems(ctx, l.Provisioner.Store)
 }
 
-func libraryItems(ctx context.Context, st *store.Store) ([]jellyfin.RawItem, error) {
+func libraryItems(ctx context.Context, st *store.Store) ([]media.RawItem, error) {
 	kept, err := st.Libraries(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]jellyfin.RawItem, 0, len(kept))
+	out := make([]media.RawItem, 0, len(kept))
 	for _, k := range kept {
-		var it jellyfin.RawItem
+		var it media.RawItem
 		if err := json.Unmarshal(k.Item, &it); err != nil {
 			return nil, err
 		}
@@ -384,8 +382,8 @@ var sorts = map[string]string{
 // control characters.
 var nameValue = regexp.MustCompile(`^[^|\x00-\x1f\x7f]{1,128}$`)
 
-func parseItemQuery(q url.Values) (jellyfin.ItemQuery, bool) {
-	var jq jellyfin.ItemQuery
+func parseItemQuery(q url.Values) (media.ItemQuery, bool) {
+	var jq media.ItemQuery
 	var ok bool
 
 	if types, good := parseKinds(q["kind"]); good {

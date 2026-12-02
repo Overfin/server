@@ -5,8 +5,6 @@ export interface Library {
   name: string;
   kind: string;
   folders: string[];
-  scanning?: boolean;
-  progress?: number;
 }
 
 export interface Folders {

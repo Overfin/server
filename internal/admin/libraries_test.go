@@ -20,7 +20,7 @@ func (m *memLibraries) check(folders []string) error {
 	for _, f := range folders {
 		switch f {
 		case "/missing":
-			return Problem(f + " doesn't exist, as Jellyfin sees it.")
+			return Problem(f + " doesn't exist, as Overfin sees it.")
 		case "/broken":
 			return errors.New("jellyfin: HTTP 500")
 		}
@@ -73,7 +73,7 @@ func (m *memLibraries) Browse(_ context.Context, dir string) ([]string, error) {
 	case "/":
 		return []string{"/media", "/srv"}, nil
 	}
-	return nil, Problem(dir + " doesn't exist, as Jellyfin sees it.")
+	return nil, Problem(dir + " doesn't exist, as Overfin sees it.")
 }
 
 func TestLibraries(t *testing.T) {
@@ -85,7 +85,7 @@ func TestLibraries(t *testing.T) {
 		t.Fatalf("before signing in: %d", rec.Code)
 	}
 	signIn(t, b)
-	// None yet, and one Jellyfin lists without folders: lists, as the
+	// None yet, and one without folders: lists, as the
 	// panel reads them.
 	if rec := b.do("GET", "/admin/api/libraries", "", nil); rec.Body.String() != `{"items":[]}`+"\n" {
 		t.Errorf("no library: %s", rec.Body)
@@ -110,8 +110,8 @@ func TestLibraries(t *testing.T) {
 			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
 		}
 	}
-	// Jellyfin failing isn't the admin's fault, and says nothing more.
-	if rec := b.do("POST", "/admin/api/libraries", `{"name":"Films","kind":"films","folders":["/broken"]}`, nil); rec.Code != 502 || strings.Contains(rec.Body.String(), "500") {
+	// A failure that isn't the admin's fault says nothing more.
+	if rec := b.do("POST", "/admin/api/libraries", `{"name":"Films","kind":"films","folders":["/broken"]}`, nil); rec.Code != 500 || strings.Contains(rec.Body.String(), "broken") {
 		t.Errorf("broken: %d %s", rec.Code, rec.Body)
 	}
 	if len(libs.libs) != 0 {

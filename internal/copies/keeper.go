@@ -15,7 +15,7 @@ import (
 	"github.com/msfp-io/msfp-go/describe"
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/files"
-	"github.com/overfin/server/internal/jellyfin"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -44,7 +44,7 @@ type Keeper struct {
 	Prober *describe.Prober
 	// Files lists the libraries' files (jellyfin.Client.VideoFiles, with
 	// an administrator's key).
-	Files func(ctx context.Context, each func(jellyfin.VideoFile) bool) error
+	Files func(ctx context.Context, each func(media.VideoFile) bool) error
 	// Libraries are the libraries' folders: no file outside is read.
 	Libraries func(ctx context.Context) (files.Libraries, error)
 	// Layout is a file's seek-bar previews' layout, by fingerprint; nil
@@ -118,7 +118,7 @@ func (k *Keeper) clock() time.Time {
 
 // version is a listed version whose file could be read.
 type version struct {
-	f           jellyfin.VideoFile
+	f           media.VideoFile
 	fingerprint string
 	copyID      string
 	position    int
@@ -150,7 +150,7 @@ func (k *Keeper) pass(ctx context.Context) error {
 	seen := map[[2]string]bool{}
 	positions := map[string]int{}
 	refused, listedAny := 0, false
-	err = k.Files(ctx, func(f jellyfin.VideoFile) bool {
+	err = k.Files(ctx, func(f media.VideoFile) bool {
 		if ctx.Err() != nil {
 			return false
 		}

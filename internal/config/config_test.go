@@ -22,9 +22,6 @@ func goodEnv() map[string]string {
 }
 
 const goodFile = `
-[jellyfin]
-url = "http://192.0.2.10:8096"
-
 [identity]
 mode = "anonymous"
 `
@@ -131,16 +128,6 @@ func TestLoadRejects(t *testing.T) {
 			wantErr: "site.certificates",
 		},
 		{
-			name:    "URL with credentials",
-			file:    strings.Replace(goodFile, "http://192.0.2.10", "http://user:pass@192.0.2.10", 1),
-			wantErr: "must not contain credentials",
-		},
-		{
-			name:    "URL with another scheme",
-			file:    strings.Replace(goodFile, "http://192.0.2.10:8096", "file:///etc/passwd", 1),
-			wantErr: "must start with http",
-		},
-		{
 			name:    "unknown mode",
 			file:    strings.Replace(goodFile, `"anonymous"`, `"magic"`, 1),
 			wantErr: "identity.mode",
@@ -162,13 +149,6 @@ func TestLoadRejects(t *testing.T) {
 				"OVERFIN_SECRET_KEY": base64.StdEncoding.EncodeToString([]byte("short")),
 			},
 			wantErr: "at least 32 bytes",
-		},
-		{
-			// Overfin makes its own key on its Jellyfin (SECURITY.md rule 111).
-			name:    "a Jellyfin key given",
-			file:    goodFile,
-			env:     map[string]string{"OVERFIN_SECRET_KEY": testKey, "OVERFIN_JELLYFIN_ADMIN_KEY": "admin-key"},
-			wantErr: "isn't used anymore",
 		},
 	}
 	for _, tt := range tests {
@@ -455,20 +435,10 @@ func TestSite(t *testing.T) {
 	}
 }
 
-// Jellyfin's address is optional: without it, the setup page asks.
-func TestJellyfinAddressOptional(t *testing.T) {
-	noJellyfin := strings.Replace(goodFile, "[jellyfin]\nurl = \"http://192.0.2.10:8096\"\n", "", 1)
-	for name, file := range map[string]string{"with": goodFile, "without": noJellyfin} {
-		if _, err := Load(writeFile(t, file), env(goodEnv())); err != nil {
-			t.Errorf("%s an address: %v", name, err)
-		}
-	}
-}
-
 func TestManaged(t *testing.T) {
 	// Nothing about identity: managed sign-in, people sign in with
 	// passwords until there's a mail server.
-	cfg, err := Load(writeFile(t, "[jellyfin]\nurl = \"http://192.0.2.10:8096\"\n"), env(goodEnv()))
+	cfg, err := Load("", env(goodEnv()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,8 +451,6 @@ func TestManaged(t *testing.T) {
 	vars["OVERFIN_MAIL_PASSWORD"] = "smtp-secret"
 	vars["OVERFIN_OIDC_CLIENT_SECRET"] = "oidc-secret"
 	cfg, err = Load(writeFile(t, `
-[jellyfin]
-url = "http://192.0.2.10:8096"
 [site]
 url = "https://media.example.org"
 [mail]
@@ -525,19 +493,10 @@ func TestNoFileAndHTTPS(t *testing.T) {
 		t.Errorf("no file: %+v %+v %q", cfg.Identity, cfg.HTTPS, cfg.Site.URL)
 	}
 	delete(vars, "OVERFIN_DOMAIN")
-	// Jellyfin's address from the environment too; the file's wins.
-	vars["OVERFIN_JELLYFIN_URL"] = " http://jellyfin:8096 "
-	if cfg, err := Load("", env(vars)); err != nil || cfg.Jellyfin.URL != "http://jellyfin:8096" {
-		t.Errorf("Jellyfin from the environment: %v %v", cfg, err)
+	// A file from before Overfin left Jellyfin: its [jellyfin] passed over.
+	if _, err := Load(writeFile(t, "[jellyfin]\nurl = \"http://192.0.2.10:8096\"\n"), env(vars)); err != nil {
+		t.Errorf("an old file: %v", err)
 	}
-	if cfg, err := Load(writeFile(t, "[jellyfin]\nurl = \"http://192.0.2.10:8096\"\n"), env(vars)); err != nil || cfg.Jellyfin.URL != "http://192.0.2.10:8096" {
-		t.Errorf("the file's: %v", err)
-	}
-	vars["OVERFIN_JELLYFIN_URL"] = "ftp://jellyfin"
-	if _, err := Load("", env(vars)); err == nil || !strings.Contains(err.Error(), "jellyfin.url") {
-		t.Errorf("a bad address: %v", err)
-	}
-	delete(vars, "OVERFIN_JELLYFIN_URL")
 	for file, want := range map[string]string{
 		"[https]\ndomain = \"192.0.2.10\"\n":                                                     "https.domain",
 		"[https]\ndomain = \"localhost\"\n":                                                      "https.domain",
@@ -553,7 +512,7 @@ func TestNoFileAndHTTPS(t *testing.T) {
 
 func TestManagedPanelListener(t *testing.T) {
 	vars := goodEnv()
-	if _, err := Load(writeFile(t, "[jellyfin]\nurl = \"http://192.0.2.10:8096\"\n[admin]\nlisten = \":8081\"\n"), env(vars)); err != nil {
+	if _, err := Load(writeFile(t, "[admin]\nlisten = \":8081\"\n"), env(vars)); err != nil {
 		t.Errorf("managed, panel on its own listener: %v", err)
 	}
 	for file, want := range map[string]string{

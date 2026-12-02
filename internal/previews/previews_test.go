@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/overfin/server/internal/files"
-	"github.com/overfin/server/internal/jellyfin"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
 )
@@ -151,9 +151,9 @@ func TestMake(t *testing.T) {
 }
 
 // fakeFiles is the libraries as Jellyfin lists them.
-type fakeFiles []jellyfin.VideoFile
+type fakeFiles []media.VideoFile
 
-func (f fakeFiles) list(_ context.Context, each func(jellyfin.VideoFile) bool) error {
+func (f fakeFiles) list(_ context.Context, each func(media.VideoFile) bool) error {
 	for _, v := range f {
 		if !each(v) {
 			return nil
@@ -177,66 +177,38 @@ func TestKeeperPass(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	media, jfData := filepath.Join(dir, "media"), filepath.Join(dir, "jellyfin")
-	ff := testVideo(t, filepath.Join(media, "new.mkv"), 12)
-	data, _ := os.ReadFile(filepath.Join(media, "new.mkv"))
-	writeFile(t, filepath.Join(media, "copy", "new.mkv"), data)
-	writeFile(t, filepath.Join(media, "old.mkv"), append(slices.Clone(data), 'x')) // another file
-	writeFile(t, filepath.Join(media, "broken.mkv"), []byte("not a video"))
-	writeFile(t, filepath.Join(media, "sound.mkv"), []byte("sound only"))
-	// Jellyfin made the old one's previews.
+	mediaDir := filepath.Join(dir, "media")
+	ff := testVideo(t, filepath.Join(mediaDir, "new.mkv"), 12)
+	data, _ := os.ReadFile(filepath.Join(mediaDir, "new.mkv"))
+	writeFile(t, filepath.Join(mediaDir, "copy", "new.mkv"), data)
+	writeFile(t, filepath.Join(mediaDir, "old.mkv"), append(slices.Clone(data), 'x')) // another file
+	writeFile(t, filepath.Join(mediaDir, "broken.mkv"), []byte("not a video"))
+	writeFile(t, filepath.Join(mediaDir, "sound.mkv"), []byte("sound only"))
 	const old = "00027710370fdf733c764e3e7401f44e"
-	jfSets := filepath.Join(jfData, "data", "trickplay", "00", "00027710-370f-df73-3c76-4e3e7401f44e", "320 - 10x10")
-	writeFile(t, filepath.Join(jfSets, "0.jpg"), []byte("jellyfin's"))
-	// And of the old one's second version, under that version's own item.
-	const alt = "55555555555555555555555555555555"
-	writeFile(t, filepath.Join(media, "alt.mkv"), append(slices.Clone(data), 'y', 'z'))
-	altSets := filepath.Join(jfData, "data", "trickplay", "55", "55555555-5555-5555-5555-555555555555", "320 - 10x10")
-	writeFile(t, filepath.Join(altSets, "0.jpg"), []byte("the second version's"))
 	list := fakeFiles{
-		{ItemID: old, SourceID: old, Path: filepath.Join(media, "old.mkv"),
-			Trickplay: []jellyfin.Trickplay{{Width: 320, Height: 180, Columns: 10, Rows: 10, Count: 2, IntervalMs: 10_000}}},
-		{ItemID: old, SourceID: alt, Path: filepath.Join(media, "alt.mkv"),
-			Trickplay: []jellyfin.Trickplay{{Width: 320, Height: 180, Columns: 10, Rows: 10, Count: 3, IntervalMs: 10_000}}},
-		{ItemID: "11111111111111111111111111111111", SourceID: "11111111111111111111111111111111", Path: filepath.Join(media, "new.mkv")},
-		{ItemID: "22222222222222222222222222222222", SourceID: "22222222222222222222222222222222", Path: filepath.Join(media, "copy", "new.mkv")},
-		{ItemID: "33333333333333333333333333333333", SourceID: "33333333333333333333333333333333", Path: filepath.Join(media, "broken.mkv")},
-		{ItemID: "44444444444444444444444444444444", SourceID: "44444444444444444444444444444444", Path: filepath.Join(media, "sound.mkv"), NoVideo: true},
+		{ItemID: old, SourceID: old, Path: filepath.Join(mediaDir, "old.mkv")},
+		{ItemID: "11111111111111111111111111111111", SourceID: "11111111111111111111111111111111", Path: filepath.Join(mediaDir, "new.mkv")},
+		{ItemID: "22222222222222222222222222222222", SourceID: "22222222222222222222222222222222", Path: filepath.Join(mediaDir, "copy", "new.mkv")},
+		{ItemID: "33333333333333333333333333333333", SourceID: "33333333333333333333333333333333", Path: filepath.Join(mediaDir, "broken.mkv")},
+		{ItemID: "44444444444444444444444444444444", SourceID: "44444444444444444444444444444444", Path: filepath.Join(mediaDir, "sound.mkv"), NoVideo: true},
 	}
 	st, _ := NewStore(filepath.Join(dir, "previews"))
 	on := false
 	now := time.Now()
 	k := &Keeper{Store: st, DB: db, Format: Format{Width: 320, Columns: 10, Rows: 10, IntervalMs: 5000, Quality: 80},
-		Files: fakeFiles(list).list, Libraries: func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{media}), nil },
-		JellyfinData: jfData, Every: time.Hour, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Files: fakeFiles(list).list, Libraries: func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{mediaDir}), nil },
+		Every: time.Hour, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		On:    func(context.Context) (bool, error) { return on, nil },
 		Maker: Maker{FFmpeg: ff, Busy: func() bool { return false }}, now: func() time.Time { return now }}
 	told := 0
 	k.Made = func() { told++ }
 
-	// Off: Jellyfin's are taken over, nothing is made.
+	// Off: nothing is made.
 	if err := k.pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if told != 1 {
-		t.Errorf("told of sets taken over %d times, want 1", told)
-	}
-	fpOld, set, ok := k.ForVersion(ctx, old, old)
-	if !ok || set.Count != 2 {
-		t.Fatalf("Jellyfin's not taken over: %+v %v", set, ok)
-	}
-	if b, _ := st.Sheet(fpOld, 0); string(b) != "jellyfin's" {
-		t.Errorf("sheet: %q", b)
-	}
-	if _, err := os.Stat(jfSets); !os.IsNotExist(err) {
-		t.Error("Jellyfin's copy left")
-	}
-	fpAlt, set, ok := k.ForVersion(ctx, old, alt)
-	if !ok || set.Count != 3 {
-		t.Fatalf("the second version's not taken over: %+v %v", set, ok)
-	}
-	if b, _ := st.Sheet(fpAlt, 0); string(b) != "the second version's" {
-		t.Errorf("second version's sheet: %q", b)
+	if told != 0 {
+		t.Errorf("told %d times while off", told)
 	}
 	if _, _, ok := k.ForVersion(ctx, "11111111111111111111111111111111", "11111111111111111111111111111111"); ok {
 		t.Error("made while off")
@@ -252,8 +224,12 @@ func TestKeeperPass(t *testing.T) {
 		t.Fatalf("not made: %+v %v", set, ok)
 	}
 	// The copy index is told, so players get them now.
-	if told != 2 {
-		t.Errorf("told of sets made: %d, want 2", told)
+	if told == 0 {
+		t.Error("not told of sets made")
+	}
+	fpOld, _, ok := k.ForVersion(ctx, old, old)
+	if !ok {
+		t.Fatal("the old one's not made")
 	}
 	if fp2, _, ok := k.ForVersion(ctx, "22222222222222222222222222222222", "22222222222222222222222222222222"); !ok || fp2 != fpNew {
 		t.Errorf("the copy: %v %v", fp2, ok)
@@ -286,7 +262,7 @@ func TestKeeperPass(t *testing.T) {
 	}
 }
 
-// A failed pass (Jellyfin still starting) is tried again soon, not an
+// A failed pass is tried again soon, not an
 // Every later.
 func TestKeeperRetriesFailedPass(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

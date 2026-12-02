@@ -2,18 +2,16 @@ package overfin
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"log/slog"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	rtmdb "github.com/C0PT3R/reelid/tmdb"
-	"github.com/overfin/server/internal/jellyfin"
+	"github.com/overfin/server/internal/files"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -59,10 +57,10 @@ func (o *reelidOrders) OrderSeasons(ctx context.Context, order string) ([]rtmdb.
 }
 
 // indexedVersions are the index's versions as the keepers read files
-// (jellyfin.VideoFile, the record's type until Jellyfin goes): Overfin's
+// (media.VideoFile): Overfin's
 // items and versions, their files from the walk, and the subtitle files
 // beside each as reelid reads their names.
-func indexedVersions(ctx context.Context, db *store.Store) ([]jellyfin.VideoFile, error) {
+func indexedVersions(ctx context.Context, db *store.Store) ([]media.VideoFile, error) {
 	files, err := db.IndexFiles(ctx, "", "")
 	if err != nil {
 		return nil, err
@@ -71,8 +69,8 @@ func indexedVersions(ctx context.Context, db *store.Store) ([]jellyfin.VideoFile
 }
 
 // itemVersions are one item's versions (indexedVersions), read alone.
-func itemVersions(ctx context.Context, db *store.Store, item string) ([]jellyfin.VideoFile, error) {
-	files, _, err := db.ItemIndexFiles(ctx, item)
+func itemVersions(ctx context.Context, db *store.Store, item string) ([]media.VideoFile, error) {
+	files, err := db.ItemIndexFiles(ctx, item)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +87,7 @@ var subtitleCodecs = map[string]string{".srt": "subrip", ".ass": "ass", ".ssa": 
 
 // versionsOf groups files into versions (a version's parts are its
 // files), each as a VideoFile, by item and version.
-func versionsOf(files map[string]store.IndexFile) []jellyfin.VideoFile {
+func versionsOf(files map[string]store.IndexFile) []media.VideoFile {
 	type version struct {
 		item, source string
 		paths        []string
@@ -108,11 +106,11 @@ func versionsOf(files map[string]store.IndexFile) []jellyfin.VideoFile {
 			v.size = f.Size
 		}
 	}
-	out := make([]jellyfin.VideoFile, 0, len(byVersion))
+	out := make([]media.VideoFile, 0, len(byVersion))
 	for _, v := range byVersion {
 		sort.Strings(v.paths)
 		main := v.paths[0]
-		vf := jellyfin.VideoFile{ItemID: v.item, SourceID: v.source, Path: main, Size: v.size, Parts: len(v.paths),
+		vf := media.VideoFile{ItemID: v.item, SourceID: v.source, Path: main, Size: v.size, Parts: len(v.paths),
 			Container: strings.TrimPrefix(strings.ToLower(filepath.Ext(main)), ".")}
 		n := 0
 		for _, sub := range files[main].Subtitles {
@@ -122,7 +120,7 @@ func versionsOf(files map[string]store.IndexFile) []jellyfin.VideoFile {
 			}
 			index := externalIndex + n
 			n++
-			vf.Streams = append(vf.Streams, jellyfin.MediaStream{Index: index, Type: "Subtitle", Codec: codec, Language: sub.Language,
+			vf.Streams = append(vf.Streams, media.MediaStream{Index: index, Type: "Subtitle", Codec: codec, Language: sub.Language,
 				IsDefault: sub.Default, IsForced: sub.Forced, IsHearingImpaired: sub.HearingImpaired, IsExternal: true,
 				IsTextSubtitleStream: codec != "hdmv_pgs_subtitle"})
 			if vf.SubtitleFiles == nil {
@@ -145,8 +143,8 @@ func versionsOf(files map[string]store.IndexFile) []jellyfin.VideoFile {
 // libraries' first walk is over (ready): none before, so a keeper never
 // takes the files of a library not indexed yet for gone (a first index
 // is built a library at a time, and a keeper forgets what isn't listed).
-func indexedFiles(db *store.Store, ready *atomic.Bool) func(ctx context.Context, each func(jellyfin.VideoFile) bool) error {
-	return func(ctx context.Context, each func(jellyfin.VideoFile) bool) error {
+func indexedFiles(db *store.Store, ready *atomic.Bool) func(ctx context.Context, each func(media.VideoFile) bool) error {
+	return func(ctx context.Context, each func(media.VideoFile) bool) error {
 		if !ready.Load() {
 			return nil
 		}
@@ -167,66 +165,49 @@ func indexedFiles(db *store.Store, ready *atomic.Bool) func(ctx context.Context,
 var errNoVersion = errors.New("overfin: no such version in the index")
 
 // indexedVersion is one of the index's versions.
-func indexedVersion(ctx context.Context, db *store.Store, item, source string) (jellyfin.VideoFile, error) {
+func indexedVersion(ctx context.Context, db *store.Store, item, source string) (media.VideoFile, error) {
 	vs, err := itemVersions(ctx, db, item)
 	if err != nil {
-		return jellyfin.VideoFile{}, err
+		return media.VideoFile{}, err
 	}
 	for _, v := range vs {
 		if v.ItemID == item && v.SourceID == source {
 			return v, nil
 		}
 	}
-	return jellyfin.VideoFile{}, errNoVersion
-}
-
-// keepJellyfinFiles keeps what Jellyfin knows of the files (its items,
-// versions and streams, by path), now and every every, for its transcoder:
-// the only reading of Jellyfin's library left.
-func keepJellyfinFiles(ctx context.Context, db *store.Store, jf *jellyfin.Client, admin func() jellyfin.Auth, logger *slog.Logger, every time.Duration) {
-	for {
-		if err := readJellyfinFiles(ctx, db, jf, admin()); err != nil && ctx.Err() == nil {
-			logger.Warn("reading Jellyfin's files failed; tried again later", "err", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(every):
-		}
-	}
-}
-
-func readJellyfinFiles(ctx context.Context, db *store.Store, jf *jellyfin.Client, admin jellyfin.Auth) error {
-	var files []store.JellyfinFile
-	err := jf.VideoFiles(ctx, admin, func(f jellyfin.VideoFile) bool {
-		path := f.Path
-		f.Path = ""
-		b, err := json.Marshal(f)
-		if err == nil {
-			files = append(files, store.JellyfinFile{Path: path, ItemID: f.ItemID, SourceID: f.SourceID, File: b})
-		}
-		return true
-	})
-	if err != nil {
-		return err
-	}
-	return db.SetJellyfinFiles(ctx, files)
+	return media.VideoFile{}, errNoVersion
 }
 
 // indexedMain is an item's main version: its first by path.
-func indexedMain(ctx context.Context, db *store.Store, item string) (jellyfin.VideoFile, error) {
+func indexedMain(ctx context.Context, db *store.Store, item string) (media.VideoFile, error) {
 	vs, err := itemVersions(ctx, db, item)
 	if err != nil {
-		return jellyfin.VideoFile{}, err
+		return media.VideoFile{}, err
 	}
-	var best *jellyfin.VideoFile
+	var best *media.VideoFile
 	for i := range vs {
 		if vs[i].ItemID == item && (best == nil || vs[i].Path < best.Path) {
 			best = &vs[i]
 		}
 	}
 	if best == nil {
-		return jellyfin.VideoFile{}, errNoVersion
+		return media.VideoFile{}, errNoVersion
 	}
 	return *best, nil
+}
+
+// libraryFolders are the folders of Overfin's libraries: the only files
+// the backend reads (rule 78).
+func libraryFolders(db *store.Store) func(context.Context) (files.Libraries, error) {
+	return func(ctx context.Context) (files.Libraries, error) {
+		libs, err := db.MediaLibraries(ctx)
+		if err != nil {
+			return files.Libraries{}, err
+		}
+		var folders []string
+		for _, l := range libs {
+			folders = append(folders, l.Folders...)
+		}
+		return files.NewLibraries(folders), nil
+	}
 }

@@ -21,8 +21,7 @@ import (
 // isn't one, "not found".
 func TestEpisodeFrameServed(t *testing.T) {
 	var st *store.Store
-	srv, fake := newServerWith(t, options{store: &st})
-	fake.partnerSeesAll = true
+	srv, _ := newServerWith(t, options{store: &st})
 	ctx := context.Background()
 	id := func(n int) string { return fmt.Sprintf("%032x", n) }
 	n := func(i int) *int { return &i }

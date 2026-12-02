@@ -72,23 +72,6 @@ type Uncallable interface {
 	SetFederationUncallable(ctx context.Context, on bool) error
 }
 
-// Jellyfin is where the panel reads and changes how Overfin reaches
-// Jellyfin.
-type Jellyfin interface {
-	// Jellyfin is the address in effect, and whether the configuration
-	// file sets it (then the panel can't change it).
-	Jellyfin() (url string, inFile bool)
-	// SetJellyfin tests and applies a new address for the same server.
-	// Its error says what's wrong in plain words.
-	SetJellyfin(ctx context.Context, url string) (string, error)
-	// JellyfinAccess tells whether access to Jellyfin itself is open, and
-	// since when.
-	JellyfinAccess(ctx context.Context) (open bool, since time.Time, err error)
-	// SetJellyfinAccess opens access, returning the account and its new
-	// password (shown once), or closes it.
-	SetJellyfinAccess(ctx context.Context, open bool) (name, password string, err error)
-}
-
 // Catalog says where the catalog's index stands.
 type Catalog interface {
 	Status(ctx context.Context) (catalog.Status, error)
@@ -117,17 +100,12 @@ type Panel struct {
 		Marks(ctx context.Context) (bool, error)
 		SetMarks(ctx context.Context, on bool) error
 	}
-	// OwnPreviews says Overfin makes seek-bar previews itself (package
-	// previews), next to its Jellyfin; else Jellyfin does.
-	OwnPreviews bool
 	// Version is this Overfin's, as apps read it (GET /apps/v1/server).
 	Version  string
 	Features Features
-	// Jellyfin, when set, shows and changes how Overfin reaches Jellyfin.
-	Jellyfin Jellyfin
-	// Libraries, when set, manages the libraries of Overfin's Jellyfin.
+	// Libraries, when set, manages Overfin's libraries.
 	Libraries Libraries
-	// Transcoding, when set, chooses the GPU Overfin's Jellyfin uses.
+	// Transcoding, when set, chooses the GPU Overfin converts video on.
 	Transcoding Transcoding
 	// Catalog, when set, shows where the catalog's index stands.
 	Catalog Catalog
@@ -173,9 +151,6 @@ type Panel struct {
 	Directory connector.Directory
 	// Modules, when set, lists the switched-on modules for their tabs.
 	Modules Modules
-	// JellyfinBeside: its Jellyfin runs beside it, in the same container,
-	// and its address is nothing to set.
-	JellyfinBeside bool
 	// PanelAccount is the panel's own login: admins sign in with it, never
 	// with the site's accounts.
 	PanelAccount PanelAccountFunc
@@ -265,7 +240,6 @@ func (p *Panel) handler() http.Handler {
 	mux.HandleFunc("GET /admin/api/session", p.signedIn(p.whoami))
 	mux.HandleFunc("GET /admin/api/features", p.signedIn(p.features))
 	mux.HandleFunc("PUT /admin/api/features", p.signedIn(p.setFeatures))
-	mux.HandleFunc("GET /admin/api/jellyfin", p.signedIn(p.jellyfin))
 	mux.HandleFunc("GET /admin/api/catalog", p.signedIn(p.catalog))
 	mux.HandleFunc("GET /admin/api/ratings", p.signedIn(p.ratings))
 	mux.HandleFunc("PUT /admin/api/ratings", p.signedIn(p.setRatings))
@@ -275,8 +249,6 @@ func (p *Panel) handler() http.Handler {
 	mux.HandleFunc("PUT /admin/api/home", p.signedIn(p.setHome))
 	mux.HandleFunc("GET /admin/api/title-pages", p.signedIn(p.titlePages))
 	mux.HandleFunc("PUT /admin/api/title-pages", p.signedIn(p.setTitlePages))
-	mux.HandleFunc("PUT /admin/api/jellyfin", p.signedIn(p.setJellyfin))
-	mux.HandleFunc("PUT /admin/api/jellyfin/access", p.signedIn(p.setJellyfinAccess))
 	mux.HandleFunc("PUT /admin/api/tmdb-token", p.signedIn(p.setTMDBToken))
 	mux.HandleFunc("GET /admin/api/branding", p.signedIn(p.branding))
 	mux.HandleFunc("PUT /admin/api/branding", p.signedIn(p.setBranding))
@@ -736,23 +708,6 @@ func (p *Panel) setFeatures(w http.ResponseWriter, r *http.Request, s *session) 
 	writeJSON(w, http.StatusOK, map[string]any{"features": p.Features.Features()})
 }
 
-func (p *Panel) jellyfin(w http.ResponseWriter, r *http.Request, s *session) {
-	if p.Jellyfin == nil {
-		http.NotFound(w, r)
-		return
-	}
-	url, inFile := p.Jellyfin.Jellyfin()
-	open, since, err := p.Jellyfin.JellyfinAccess(r.Context())
-	if err != nil {
-		p.Logger.Error("reading Jellyfin's access failed", "err", err)
-	}
-	access := map[string]any{"open": open}
-	if open {
-		access["since"] = since
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"url": url, "inFile": inFile, "beside": p.JellyfinBeside, "access": access})
-}
-
 func (p *Panel) catalog(w http.ResponseWriter, r *http.Request, s *session) {
 	if p.Catalog == nil {
 		http.NotFound(w, r)
@@ -967,58 +922,6 @@ func (p *Panel) setTitlePages(w http.ResponseWriter, r *http.Request, s *session
 		return
 	}
 	writeJSON(w, http.StatusOK, req)
-}
-
-func (p *Panel) setJellyfin(w http.ResponseWriter, r *http.Request, s *session) {
-	if p.Jellyfin == nil {
-		http.NotFound(w, r)
-		return
-	}
-	var req struct {
-		URL string `json:"url"`
-	}
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "not a valid request"})
-		return
-	}
-	summary, err := p.Jellyfin.SetJellyfin(r.Context(), req.URL)
-	if err != nil {
-		// What's wrong, in plain words: it carries no secrets, and only
-		// admins see it.
-		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": err.Error()})
-		return
-	}
-	url, _ := p.Jellyfin.Jellyfin()
-	writeJSON(w, http.StatusOK, map[string]string{"summary": summary, "url": url})
-}
-
-// setJellyfinAccess opens or closes access to Jellyfin itself. The new
-// password goes to the admin who opened it, once.
-func (p *Panel) setJellyfinAccess(w http.ResponseWriter, r *http.Request, s *session) {
-	if p.Jellyfin == nil {
-		http.NotFound(w, r)
-		return
-	}
-	var req struct {
-		Open bool `json:"open"`
-	}
-	if !decode(w, r, &req) {
-		return
-	}
-	name, password, err := p.Jellyfin.SetJellyfinAccess(r.Context(), req.Open)
-	if err != nil {
-		p.upstreamProblem(w, err, "changing Jellyfin's access")
-		return
-	}
-	if req.Open {
-		p.Logger.Warn("access to Jellyfin itself was opened in the control panel", "by", s.logID)
-		writeJSON(w, http.StatusOK, map[string]string{"username": name, "password": password})
-		return
-	}
-	p.Logger.Info("access to Jellyfin itself was closed in the control panel", "by", s.logID)
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // setTMDBToken sets or removes the operator's TMDB token.

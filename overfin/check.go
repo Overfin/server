@@ -1,7 +1,6 @@
 package overfin
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,13 +13,9 @@ import (
 
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/connector"
-	"github.com/overfin/server/internal/jellyfin"
-	"github.com/overfin/server/internal/jfsettings"
 	"github.com/overfin/server/internal/keys"
 	"github.com/overfin/server/internal/oidc"
-	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
-	"github.com/overfin/server/internal/takeover"
 )
 
 // problem is what's wrong, as a sentence for people to read: the setup
@@ -52,7 +47,7 @@ func (c *checker) fail(format string, args ...any) {
 }
 
 // checkSetup tests the configuration and what it points to: the secret key
-// and the database, Jellyfin and its key, the identity provider, the
+// and the database, the identity provider, the
 // connector. It changes nothing: the database is only read, and Overfin
 // isn't started.
 func checkSetup(configPath string, getenv func(string) string, w io.Writer) error {
@@ -74,7 +69,6 @@ func checkSetup(configPath string, getenv func(string) string, w io.Writer) erro
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	c.storage(ctx, cfg)
-	c.jellyfin(ctx, cfg)
 	c.identity(ctx, cfg)
 	if c.failed {
 		return errCheckFailed
@@ -135,110 +129,6 @@ func (c *checker) writable(dir, what string) {
 	}
 	f.Close()
 	os.Remove(f.Name())
-}
-
-func (c *checker) jellyfin(ctx context.Context, cfg *config.Config) {
-	// The address in the configuration, else as saved; the key Overfin
-	// made, as saved.
-	url, key := cfg.Jellyfin.URL, ""
-	var box *seal.Box
-	if cfg.Secrets.Key != nil && fileExists(cfg.Storage.Path) {
-		k, err := keys.Derive(cfg.Secrets.Key)
-		if err != nil {
-			return // already said, with the secret key
-		}
-		if box, err = seal.New(k.TokenEncryption); err != nil {
-			c.fail("Jellyfin: %v", err)
-			return
-		}
-		savedURL, savedKey, _, err := store.ReadJellyfin(ctx, cfg.Storage.Path, box)
-		if err != nil {
-			c.fail("Jellyfin: %v", err)
-			return
-		}
-		url, key = cmp.Or(url, savedURL), savedKey
-	}
-	if url == "" {
-		c.ok("Jellyfin: not set up yet; the setup page asks for it")
-		return
-	}
-	jf, err := jellyfin.New(url, Version)
-	if err != nil {
-		c.fail("Jellyfin's address: %v", err)
-		return
-	}
-	found, err := takeover.Look(ctx, jf, key, "")
-	switch {
-	case err != nil:
-		c.fail("%v", err)
-	case found.State == takeover.Fresh:
-		c.ok("Jellyfin %s, at %s: fresh; Overfin sets it up when it starts", found.Server.Version, url)
-	case found.State == takeover.Other:
-		c.fail("Jellyfin %s, at %s: set up by someone else, or Overfin's key for it is gone; "+
-			"Overfin takes it only if it's handed over, on the setup page", found.Server.Version, url)
-	default:
-		found, err := testJellyfin(ctx, url, key, "")
-		if err != nil {
-			c.fail("%v", err)
-			return
-		}
-		c.ok("%s", found.summary)
-		family, device := "", ""
-		if box != nil {
-			family, device, _ = store.ReadTranscoding(ctx, cfg.Storage.Path, box)
-		}
-		previews, _ := store.ReadPreviews(ctx, cfg.Storage.Path)
-		changes, err := jfsettings.Plan(ctx, jf, jellyfin.Auth{Token: key, DeviceID: "overfin-check"},
-			jfsettings.Choices{Transcoding: transcodingSettings(family, device), Previews: previews, OwnPreviews: ownPreviews()})
-		switch {
-		case err != nil:
-			c.fail("Jellyfin's settings can't be read: %v", err)
-		case len(changes) > 0:
-			lines := make([]string, len(changes))
-			for i, ch := range changes {
-				lines[i] = "\n        " + ch.String()
-			}
-			c.ok("Jellyfin settings: %d differ from Overfin's, and are set back when it starts:%s", len(changes), strings.Join(lines, ""))
-		}
-	}
-}
-
-// jellyfinFound is what testJellyfin found: what to tell, and the server's
-// ID, which stays the same whatever address it's reached at.
-type jellyfinFound struct {
-	summary  string
-	serverID string
-}
-
-// testJellyfin tells whether the Jellyfin server at url is Overfin's own:
-// reachable, version 12, the server serverID ("" when unknown), answering
-// to key, which it's sent only then. Its error says what's wrong in plain
-// words; the control panel shows it as is.
-func testJellyfin(ctx context.Context, url, key, serverID string) (jellyfinFound, error) {
-	if err := config.CheckJellyfinURL(url); err != nil {
-		return jellyfinFound{}, problemf("Jellyfin's address %s", err)
-	}
-	jf, err := jellyfin.New(url, Version)
-	if err != nil {
-		return jellyfinFound{}, problemf("Jellyfin's address: %v", err)
-	}
-	found, err := takeover.Look(ctx, jf, key, serverID)
-	if err != nil {
-		return jellyfinFound{}, err
-	}
-	if found.State != takeover.Ours {
-		return jellyfinFound{}, problemf("Jellyfin at %s isn't Overfin's: that's another Jellyfin server. Only a new address for the same one can be set here", url)
-	}
-	n, err := jf.CountLibraries(ctx, jellyfin.Auth{Token: key, DeviceID: "overfin-check"})
-	if err != nil {
-		return jellyfinFound{}, problemf("Jellyfin: %v", err)
-	}
-	libraries := "libraries"
-	if n == 1 {
-		libraries = "library"
-	}
-	return jellyfinFound{summary: fmt.Sprintf("Jellyfin %s, at %s: Overfin's own; %d %s", found.Server.Version, url, n, libraries),
-		serverID: found.Server.ID}, nil
 }
 
 func fileExists(path string) bool {

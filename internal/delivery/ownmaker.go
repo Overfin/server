@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"github.com/overfin/server/internal/files"
+	"github.com/overfin/server/internal/store"
 )
 
 // OwnMaker is the Maker of Overfin's own ffmpeg (the transcoder plan's
@@ -132,32 +135,9 @@ func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
 			starts = append(starts, float64(t)/1000)
 		}
 	}
-	path, err := m.Path(ctx, c.ItemID, c.SourceID)
-	if err != nil {
-		return nil, unreachable("no-file")
-	}
-	libs, err := m.Libraries(ctx)
+	j, err := m.jobOf(ctx, o)
 	if err != nil {
 		return nil, err
-	}
-	real, _, err := libs.Resolve(path)
-	if err != nil {
-		return nil, unreachable("no-file")
-	}
-	j := job{Input: real, Order: o, Video: c.Facts.Video}
-	if o.Video != nil {
-		v, ok := c.Streams["v"]
-		if !ok {
-			return nil, refused("no-video-stream")
-		}
-		j.VideoIndex = v
-	}
-	if o.Audio != nil {
-		for _, t := range c.Facts.AudioTracks {
-			if i, ok := c.Streams[t.ID]; ok && i == o.Audio.Index {
-				j.AudioChannels = t.Channels
-			}
-		}
 	}
 	hw := m.Hardware(ctx)
 	if _, err := ffmpegArgs(j, hw); err != nil {
@@ -215,6 +195,114 @@ func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	}
 	return made, nil
 }
+
+// jobOf is an order's job, its folder not set: the copy's file, found in
+// the libraries, and its streams' ffprobe indexes.
+func (m *OwnMaker) jobOf(ctx context.Context, o Order) (job, error) {
+	c := o.Copy
+	path, err := m.Path(ctx, c.ItemID, c.SourceID)
+	if err != nil {
+		return job{}, unreachable("no-file")
+	}
+	libs, err := m.Libraries(ctx)
+	if err != nil {
+		return job{}, err
+	}
+	real, _, err := libs.Resolve(path)
+	if err != nil {
+		return job{}, unreachable("no-file")
+	}
+	j := job{Input: real, Order: o, Video: c.Facts.Video}
+	if o.Video != nil {
+		v, ok := c.Streams["v"]
+		if !ok {
+			return job{}, refused("no-video-stream")
+		}
+		j.VideoIndex = v
+	}
+	if o.Audio != nil {
+		for _, t := range c.Facts.AudioTracks {
+			if i, ok := c.Streams[t.ID]; ok && i == o.Audio.Index {
+				j.AudioChannels = t.Channels
+			}
+		}
+	}
+	return j, nil
+}
+
+// TestSeconds is how much of a video Try converts.
+const TestSeconds = 10
+
+// Try converts the first seconds of a copy's picture to H.264 (1080p at
+// most, tone mapped) on hw, in a folder of its own removed after, as the
+// control panel's GPU test: its file's name (without its folder or
+// extension), how long it took, or why it failed (ffmpeg's error lines).
+func (m *OwnMaker) Try(ctx context.Context, c store.IndexedCopy, hw Hardware) (name string, took time.Duration, reason string, err error) {
+	o := Order{Copy: c, Segments: SegmentsTS,
+		Video: &VideoOrder{Codec: "h264", MaxHeight: 1080, MaxBitrate: 8_000_000, ToneMap: true}}
+	j, err := m.jobOf(ctx, o)
+	if err != nil {
+		return "", 0, "", err
+	}
+	name = strings.TrimSuffix(filepath.Base(j.Input), filepath.Ext(j.Input))
+	j.Dir = filepath.Join(m.Dir, "test-"+newDeliveryID())
+	if err := os.MkdirAll(j.Dir, 0o700); err != nil {
+		return "", 0, "", err
+	}
+	defer os.RemoveAll(j.Dir)
+	args, err := ffmpegArgs(j, hw)
+	if err != nil {
+		return name, 0, "Overfin doesn't convert this video on this GPU.", nil
+	}
+	out := args[len(args)-2:]
+	args = append(append(args[:len(args)-2:len(args)-2], "-t", strconv.Itoa(TestSeconds)), out...)
+	cmd := exec.CommandContext(ctx, m.FFmpeg, args...)
+	cmd.Dir = j.Dir
+	var log strings.Builder
+	cmd.Stderr = &limitedWriter{w: &log, left: 64 << 10}
+	start := time.Now()
+	if err := cmd.Run(); err != nil {
+		return name, 0, errorLines(log.String()), nil
+	}
+	return name, time.Since(start), "", nil
+}
+
+// limitedWriter keeps the first bytes written to it, then drops the rest.
+type limitedWriter struct {
+	w    *strings.Builder
+	left int
+}
+
+func (l *limitedWriter) Write(p []byte) (int, error) {
+	if l.left > 0 {
+		n := min(len(p), l.left)
+		l.w.Write(p[:n])
+		l.left -= n
+	}
+	return len(p), nil
+}
+
+// errorLines are the first three lines of an ffmpeg log that say what
+// went wrong, without ffmpeg's "[name @ 0x…]" before them.
+func errorLines(text string) string {
+	var reasons []string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(ffmpegPrefix.ReplaceAllString(line, ""))
+		if line != "" && !slices.Contains(reasons, line) && len(line) < 300 {
+			reasons = append(reasons, line)
+		}
+		if len(reasons) == 3 {
+			break
+		}
+	}
+	if len(reasons) == 0 {
+		return "ffmpeg failed without saying why."
+	}
+	return strings.Join(reasons, " · ")
+}
+
+// ffmpegPrefix is ffmpeg's "[name @ 0x1234]" before a message.
+var ffmpegPrefix = regexp.MustCompile(`\[[^\]]* @ 0x[0-9a-f]+\]\s*`)
 
 func newDeliveryID() string {
 	b := make([]byte, 16)
@@ -513,7 +601,7 @@ func (m *OwnMaker) Clear(ctx context.Context) error {
 		return err
 	}
 	for _, e := range entries {
-		if e.IsDir() && len(e.Name()) == 32 {
+		if e.IsDir() && (len(e.Name()) == 32 || strings.HasPrefix(e.Name(), "test-")) {
 			os.RemoveAll(filepath.Join(m.Dir, e.Name()))
 		}
 	}

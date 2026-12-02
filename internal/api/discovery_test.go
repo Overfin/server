@@ -63,8 +63,7 @@ func (fakeTMDB) Release(_ context.Context, kind string, id int) (*tmdb.Release, 
 func TestDiscover(t *testing.T) {
 	var st *store.Store
 	s := fakeTMDB{}
-	srv, fake := newServerWith(t, options{discovery: true, store: &st})
-	fake.partnerSeesAll = true // the kids profile below
+	srv, _ := newServerWith(t, options{discovery: true, store: &st})
 	// The library has film 949: item 3 (which the fake Jellyfin serves).
 	if err := st.PutCatalog(context.Background(), []store.CatalogItem{
 		{ID: fmt.Sprintf("%032x", 3), Kind: "movie", Name: "Heat", SortName: "Heat", TMDB: "949"},
@@ -226,8 +225,7 @@ func TestDiscoverUpcoming(t *testing.T) {
 func TestLibraryLimitedSeesNoMissingTitles(t *testing.T) {
 	var st *store.Store
 	s := fakeTMDB{}
-	srv, fake := newServerWith(t, options{discovery: true, store: &st})
-	fake.partnerSeesAll = true // the second profile below
+	srv, _ := newServerWith(t, options{discovery: true, store: &st})
 	ctx := context.Background()
 	films := fmt.Sprintf("%032x", 0xf1)
 	if err := st.PutCatalog(ctx, []store.CatalogItem{

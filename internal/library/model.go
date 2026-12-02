@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/overfin/server/internal/jellyfin"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/textclean"
 )
 
@@ -29,7 +29,7 @@ var hex32 = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // wrap validates a Jellyfin ID and gives it an Overfin prefix. It returns ""
 // for an invalid ID, which callers treat as "skip this".
 func wrap(prefix, jellyfinID string) string {
-	id, err := jellyfin.NormalizeID(jellyfinID)
+	id, err := media.NormalizeID(jellyfinID)
 	if err != nil {
 		return ""
 	}
@@ -104,7 +104,7 @@ type Library struct {
 // ---- Translation ------------------------------------------------------------
 
 // LibraryOf translates one of Jellyfin's user views into a library.
-func LibraryOf(r *jellyfin.RawItem) (Library, bool) {
+func LibraryOf(r *media.RawItem) (Library, bool) {
 	id := wrap(LibraryPrefix, r.Id)
 	if id == "" {
 		return Library{}, false

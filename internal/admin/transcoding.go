@@ -8,20 +8,20 @@ import (
 	"github.com/overfin/server/internal/gpu"
 )
 
-// Transcoding is where the panel chooses the GPU Overfin's Jellyfin
-// transcodes with, after testing it.
+// Transcoding is where the panel chooses the GPU Overfin converts video
+// on, after testing it.
 type Transcoding interface {
 	// Transcoding is the GPU family chosen ("" for none yet), and its
 	// device.
 	Transcoding(ctx context.Context) (family, device string, err error)
 	// TestTranscoding starts trying a family on a few videos, in the
-	// background; the settings are put back after.
+	// background.
 	TestTranscoding(ctx context.Context, family, device string) error
 	// TranscodingTest is how the last test went, or goes; nil before any.
 	TranscodingTest() *GPUTest
-	// SetTranscoding saves the family chosen and applies it.
+	// SetTranscoding saves the family chosen.
 	SetTranscoding(ctx context.Context, family, device string) error
-	// Previews is whether Jellyfin makes seek-bar previews (off unless
+	// Previews is whether Overfin makes seek-bar previews (off unless
 	// turned on); SetPreviews saves it and applies it.
 	Previews(ctx context.Context) (bool, error)
 	SetPreviews(ctx context.Context, on bool) error
@@ -135,11 +135,9 @@ func (p *Panel) setTranscoding(w http.ResponseWriter, r *http.Request, s *sessio
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// previewsJSON is whether seek-bar previews are made, and whether Overfin
-// makes them itself (else its Jellyfin does).
+// previewsJSON is whether seek-bar previews are made.
 type previewsJSON struct {
-	On  bool `json:"on"`
-	Own bool `json:"own,omitempty"`
+	On bool `json:"on"`
 }
 
 func (p *Panel) previews(w http.ResponseWriter, r *http.Request, s *session) {
@@ -152,7 +150,7 @@ func (p *Panel) previews(w http.ResponseWriter, r *http.Request, s *session) {
 		p.upstreamProblem(w, err, "reading whether previews are made")
 		return
 	}
-	writeJSON(w, http.StatusOK, previewsJSON{On: on, Own: p.OwnPreviews})
+	writeJSON(w, http.StatusOK, previewsJSON{On: on})
 }
 
 func (p *Panel) setPreviews(w http.ResponseWriter, r *http.Request, s *session) {
@@ -169,7 +167,7 @@ func (p *Panel) setPreviews(w http.ResponseWriter, r *http.Request, s *session) 
 		return
 	}
 	p.Logger.Info("seek-bar previews set in the control panel", "on", req.On)
-	writeJSON(w, http.StatusOK, previewsJSON{On: req.On, Own: p.OwnPreviews})
+	writeJSON(w, http.StatusOK, previewsJSON{On: req.On})
 }
 
 // marksJSON is whether Overfin marks intros, recaps and end credits.

@@ -36,8 +36,7 @@ type testTitle struct {
 // what's there and what isn't, and marks on titles no library has.
 func TestTitles(t *testing.T) {
 	var st *store.Store
-	srv, fake := newServerWith(t, options{store: &st})
-	fake.partnerSeesAll = true
+	srv, _ := newServerWith(t, options{store: &st})
 	ctx := context.Background()
 	id := func(n int) string { return fmt.Sprintf("%032x", n) }
 	n := func(i int) *int { return &i }

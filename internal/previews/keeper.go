@@ -1,18 +1,14 @@
 package previews
 
 import (
-	"cmp"
 	"context"
-	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/overfin/server/internal/files"
-	"github.com/overfin/server/internal/jellyfin"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -39,15 +35,11 @@ type Keeper struct {
 	DB     *store.Store
 	Maker  Maker
 	Format Format
-	// Files lists the libraries' files (jellyfin.Client.VideoFiles, with
-	// an administrator's key).
-	Files func(ctx context.Context, each func(jellyfin.VideoFile) bool) error
+	// Files lists the libraries' files (Overfin's index).
+	Files func(ctx context.Context, each func(media.VideoFile) bool) error
 	// Libraries are the libraries' folders (rule 78): a file whose real
 	// path isn't under one is never read.
 	Libraries func(ctx context.Context) (files.Libraries, error)
-	// JellyfinData is Jellyfin's data folder, whose data/trickplay holds the
-	// previews it made.
-	JellyfinData string
 	// On says whether the operator has seek-bar previews on.
 	On func(ctx context.Context) (bool, error)
 	// Hardware are ffmpeg's options for the GPU the operator chose, asked
@@ -144,8 +136,8 @@ func (k *Keeper) pass(ctx context.Context) error {
 	var queue []todo
 	seen := map[string]bool{}        // fingerprints
 	versions := map[[2]string]bool{} // item and source IDs
-	adopted, listed := 0, 0
-	err = k.Files(ctx, func(f jellyfin.VideoFile) bool {
+	listed := 0
+	err = k.Files(ctx, func(f media.VideoFile) bool {
 		if ctx.Err() != nil {
 			return false
 		}
@@ -160,10 +152,6 @@ func (k *Keeper) pass(ctx context.Context) error {
 		}
 		seen[fp] = true
 		if _, ok := k.Store.Get(fp); ok {
-			return true
-		}
-		if k.adopt(fp, f) {
-			adopted++
 			return true
 		}
 		// A file without a picture (sound only, a broken release) has
@@ -187,10 +175,6 @@ func (k *Keeper) pass(ctx context.Context) error {
 		if err := k.sweep(ctx, start); err != nil {
 			return err
 		}
-	}
-	if adopted > 0 {
-		k.Logger.Info("seek-bar previews taken over from Jellyfin", "sets", adopted)
-		k.made()
 	}
 	if !on || len(queue) == 0 {
 		return nil
@@ -256,7 +240,7 @@ func (k *Keeper) made() {
 // fingerprint is a version's fingerprint (files.Cache) and its real path,
 // for ffmpeg to read; the file must be a library's (files.Libraries.Open).
 // newFile says the file arrived lately.
-func (k *Keeper) fingerprint(ctx context.Context, libs files.Libraries, f jellyfin.VideoFile, now time.Time) (string, string, bool, error) {
+func (k *Keeper) fingerprint(ctx context.Context, libs files.Libraries, f media.VideoFile, now time.Time) (string, string, bool, error) {
 	file, err := libs.Open(f.Path)
 	if err != nil {
 		return "", "", false, err
@@ -265,49 +249,6 @@ func (k *Keeper) fingerprint(ctx context.Context, libs files.Libraries, f jellyf
 	newFile := now.Sub(file.Info.ModTime()) < newFor
 	fp, err := files.Cache{DB: k.DB}.Fingerprint(ctx, f.ItemID, f.SourceID, file, now)
 	return fp, file.Real, newFile, err
-}
-
-// adopt takes over the previews Jellyfin made of a version, in the format
-// Overfin makes them (same width), moving them into the store.
-func (k *Keeper) adopt(fp string, f jellyfin.VideoFile) bool {
-	if k.JellyfinData == "" {
-		return false
-	}
-	for _, tp := range f.Trickplay {
-		if tp.Width != k.Format.Width {
-			continue
-		}
-		set := Set{Width: tp.Width, Height: tp.Height, Columns: tp.Columns, Rows: tp.Rows, Count: tp.Count, IntervalMs: tp.IntervalMs}
-		if !set.valid() {
-			continue
-		}
-		// Jellyfin keeps a version's previews under that version's own
-		// item, whose ID is the media source's: a second version (4K and
-		// 1080p of one film) isn't under the item listed.
-		id := cmp.Or(f.SourceID, f.ItemID)
-		if len(id) < 2 {
-			continue
-		}
-		from := filepath.Join(k.JellyfinData, "data", "trickplay", id[:2], dashed(id),
-			fmt.Sprintf("%d - %dx%d", tp.Width, tp.Columns, tp.Rows))
-		if _, err := os.Stat(filepath.Join(from, "0.jpg")); err != nil {
-			continue
-		}
-		if err := k.Store.adopt(fp, set, from); err != nil {
-			k.Logger.Warn("taking over Jellyfin's seek-bar previews failed", "item", f.ItemID, "err", err)
-			continue
-		}
-		return true
-	}
-	return false
-}
-
-// dashed is a 32-character Jellyfin ID as Jellyfin names folders.
-func dashed(id string) string {
-	if len(id) != 32 {
-		return id
-	}
-	return id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]
 }
 
 // sweep deletes previews no file has had for a week.

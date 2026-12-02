@@ -15,8 +15,7 @@ import (
 // only that, from the index and from Jellyfin alike.
 func TestLibrariesAndHiddenTags(t *testing.T) {
 	var st *store.Store
-	srv, fake := newServerWith(t, options{store: &st})
-	fake.partnerSeesAll = true // the second profile below
+	srv, _ := newServerWith(t, options{store: &st})
 	ctx := context.Background()
 	films, music := fmt.Sprintf("%032x", 0xf1), fmt.Sprintf("%032x", 0xf2)
 	// Films 1 to 5 in the films library (5 tagged Horror on TMDB), 6 in
@@ -170,8 +169,7 @@ func TestNoJellyfinImages(t *testing.T) {
 // with two copies counts once; the owner sees the server's rank.
 func TestRankAmongWhatAProfileSees(t *testing.T) {
 	var st *store.Store
-	srv, fake := newServerWith(t, options{store: &st})
-	fake.partnerSeesAll = true
+	srv, _ := newServerWith(t, options{store: &st})
 	ctx := context.Background()
 	films, music := fmt.Sprintf("%032x", 0xf1), fmt.Sprintf("%032x", 0xf2)
 	// Films ranked 1 to 4; 3 only in music; 2 in both.

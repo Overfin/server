@@ -10,7 +10,6 @@ import (
 
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/images"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/keys"
 	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/seal"
@@ -132,9 +131,8 @@ func TestPublicRoutesAreRule55s(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		jf, _ := jellyfin.New(cfg.Jellyfin.URL, "test")
 		seen := publicLog{}
-		sh := &shared{logger: slog.New(seen), db: db, keys: k, jf: jf,
+		sh := &shared{logger: slog.New(seen), db: db, keys: k,
 			images: images.New(1 << 20), tickets: playback.NewTickets(time.Hour)}
 		if _, err := newGateway(cfgPath, cfg, sh); err != nil {
 			t.Fatalf("%s: %v", name, err)

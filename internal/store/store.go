@@ -1188,75 +1188,7 @@ func (s *Store) SetFeatures(ctx context.Context, v []byte) error {
 
 // ---- Jellyfin -----------------------------------------------------------------
 
-// The Jellyfin server, as the setup page saved it: its address as is, its
-// administrator's key sealed, bound to its row.
-const jellyfinKeyContext = "jellyfin admin key"
-
-// Jellyfin returns the Jellyfin server's address and key, and false when the
-// setup page hasn't saved them yet.
-func (s *Store) Jellyfin(ctx context.Context) (url, key string, ok bool, err error) {
-	return jellyfinSettings(ctx, s.db, s.box)
-}
-
-// JellyfinServer is the ID of the Jellyfin server saved by the setup page;
-// empty when none is saved.
-func (s *Store) JellyfinServer(ctx context.Context) (string, error) {
-	var id []byte
-	err := s.read.QueryRowContext(ctx, `SELECT value FROM meta WHERE name = 'jellyfin-id'`).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return string(id), err
-}
-
-// SetJellyfin saves the Jellyfin server's address, key and server ID.
-func (s *Store) SetJellyfin(ctx context.Context, url, key, serverID string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for name, value := range map[string][]byte{
-		"jellyfin-url": []byte(url),
-		"jellyfin-key": s.box.Seal([]byte(key), jellyfinKeyContext),
-		"jellyfin-id":  []byte(serverID),
-	} {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO meta (name, value) VALUES (?, ?)
-			ON CONFLICT (name) DO UPDATE SET value = excluded.value`, name, value); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-// JellyfinAccess tells whether access to Jellyfin itself is open, and
-// since when; closed until an admin opens it.
-func (s *Store) JellyfinAccess(ctx context.Context) (open bool, since time.Time, err error) {
-	var v []byte
-	err = s.read.QueryRowContext(ctx, `SELECT value FROM meta WHERE name = 'jellyfin-access'`).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, time.Time{}, nil
-	}
-	if err != nil {
-		return false, time.Time{}, err
-	}
-	since, err = time.Parse(time.RFC3339, string(v))
-	return err == nil, since, err
-}
-
-// SetJellyfinAccess records access to Jellyfin itself as opened now, or
-// closed.
-func (s *Store) SetJellyfinAccess(ctx context.Context, open bool) error {
-	if !open {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM meta WHERE name = 'jellyfin-access'`)
-		return err
-	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO meta (name, value) VALUES ('jellyfin-access', ?)
-		ON CONFLICT (name) DO UPDATE SET value = excluded.value`, []byte(time.Now().UTC().Format(time.RFC3339)))
-	return err
-}
-
-// Transcoding is the GPU family chosen for Jellyfin's transcoding, and its
+// Transcoding is the GPU family chosen for converting video, and its
 // device; "" until one is chosen.
 func (s *Store) Transcoding(ctx context.Context) (family, device string, err error) {
 	var v []byte
@@ -1298,58 +1230,6 @@ func (s *Store) SetPreviews(ctx context.Context, on bool) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO meta (name, value) VALUES ('previews', ?)
 		ON CONFLICT (name) DO UPDATE SET value = excluded.value`, []byte(v))
 	return err
-}
-
-// ReadTranscoding is Transcoding for the database at path, opened
-// read-only (for overfin -check).
-func ReadTranscoding(ctx context.Context, path string, box *seal.Box) (family, device string, err error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
-	if err != nil {
-		return "", "", fmt.Errorf("store: %w", err)
-	}
-	defer db.Close()
-	return (&Store{db: db, read: db, box: box}).Transcoding(ctx)
-}
-
-// ReadPreviews is Previews for the database at path, opened read-only
-// (for overfin -check).
-func ReadPreviews(ctx context.Context, path string) (bool, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
-	if err != nil {
-		return false, fmt.Errorf("store: %w", err)
-	}
-	defer db.Close()
-	return (&Store{db: db, read: db}).Previews(ctx)
-}
-
-// ReadJellyfin is Jellyfin for the database at path, opened read-only so
-// nothing changes (for overfin -check).
-func ReadJellyfin(ctx context.Context, path string, box *seal.Box) (url, key string, ok bool, err error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
-	if err != nil {
-		return "", "", false, fmt.Errorf("store: %w", err)
-	}
-	defer db.Close()
-	return jellyfinSettings(ctx, db, box)
-}
-
-func jellyfinSettings(ctx context.Context, db *sql.DB, box *seal.Box) (url, key string, ok bool, err error) {
-	var u, sealed []byte
-	err = db.QueryRowContext(ctx, `SELECT value FROM meta WHERE name = 'jellyfin-url'`).Scan(&u)
-	if err == nil {
-		err = db.QueryRowContext(ctx, `SELECT value FROM meta WHERE name = 'jellyfin-key'`).Scan(&sealed)
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", false, nil
-	}
-	if err != nil {
-		return "", "", false, fmt.Errorf("store: reading Jellyfin's settings: %w", err)
-	}
-	k, err := box.Open(sealed, jellyfinKeyContext)
-	if err != nil {
-		return "", "", false, fmt.Errorf("store: Jellyfin's key can't be read with this secret key: %w", err)
-	}
-	return string(u), string(k), true, nil
 }
 
 // ---- Control panel: accounts --------------------------------------------------------

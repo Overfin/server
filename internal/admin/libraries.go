@@ -12,8 +12,8 @@ import (
 	"unicode"
 )
 
-// Libraries is where the panel manages the libraries of Overfin's own
-// Jellyfin: their names, kinds and folders, as Jellyfin sees them.
+// Libraries is where the panel manages Overfin's libraries: their names,
+// kinds and folders, as Overfin sees them.
 type Libraries interface {
 	List(ctx context.Context) ([]MediaLibrary, error)
 	Add(ctx context.Context, name, kind string, folders []string) error
@@ -21,9 +21,9 @@ type Libraries interface {
 	// folders (nil keeps them).
 	Change(ctx context.Context, name, newName string, folders []string) error
 	Remove(ctx context.Context, name string) error
-	// Scan has Jellyfin read every library's folders again.
+	// Scan has Overfin walk every library's folders now.
 	Scan(ctx context.Context) error
-	// Browse lists the folders in dir, as Jellyfin sees them; "" is the
+	// Browse lists the folders in dir, as Overfin sees them; "" is the
 	// top.
 	Browse(ctx context.Context, dir string) ([]string, error)
 }
@@ -31,15 +31,12 @@ type Libraries interface {
 // MediaLibrary is one library.
 type MediaLibrary struct {
 	Name string `json:"name"`
-	// Kind is "films" or "series"; any other kind Jellyfin has, as it
-	// names it.
-	Kind     string   `json:"kind"`
-	Folders  []string `json:"folders"`
-	Scanning bool     `json:"scanning"`
-	Progress float64  `json:"progress"`
+	// Kind is "films" or "series".
+	Kind    string   `json:"kind"`
+	Folders []string `json:"folders"`
 }
 
-// libraryName checks a library's name: Jellyfin makes a folder of it.
+// libraryName checks a library's name.
 func libraryName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	switch {
@@ -61,7 +58,7 @@ func libraryFolders(folders []string) ([]string, error) {
 			continue
 		}
 		if !strings.HasPrefix(f, "/") || len(f) > 4096 || strings.ContainsFunc(f, unicode.IsControl) {
-			return nil, Problem("Folders are full paths, as Jellyfin sees them, such as /media/films.")
+			return nil, Problem("Folders are full paths, as Overfin sees them, such as /media/films.")
 		}
 		if f = path.Clean(f); !slices.Contains(out, f) {
 			out = append(out, f)
@@ -73,8 +70,8 @@ func libraryFolders(folders []string) ([]string, error) {
 	return out, nil
 }
 
-// upstreamProblem answers an error from Jellyfin's side: in plain words when it
-// is, otherwise logged.
+// upstreamProblem answers an error: in plain words when it is one
+// (Problem), otherwise logged.
 func (p *Panel) upstreamProblem(w http.ResponseWriter, err error, what string) {
 	var plain Problem
 	if errors.As(err, &plain) {
@@ -82,7 +79,7 @@ func (p *Panel) upstreamProblem(w http.ResponseWriter, err error, what string) {
 		return
 	}
 	p.Logger.Error(what+" failed", "err", err)
-	writeJSON(w, http.StatusBadGateway, map[string]string{"type": "upstream", "detail": "Jellyfin didn't do it; Overfin's log says why"})
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "internal", "detail": "It failed; Overfin's log says why"})
 }
 
 func (p *Panel) libraries(w http.ResponseWriter, r *http.Request, s *session) {

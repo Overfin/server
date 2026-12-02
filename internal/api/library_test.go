@@ -8,8 +8,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/jpeg"
 	"io"
 	"log/slog"
 	"net/http"
@@ -36,7 +34,6 @@ import (
 	"github.com/overfin/server/internal/identity"
 	"github.com/overfin/server/internal/identity/identitytest"
 	"github.com/overfin/server/internal/images"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/oidc"
 	"github.com/overfin/server/internal/pin"
 	"github.com/overfin/server/internal/playback"
@@ -61,184 +58,20 @@ const (
 	partnerToken = "partner-token"
 )
 
-// fakeJellyfin serves 7 movies and checks every call uses the service account's token.
+// fakeJellyfin is what tests give the server's fakes: the PGS track the
+// subtitle reader extracts (subtitle 4), and the stretches it read.
 type fakeJellyfin struct {
 	mu        sync.Mutex
-	badAuth   int
-	lastQury  url.Values
-	lastToken string         // the token of the last library call
-	pgs       []byte         // the PGS track it extracts (subtitle 4)
-	stretches []string       // subtitle stretches read: "track from to"
-	policy    map[string]any // the last policy set by the admin
-	// partnerSeesAll gives the second profile the same library as the
-	// first, instead of an empty one.
-	partnerSeesAll bool
-	users          map[string]string // created users: name -> ID (the first gets partnerJF)
-	segRanges      []string          // the Range headers of segment 0's fetches ("" for none)
-	ancestors      int               // the libraries of items asked
-	segStatus      int               // when set, what segment 0's fetch answers instead
+	pgs       []byte   // the PGS track it extracts (subtitle 4)
+	stretches []string // subtitle stretches read: "track from to"
 }
 
-// unindexedTag is the Primary image tag of items 7 (a song) and 8 (a film),
-// which Jellyfin has and the index doesn't.
+// unindexedTag is a Primary image tag of items 7 and 8, which the index
+// doesn't have.
 var unindexedTag = fmt.Sprintf("%032x", 0x7a9)
-
-// smallJPEG is a 4×4 JPEG, as Jellyfin sends images.
-func smallJPEG() []byte {
-	var b bytes.Buffer
-	jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, 4, 4)), nil)
-	return b.Bytes()
-}
 
 // tsSegment is Heat's delivery's first segment, as the fake serves it.
 const tsSegment = "TS-SEGMENT-ZERO-0123456789"
-
-func movie(i int) map[string]any {
-	return map[string]any{"Id": fmt.Sprintf("%032x", i+1), "Name": fmt.Sprintf("Movie %d", i), "Type": "Movie"}
-}
-
-func (f *fakeJellyfin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	authz := r.Header.Get("Authorization")
-	switch {
-	case r.URL.Path == "/Users/AuthenticateByName":
-		var in struct{ Username string }
-		json.NewDecoder(r.Body).Decode(&in)
-		id := f.users[in.Username]
-		if id == "" {
-			id = partnerJF
-		}
-		json.NewEncoder(w).Encode(map[string]any{"AccessToken": partnerToken, "User": map[string]string{"Id": id}})
-		return
-	case strings.Contains(authz, `Token="admin"`):
-		switch r.Method + " " + r.URL.Path {
-		case "POST /Users/New":
-			var in struct{ Name string }
-			json.NewDecoder(r.Body).Decode(&in)
-			if f.users == nil {
-				f.users = map[string]string{}
-			}
-			id := partnerJF
-			if len(f.users) > 0 {
-				id = fmt.Sprintf("%032x", 0xd0000+len(f.users))
-			}
-			f.users[in.Name] = id
-			json.NewEncoder(w).Encode(map[string]string{"Id": id})
-		default:
-			switch {
-			case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/Users/"):
-				json.NewEncoder(w).Encode(map[string]any{"Policy": map[string]any{"IsAdministrator": false}})
-			case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/Policy"):
-				f.policy = nil
-				json.NewDecoder(r.Body).Decode(&f.policy)
-				w.WriteHeader(http.StatusNoContent)
-			default:
-				w.WriteHeader(http.StatusNoContent)
-			}
-		}
-		return
-	case strings.Contains(authz, `Token="`+partnerToken+`"`) && !f.partnerSeesAll:
-		f.lastToken = partnerToken
-		if r.URL.Query().Get("userId") != partnerJF && r.URL.Path != "/UserViews" {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		json.NewEncoder(w).Encode(map[string]any{"Items": []any{}, "TotalRecordCount": 0})
-		return
-	case !strings.Contains(authz, `Token="`+token+`"`) && !(f.partnerSeesAll && strings.Contains(authz, `Token="`+partnerToken+`"`)):
-		f.badAuth++
-		w.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	f.lastToken = token
-	q := r.URL.Query()
-	f.lastQury = q
-	if q.Get("userId") != userJF && (!f.partnerSeesAll || q.Get("userId") != partnerJF) && !strings.HasPrefix(r.URL.Path, "/MediaSegments/") &&
-		!strings.HasPrefix(strings.ToLower(r.URL.Path), "/videos/") && !strings.Contains(r.URL.Path, "/Images/") {
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	switch {
-	case r.URL.Path == "/Items" && q.Has("ids"):
-		var items []map[string]any
-		for _, id := range strings.Split(q.Get("ids"), ",") {
-			n, _ := strconv.ParseInt(id, 16, 64)
-			if n > 1000 {
-				continue // hidden from this profile
-			}
-			items = append(items, movie(int(n)-1))
-		}
-		json.NewEncoder(w).Encode(map[string]any{"Items": items})
-	case r.URL.Path == "/Items" && q.Get("enableImages") == "false":
-		var items []map[string]any
-		for i := 0; i < 7; i++ {
-			items = append(items, map[string]any{"Id": fmt.Sprintf("%032x", i+1)})
-		}
-		json.NewEncoder(w).Encode(map[string]any{"Items": items})
-	case r.URL.Path == "/Items":
-		start, _ := strconv.Atoi(q.Get("startIndex"))
-		limit, _ := strconv.Atoi(q.Get("limit"))
-		var items []map[string]any
-		for i := start; i < 7 && i < start+limit; i++ {
-			items = append(items, movie(i))
-		}
-		json.NewEncoder(w).Encode(map[string]any{"Items": items, "TotalRecordCount": 7})
-	case r.URL.Path == "/Items/"+fmt.Sprintf("%032x", 3):
-		json.NewEncoder(w).Encode(movie(2))
-	case r.URL.Path == "/Items/"+fmt.Sprintf("%032x", 99):
-		json.NewEncoder(w).Encode(map[string]any{"Id": fmt.Sprintf("%032x", 99), "Type": "Person",
-			"Name": "Ada <b>Lovelace</b>", "Overview": "Wrote the first program.", "PremiereDate": "1815-12-10T00:00:00.0000000Z",
-			"EndDate": "1852-11-27T00:00:00.0000000Z", "ProviderIds": map[string]string{"Imdb": "nm0000001", "Evil": "x"},
-			"ImageTags": map[string]string{"Primary": fmt.Sprintf("%032x", 7)}})
-	case r.URL.Path == "/Items/"+fmt.Sprintf("%032x", 1):
-		json.NewEncoder(w).Encode(movie(0))
-	case r.URL.Path == "/Items/"+fmt.Sprintf("%032x", 7), r.URL.Path == "/Items/"+fmt.Sprintf("%032x", 8):
-		kind := map[bool]string{true: "Audio", false: "Movie"}[strings.HasSuffix(r.URL.Path, "7")]
-		json.NewEncoder(w).Encode(map[string]any{"Id": strings.TrimPrefix(r.URL.Path, "/Items/"), "Type": kind,
-			"ImageTags": map[string]string{"Primary": unindexedTag}})
-	case r.URL.Path == "/Items/"+fmt.Sprintf("%032x", 7)+"/Images/Primary/0", r.URL.Path == "/Items/"+fmt.Sprintf("%032x", 8)+"/Images/Primary/0":
-		w.Header().Set("Content-Type", "image/jpeg")
-		w.Write(smallJPEG())
-	case r.URL.Path == "/Videos/"+fmt.Sprintf("%032x", 1)+"/hls1/main/0.ts":
-		f.segRanges = append(f.segRanges, r.Header.Get("Range"))
-		if f.segStatus != 0 {
-			w.WriteHeader(f.segStatus)
-			io.WriteString(w, `{"secret":"/media/films/heat.mkv"}`)
-			return
-		}
-		w.Header().Set("Content-Type", "application/octet-stream") // never passed on as it is
-		http.ServeContent(w, r, "0.ts", time.Time{}, strings.NewReader(tsSegment))
-	case r.URL.Path == "/videos/"+fmt.Sprintf("%032x", 1)+"/hls1/main/0.mp4":
-		w.Header().Set("Content-Type", "video/mp4")
-		fmt.Fprint(w, "SEGMENT-ZERO")
-	case r.URL.Path == "/MediaSegments/"+fmt.Sprintf("%032x", 1):
-		json.NewEncoder(w).Encode(map[string]any{"Items": []map[string]any{
-			{"Type": "Intro", "StartTicks": 50000000, "EndTicks": 900000000},
-		}})
-	case r.URL.Path == "/UserViews":
-		// Two libraries: films (0xf1) and music (0xf2).
-		json.NewEncoder(w).Encode(map[string]any{"Items": []map[string]any{
-			{"Id": fmt.Sprintf("%032x", 0xf1), "Name": "Films", "Type": "CollectionFolder", "CollectionType": "movies"},
-			{"Id": fmt.Sprintf("%032x", 0xf2), "Name": "Music", "Type": "CollectionFolder", "CollectionType": "music"},
-		}})
-	case strings.HasPrefix(r.URL.Path, "/Items/") && strings.HasSuffix(r.URL.Path, "/Ancestors"):
-		// Items 6 and up are in the music library, the others in films.
-		f.ancestors++
-		n, _ := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/Items/"), "/Ancestors"), 16, 64)
-		lib := 0xf1
-		if n >= 6 {
-			lib = 0xf2
-		}
-		json.NewEncoder(w).Encode([]map[string]any{
-			{"Id": fmt.Sprintf("%032x", lib), "Type": "CollectionFolder"}, {"Id": fmt.Sprintf("%032x", 0xff), "Type": "AggregateFolder"},
-		})
-	case strings.HasPrefix(r.URL.Path, "/Items/"):
-		w.WriteHeader(http.StatusNotFound) // not visible to this user
-	default:
-		w.WriteHeader(http.StatusNotFound)
-	}
-}
 
 func newServer(t *testing.T) (*httptest.Server, *fakeJellyfin) {
 	return newServerLimited(t, 0)
@@ -325,20 +158,12 @@ type options struct {
 	maxBitrateKbps int
 	// previews, when set, makes the seek-bar previews Overfin keeps.
 	previews func(*store.Store) *previews.Keeper
-	// jellyfin, when set, is a real test Jellyfin in place of the fake.
-	jellyfin string
 }
 
 func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 	maxStreams := o.maxStreams
 	t.Helper()
 	fake := &fakeJellyfin{}
-	jfSrv := httptest.NewServer(fake)
-	t.Cleanup(jfSrv.Close)
-	jf, _ := jellyfin.New(jfSrv.URL, "test")
-	if o.jellyfin != "" {
-		jf, _ = jellyfin.New(o.jellyfin, "test")
-	}
 
 	box, _ := seal.New(bytes.Repeat([]byte{1}, 32))
 	dbFile := filepath.Join(t.TempDir(), "t.db")
@@ -422,7 +247,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 			*o.signIn = managed
 		}
 	}
-	lib := api.Library{Sessions: sessions, Provisioner: prov, Jellyfin: jf, CursorKey: []byte("cursor-key"), Logger: logger,
+	lib := api.Library{Sessions: sessions, Provisioner: prov, CursorKey: []byte("cursor-key"), Logger: logger,
 		Delivery: o.delivery, MaxBitrateKbps: o.maxBitrateKbps, CopyKey: []byte("copy-key")}
 	if o.tmdb != nil {
 		src := o.tmdb

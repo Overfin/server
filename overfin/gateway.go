@@ -28,8 +28,6 @@ import (
 	"github.com/overfin/server/internal/gpu"
 	"github.com/overfin/server/internal/identity"
 	"github.com/overfin/server/internal/images"
-	"github.com/overfin/server/internal/jellyfin"
-	"github.com/overfin/server/internal/jfsettings"
 	"github.com/overfin/server/internal/keys"
 	"github.com/overfin/server/internal/library"
 	"github.com/overfin/server/internal/mail"
@@ -46,12 +44,12 @@ import (
 	"github.com/overfin/server/internal/server"
 	"github.com/overfin/server/internal/site"
 	"github.com/overfin/server/internal/store"
-	"github.com/overfin/server/internal/takeover"
 	"github.com/overfin/server/internal/tmdb"
+	"github.com/overfin/server/internal/walk"
 )
 
 // shared is what lives for the whole run, across configuration reloads: the
-// database, the keys, the Jellyfin client, the image cache and the
+// database, the keys, the image cache and the
 // playbacks in progress.
 type shared struct {
 	logger *slog.Logger
@@ -59,19 +57,17 @@ type shared struct {
 	// moduleDBs are the modules' own databases, by module name.
 	moduleDBs map[string]*sql.DB
 	keys      *keys.Keys
-	jf        *jellyfin.Client
 	images    *images.Pipeline
 	previews  *previews.Keeper // nil unless Overfin makes previews itself
-	copies    *copies.Keeper   // nil unless Overfin runs next to its Jellyfin
-	marks     *marks.Keeper    // nil unless Overfin runs next to its Jellyfin
+	walker    *walk.Walker
+	maker     *delivery.OwnMaker // nil without the image's ffmpeg
+	copies    *copies.Keeper     // nil without the image's ffmpeg
+	marks     *marks.Keeper      // nil without the image's ffmpeg
 	// delivery carries out plays of the copy index's copies; nil with
 	// copies.
 	delivery *delivery.Executor
 	tickets  *playback.Tickets
 	// folders remembers which library items the index doesn't hold are in.
-	// jellyfinSaved: Jellyfin's settings are the setup page's, in the
-	// database, not the configuration's, so the panel may change them.
-	jellyfinSaved bool
 	// emails writes Overfin's emails, from its templates or the operator's.
 	emails *emails.Writer
 	// notices tells the operator about account events.
@@ -227,7 +223,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		e.OriginalFile = func() bool { return original }
 		exec = &e
 	}
-	lib := api.Library{Delivery: exec, MaxBitrateKbps: cfg.Limits.MaxBitrateKbps, Sessions: sessions, Provisioner: prov, Jellyfin: sh.jf, Images: sh.images, Previews: sh.previews, CursorKey: k.Cursor, CopyKey: k.CopyID,
+	lib := api.Library{Delivery: exec, MaxBitrateKbps: cfg.Limits.MaxBitrateKbps, Sessions: sessions, Provisioner: prov, Images: sh.images, Previews: sh.previews, CursorKey: k.Cursor, CopyKey: k.CopyID,
 		Titles: sh.titles, Texts: sh.texts, Searches: sh.searches, Lookups: sh.lookups, Logger: logger,
 		Interests: func(ctx context.Context) ([]store.ProfileTitle, error) { return interests(ctx, on, sh) }}
 	// The gateway's prefetch of new titles' artwork (backend only).
@@ -562,10 +558,6 @@ func (g *gateway) reload(getenv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	// Jellyfin saved by the setup page isn't in the file: it stays.
-	if cfg.Jellyfin.URL == "" {
-		cfg.Jellyfin.URL, cfg.Secrets.JellyfinAdminKey = g.cfg.Jellyfin.URL, g.cfg.Secrets.JellyfinAdminKey
-	}
 	if cfg, err = effective(context.Background(), cfg, g.sh.db, g.sh.logger); err != nil {
 		return err
 	}
@@ -588,101 +580,25 @@ func (g *gateway) Provisioner() *provision.Provisioner {
 	return newProvisioner(g.cfg, g.sh)
 }
 
-// Jellyfin is Jellyfin's address in effect, and whether the configuration
-// file sets it (then only the file changes it).
-func (g *gateway) Jellyfin() (url string, inFile bool) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.cfg.Jellyfin.URL, !g.sh.jellyfinSaved
-}
-
-// SetJellyfin changes the address Overfin reaches its Jellyfin at, tested
-// first and applied at once. Only the same server is accepted, answering to
-// Overfin's own key: another one isn't Overfin's (SECURITY.md rule 111).
-// Errors say what's wrong in plain words.
-func (g *gateway) SetJellyfin(ctx context.Context, url string) (string, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if !g.sh.jellyfinSaved {
-		return "", problem("Jellyfin is set in Overfin's configuration (its file, or OVERFIN_JELLYFIN_URL): change it there.")
-	}
-	url = strings.TrimRight(strings.TrimSpace(url), "/")
-	key := g.cfg.Secrets.JellyfinAdminKey
-	// The server's ID first: Overfin's key goes to no other server.
-	saved, err := g.sh.db.JellyfinServer(ctx)
-	if err != nil {
-		return "", err
-	}
-	found, err := testJellyfin(ctx, url, key, saved)
-	if err != nil {
-		return "", err
-	}
-	cfg := *g.cfg
-	cfg.Jellyfin.URL, cfg.Secrets.JellyfinAdminKey = url, key
-	b, err := build(&cfg, g.sh)
-	if err != nil {
-		return "", err
-	}
-	if err := g.sh.db.SetJellyfin(ctx, url, key, found.serverID); err != nil {
-		return "", err
-	}
-	if err := g.sh.jf.SetURL(url); err != nil {
-		return "", err
-	}
-	g.current.Store(b)
-	g.cfg = &cfg
-	g.sh.logger.Info("Jellyfin changed in the control panel", "jellyfin", url)
-	return found.summary, nil
-}
-
-// JellyfinAccess tells whether access to Jellyfin itself is open, and
-// since when.
-func (g *gateway) JellyfinAccess(ctx context.Context) (bool, time.Time, error) {
-	return g.sh.db.JellyfinAccess(ctx)
-}
-
-// SetJellyfinAccess opens access to Jellyfin itself, giving Overfin's
-// administrator account there a new password (returned, shown once, never
-// kept), or closes it: every administrator gets a password nobody knows
-// (SECURITY.md rule 112).
-func (g *gateway) SetJellyfinAccess(ctx context.Context, open bool) (name, password string, err error) {
-	a := g.adminAuth()
-	if open {
-		// Recorded open first: whatever fails after, the panel never says
-		// closed while it's open, and the password shown once isn't lost.
-		if err := g.sh.db.SetJellyfinAccess(ctx, true); err != nil {
-			return "", "", err
-		}
-		if name, password, err = takeover.OpenAccess(ctx, g.sh.jf, a); err != nil {
-			return "", "", forPage(err)
-		}
-		return name, password, nil
-	}
-	if err := takeover.CloseAccess(ctx, g.sh.jf, a); err != nil {
-		return "", "", forPage(err)
-	}
-	return "", "", g.sh.db.SetJellyfinAccess(ctx, false)
-}
-
-// adminAuth is the key Overfin made on its Jellyfin.
-func (g *gateway) adminAuth() jellyfin.Auth {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return jellyfin.Auth{Token: g.cfg.Secrets.JellyfinAdminKey, DeviceID: "overfin-admin"}
-}
-
 // Transcoding is the GPU family chosen, and its device.
 func (g *gateway) Transcoding(ctx context.Context) (family, device string, err error) {
 	return g.sh.db.Transcoding(ctx)
 }
 
-// TestTranscoding starts testing a GPU family on a few videos, in the
-// background: TranscodingTest says how it goes. The settings it tries are
-// put back after.
+// TestTranscoding starts testing a GPU family on a few videos of the
+// index, in the background: TranscodingTest says how it goes. Each has
+// its first seconds converted by Overfin's ffmpeg, as a play would be,
+// on that GPU.
 func (g *gateway) TestTranscoding(ctx context.Context, family, device string) error {
 	f, ok := gpu.Find(family)
 	if !ok {
 		return admin.Problem("Overfin doesn't know that GPU.")
+	}
+	if !f.Converts() {
+		return admin.Problem("Overfin converts video on NVIDIA GPUs and on the processor for now: this GPU makes seek-bar previews only.")
+	}
+	if g.sh.maker == nil {
+		return admin.Problem("Overfin converts no video here: its image's ffmpeg isn't there.")
 	}
 	if !g.gpuMu.TryLock() {
 		return admin.Problem("A test is running already.")
@@ -693,31 +609,57 @@ func (g *gateway) TestTranscoding(ctx context.Context, family, device string) er
 		defer g.gpuMu.Unlock()
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		defer cancel()
-		_, err := gpu.Test(ctx, g.sh.jf, g.adminAuth(), f, device, func(total int, done []gpu.Result) {
-			next := state
-			next.Total, next.Results = total, done
-			g.gpuTest.Store(&next)
-		})
-		final := *g.gpuTest.Load()
+		final := g.testGPU(ctx, f, func(next admin.GPUTest) { g.gpuTest.Store(&next) })
 		final.Running = false
-		var p gpu.Problem
-		switch {
-		case errors.As(err, &p):
-			final.Error = string(p)
-		case err != nil:
-			g.sh.logger.Error("testing a GPU failed", "err", err)
-			final.Error = "The test failed; Overfin's log says why."
-		}
 		g.gpuTest.Store(&final)
 	}()
 	return nil
 }
 
+// testGPU converts the first seconds of the index's test copies on
+// family f, saying each result as it comes.
+func (g *gateway) testGPU(ctx context.Context, f gpu.Family, progress func(admin.GPUTest)) admin.GPUTest {
+	state := *g.gpuTest.Load()
+	copies, err := g.sh.db.TestCopies(ctx)
+	switch {
+	case err != nil:
+		g.sh.logger.Error("testing a GPU failed", "err", err)
+		state.Error = "The test failed; Overfin's log says why."
+		return state
+	case len(copies) == 0:
+		state.Error = "There's nothing to test with yet: add a library with films or series first."
+		return state
+	}
+	state.Total = len(copies)
+	progress(state)
+	hw := hardwareOf(f)
+	for _, c := range copies {
+		r := gpu.Result{Kind: gpu.Kind(c.Facts.Video)}
+		name, took, reason, err := g.sh.maker.Try(ctx, c, hw)
+		r.Title = name
+		switch {
+		case err != nil:
+			r.Reason = "Overfin can't read this video now."
+			g.sh.logger.Warn("a GPU test couldn't read a video", "err", err)
+		case reason != "":
+			r.Reason = reason
+		default:
+			r.OK = true
+			if took > 0 {
+				r.Speed = gpu.Round(delivery.TestSeconds / took.Seconds())
+			}
+		}
+		state.Results = append(slices.Clone(state.Results), r)
+		progress(state)
+	}
+	return state
+}
+
 // TranscodingTest is how the last test went, or goes; nil before any.
 func (g *gateway) TranscodingTest() *admin.GPUTest { return g.gpuTest.Load() }
 
-// SetTranscoding saves the GPU family chosen and sets Jellyfin's
-// transcoding to it now; it's set back at every start too.
+// SetTranscoding saves the GPU family chosen: plays started from now on
+// use it.
 func (g *gateway) SetTranscoding(ctx context.Context, family, device string) error {
 	f, ok := gpu.Find(family)
 	if !ok {
@@ -727,13 +669,9 @@ func (g *gateway) SetTranscoding(ctx context.Context, family, device string) err
 		return admin.Problem("A test is running: wait for it.")
 	}
 	defer g.gpuMu.Unlock()
-	if err := g.sh.db.SetTranscoding(ctx, f.ID, device); err != nil {
-		return err
-	}
-	return g.applySettings(ctx)
+	return g.sh.db.SetTranscoding(ctx, f.ID, device)
 }
 
-// Previews is whether Overfin's Jellyfin makes seek-bar previews.
 // NowPlaying lists the live playbacks for the control panel.
 func (g *gateway) NowPlaying() ([]playback.Live, int) {
 	pb := g.current.Load().playback
@@ -748,18 +686,19 @@ func (g *gateway) EndPlaybacksOf(accountID, sessionID string) {
 	g.current.Load().playback.EndOf(accountID, sessionID)
 }
 
+// Previews is whether Overfin makes seek-bar previews.
 func (g *gateway) Previews(ctx context.Context) (bool, error) { return g.sh.db.Previews(ctx) }
 
-// SetPreviews saves whether Overfin's Jellyfin makes seek-bar previews, and
-// sets its libraries to it now; it's set back at every start too.
+// SetPreviews saves whether Overfin makes seek-bar previews; switched on,
+// they start now.
 func (g *gateway) SetPreviews(ctx context.Context, on bool) error {
 	if err := g.sh.db.SetPreviews(ctx, on); err != nil {
 		return err
 	}
 	if g.sh.previews != nil {
-		g.sh.previews.Wake() // Overfin's own: they start now, not at the next pass
+		g.sh.previews.Wake()
 	}
-	return g.applySettings(ctx)
+	return nil
 }
 
 // Marks is whether Overfin marks intros, recaps and end credits itself.
@@ -797,30 +736,6 @@ func (g *gateway) SetFederationUncallable(ctx context.Context, on bool) error {
 		return errors.New("federation needs the site's https address first")
 	}
 	return eng.SetUncallable(ctx, on)
-}
-
-// choices are the operator's, among the Jellyfin settings Overfin owns.
-func (g *gateway) choices(ctx context.Context) (jfsettings.Choices, error) {
-	family, device, err := g.sh.db.Transcoding(ctx)
-	if err != nil {
-		return jfsettings.Choices{}, err
-	}
-	previews, err := g.sh.db.Previews(ctx)
-	return jfsettings.Choices{Transcoding: transcodingSettings(family, device), Previews: previews, OwnPreviews: ownPreviews()}, err
-}
-
-// applySettings sets back the Jellyfin settings Overfin owns, with the
-// operator's choices, and logs each it changed.
-func (g *gateway) applySettings(ctx context.Context) error {
-	c, err := g.choices(ctx)
-	if err != nil {
-		return err
-	}
-	changes, err := jfsettings.Apply(ctx, g.sh.jf, g.adminAuth(), c)
-	for _, c := range changes {
-		g.sh.logger.Info("a Jellyfin setting was set to Overfin's", "change", c.String())
-	}
-	return err
 }
 
 // source is where TMDB's data comes from: TMDB itself, with the operator's
@@ -1003,15 +918,12 @@ func (g *gateway) SetFeatures(ctx context.Context, f config.Features) error {
 }
 
 // restartOnly lists the settings that differ between old and new but can't
-// change while running: the address Overfin listens on, its database, the
-// Jellyfin server its playbacks run on, and the key its data is sealed with.
+// change while running: the address Overfin listens on, its database, and
+// the key its data is sealed with.
 func restartOnly(old, new *config.Config) []string {
 	var changed []string
 	if old.Storage.Path != new.Storage.Path {
 		changed = append(changed, "storage.path")
-	}
-	if old.Jellyfin.URL != new.Jellyfin.URL {
-		changed = append(changed, "jellyfin.url")
 	}
 	if old.Admin != new.Admin {
 		changed = append(changed, "admin")

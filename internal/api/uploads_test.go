@@ -19,8 +19,7 @@ import (
 // and is served only to profiles that may see the title.
 func TestUploadedArtwork(t *testing.T) {
 	var st *store.Store
-	srv, fake := newServerWith(t, options{store: &st})
-	fake.partnerSeesAll = true
+	srv, _ := newServerWith(t, options{store: &st})
 	ctx := context.Background()
 	films, music := fmt.Sprintf("%032x", 0xf1), fmt.Sprintf("%032x", 0xf2)
 	st.PutCatalog(ctx, []store.CatalogItem{

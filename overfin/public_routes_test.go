@@ -15,7 +15,6 @@ import (
 	"github.com/overfin/server/api"
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/images"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/keys"
 	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/seal"
@@ -57,8 +56,7 @@ path = "` + dbPath + `"
 	defer db.Close()
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	jf, _ := jellyfin.New(cfg.Jellyfin.URL, "test")
-	sh := &shared{logger: logger, db: db, keys: k, jf: jf, images: images.New(1 << 20), tickets: playback.NewTickets(time.Hour)}
+	sh := &shared{logger: logger, db: db, keys: k, images: images.New(1 << 20), tickets: playback.NewTickets(time.Hour)}
 	if _, err := newGateway(cfgPath, cfg, sh); err != nil {
 		t.Fatal(err)
 	}

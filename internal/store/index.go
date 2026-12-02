@@ -241,32 +241,26 @@ func (s *Store) RemoveLibraryFiles(ctx context.Context, library string) error {
 	return err
 }
 
-// ItemIndexFiles are an item's files, by path, with what Jellyfin knows
-// of each (none when it doesn't know the file).
-func (s *Store) ItemIndexFiles(ctx context.Context, itemID string) (map[string]IndexFile, map[string]JellyfinFile, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT f.path, f.library_id, f.title, f.size, f.modified, coalesce(f.fingerprint, ''), f.item_id,
-		f.source_id, f.added_at, f.subtitles, j.item_id, j.source_id, j.file FROM index_files f LEFT JOIN jellyfin_files j ON j.path = f.path
-		WHERE f.item_id = ?`, itemID)
+// ItemIndexFiles are an item's files, by path.
+func (s *Store) ItemIndexFiles(ctx context.Context, itemID string) (map[string]IndexFile, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT path, library_id, title, size, modified, coalesce(fingerprint, ''), item_id,
+		source_id, added_at, subtitles FROM index_files WHERE item_id = ?`, itemID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer rows.Close()
-	files, jf := map[string]IndexFile{}, map[string]JellyfinFile{}
+	files := map[string]IndexFile{}
 	for rows.Next() {
 		var f IndexFile
 		var mod, added int64
-		var jItem, jSource, jFile, subs sql.NullString
-		if err := rows.Scan(&f.Path, &f.Library, &f.Title, &f.Size, &mod, &f.Fingerprint, &f.ItemID, &f.SourceID, &added, &subs,
-			&jItem, &jSource, &jFile); err != nil {
-			return nil, nil, err
+		var subs sql.NullString
+		if err := rows.Scan(&f.Path, &f.Library, &f.Title, &f.Size, &mod, &f.Fingerprint, &f.ItemID, &f.SourceID, &added, &subs); err != nil {
+			return nil, err
 		}
 		f.Modified, f.AddedAt, f.Subtitles = time.Unix(mod, 0), time.Unix(added, 0), scanSubtitles(subs)
 		files[f.Path] = f
-		if jItem.Valid {
-			jf[f.Path] = JellyfinFile{Path: f.Path, ItemID: jItem.String, SourceID: jSource.String, File: json.RawMessage(jFile.String)}
-		}
 	}
-	return files, jf, rows.Err()
+	return files, rows.Err()
 }
 
 // VersionFile is the path of an item's version (its file), and its
@@ -279,69 +273,6 @@ func (s *Store) VersionFile(ctx context.Context, itemID, sourceID string) (strin
 		return "", false, nil
 	}
 	return path, err == nil, err
-}
-
-// ---- Jellyfin's view, for its transcoder -------------------------------------
-
-// JellyfinFile is a file as Jellyfin knows it: its item and version
-// there, and Jellyfin's view of it (its streams, as Jellyfin numbers
-// them), as JSON.
-type JellyfinFile struct {
-	Path             string
-	ItemID, SourceID string
-	File             json.RawMessage
-}
-
-// SetJellyfinFiles replaces what Jellyfin knows of the files.
-func (s *Store) SetJellyfinFiles(ctx context.Context, files []JellyfinFile) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM jellyfin_files`); err != nil {
-		return err
-	}
-	for _, f := range files {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO jellyfin_files (path, item_id, source_id, file) VALUES (?, ?, ?, ?)
-			ON CONFLICT (path) DO NOTHING`, f.Path, f.ItemID, f.SourceID, string(f.File)); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-// JellyfinFiles are what Jellyfin knows of the files, by path.
-func (s *Store) JellyfinFiles(ctx context.Context) (map[string]JellyfinFile, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT path, item_id, source_id, file FROM jellyfin_files`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]JellyfinFile{}
-	for rows.Next() {
-		var f JellyfinFile
-		var file string
-		if err := rows.Scan(&f.Path, &f.ItemID, &f.SourceID, &file); err != nil {
-			return nil, err
-		}
-		f.File = json.RawMessage(file)
-		out[f.Path] = f
-	}
-	return out, rows.Err()
-}
-
-// JellyfinVersion is Jellyfin's item and version for an item's version
-// (by its file's path), for Jellyfin's transcoder; false when Jellyfin
-// doesn't know the file (yet).
-func (s *Store) JellyfinVersion(ctx context.Context, itemID, sourceID string) (string, string, bool, error) {
-	var item, source string
-	err := s.read.QueryRowContext(ctx, `SELECT j.item_id, j.source_id FROM index_files f JOIN jellyfin_files j ON j.path = f.path
-		WHERE f.item_id = ? AND f.source_id = ? ORDER BY f.path LIMIT 1`, itemID, sourceID).Scan(&item, &source)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", false, nil
-	}
-	return item, source, err == nil, err
 }
 
 // IndexedItem is an item as the index has it now: what a rebuild keeps

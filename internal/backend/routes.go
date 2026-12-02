@@ -1,3 +1,5 @@
+// Package backend is Overfin's backend: the part that runs next to the
+// media, in the overfin-backend image, with ffmpeg.
 package backend
 
 import (
@@ -5,6 +7,9 @@ import (
 	"net/http"
 	"strconv"
 )
+
+// Version is the backend's version, set at build time.
+var Version = "dev"
 
 // maxSpeedBytes bounds one speed measurement.
 const maxSpeedBytes = 10 << 30

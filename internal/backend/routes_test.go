@@ -1,15 +1,11 @@
 package backend
 
 import (
-	"context"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // What the backend answers its gateway: its version; a stream of zeros
@@ -48,37 +44,5 @@ func TestLinkRoutes(t *testing.T) {
 	res, _ := http.Post(srv.URL+"/link/v1/status", "text/plain", nil)
 	if res.StatusCode != 405 {
 		t.Errorf("a POST: %d", res.StatusCode)
-	}
-}
-
-// Jellyfin is up only once its /health says "Healthy": its temporary
-// server's "Degraded", and the 503 while it loads, are waited through;
-// the wait ends with its context.
-func TestWaitHealthy(t *testing.T) {
-	var asks atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch asks.Add(1) {
-		case 1:
-			io.WriteString(w, "Degraded")
-		case 2:
-			w.WriteHeader(503)
-			io.WriteString(w, "Healthy")
-		default:
-			io.WriteString(w, "Healthy\n")
-		}
-	}))
-	defer srv.Close()
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := WaitHealthy(ctx, srv.URL, logger); err != nil || asks.Load() != 3 {
-		t.Errorf("%v after %d asks", err, asks.Load())
-	}
-	never := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "Degraded") }))
-	defer never.Close()
-	short, cancel2 := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-	defer cancel2()
-	if err := WaitHealthy(short, never.URL, logger); err != context.DeadlineExceeded {
-		t.Errorf("never healthy: %v", err)
 	}
 }

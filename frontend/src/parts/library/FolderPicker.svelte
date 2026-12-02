@@ -1,4 +1,4 @@
-<!-- Browses folders as Jellyfin sees them, and picks one, in a window of
+<!-- Browses folders as Overfin sees them, and picks one, in a window of
      its own (over the library's). -->
 <script lang="ts">
   import { Modal, toast } from '@overfin/ui';
@@ -26,7 +26,7 @@
   open('');
 </script>
 
-<Modal title="Add a folder" description="As Jellyfin sees it: type a path, or open folders from here." {close}>
+<Modal title="Add a folder" description="As Overfin sees it: type a path, or open folders from here." {close}>
   {#if shown}
     {@const d = shown}
     <div class="row">
@@ -38,7 +38,7 @@
       {#if d.parent !== ''}
         <li><a href="#up" onclick={(e) => { e.preventDefault(); open(d.parent); }}>↑ Up</a></li>
       {/if}
-      <!-- At the top, Jellyfin's drives and mounts ("/", "/media"): whole paths. -->
+      <!-- At the top, the drives and mounts ("/", "/media"): whole paths. -->
       {#each d.folders as f (f)}
         <li><Icon paths={icons.folder} /><a href="#open" class="mono" onclick={(e) => { e.preventDefault(); open(f); }}>{d.path ? f.split('/').pop() : f}</a></li>
       {/each}

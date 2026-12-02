@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/lang"
+	"github.com/overfin/server/internal/media"
 )
 
 // Roles of audio tracks besides the film's own sound.
@@ -40,7 +40,7 @@ type Track struct {
 
 // Read sorts a file's streams into the audio tracks and the subtitles the
 // player offers, and the forced subtitles it shows by itself.
-func Read(streams []jellyfin.MediaStream) (audio, subtitles, forced []Track) {
+func Read(streams []media.MediaStream) (audio, subtitles, forced []Track) {
 	for _, s := range streams {
 		switch s.Type {
 		case "Audio":
@@ -63,7 +63,7 @@ func Read(streams []jellyfin.MediaStream) (audio, subtitles, forced []Track) {
 
 // Audio is one audio stream as Read would list it, before any is merged:
 // its language with its region, its name, its role.
-func Audio(s jellyfin.MediaStream) Track {
+func Audio(s media.MediaStream) Track {
 	t := track(s)
 	t.Channels, t.Role = s.Channels, role(s)
 	return t
@@ -71,7 +71,7 @@ func Audio(s jellyfin.MediaStream) Track {
 
 // track is what audio and subtitles share: the language, its name, whether
 // it's the file's default.
-func track(s jellyfin.MediaStream) Track {
+func track(s media.MediaStream) Track {
 	language := lang.Tag(s.Language)
 	// A track Jellyfin found no language for may carry it as its title: a
 	// separate subtitle file named "Film.es-MX.srt" comes with no language
@@ -119,7 +119,7 @@ func region(language, title string) string {
 
 // role is what an audio track is for: the film's sound, a commentary, an
 // audio description.
-func role(s jellyfin.MediaStream) string {
+func role(s media.MediaStream) string {
 	switch {
 	case mentions(s.Title, "commentary", "commentaire", "comentario", "kommentar", "commento"):
 		return Commentary
@@ -209,7 +209,7 @@ const MaxLanguages = 12
 // then those of its main audio tracks and of its subtitles as Read lists
 // them (with a region when known, "fr-CA"; forced subtitles aside), each
 // once, at most MaxLanguages of each.
-func Languages(streams []jellyfin.MediaStream) (audioLanguages, audioTags, subtitleTags []string) {
+func Languages(streams []media.MediaStream) (audioLanguages, audioTags, subtitleTags []string) {
 	for _, s := range streams {
 		if l := lang.Base(s.Language); s.Type == "Audio" && l != "" && !slices.Contains(audioLanguages, l) &&
 			len(audioLanguages) < MaxLanguages {

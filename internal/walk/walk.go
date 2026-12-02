@@ -94,6 +94,8 @@ type Walker struct {
 	// unread are the titles, by library, the last walk couldn't read all
 	// of.
 	unread map[string]map[string]bool
+	// again asks for a whole walk now (Walk).
+	again bool
 }
 
 type seenFile struct {
@@ -143,7 +145,7 @@ func (w *Walker) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		full := w.clock().Sub(last) >= w.Every || (w.events != nil && w.events.overflowed())
+		full := w.clock().Sub(last) >= w.Every || (w.events != nil && w.events.overflowed()) || w.takeAgain()
 		var err error
 		if full {
 			err = w.walk(ctx)
@@ -186,6 +188,23 @@ func (w *Walker) Wake() {
 	case w.wake <- struct{}{}:
 	default:
 	}
+}
+
+// Walk has the walker walk every library's folders now: a library was
+// added, changed or removed.
+func (w *Walker) Walk() {
+	w.mu.Lock()
+	w.again = true
+	w.mu.Unlock()
+	w.Wake()
+}
+
+func (w *Walker) takeAgain() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	again := w.again
+	w.again = false
+	return again
 }
 
 func (w *Walker) pending() bool {

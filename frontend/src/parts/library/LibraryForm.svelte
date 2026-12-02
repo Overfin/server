@@ -1,5 +1,5 @@
 <!-- Adds a library (lib null) or changes one, in a window: its name, its
-     kind when it's new, and its folders, picked as Jellyfin sees them. -->
+     kind when it's new, and its folders, picked as Overfin sees them. -->
 <script lang="ts">
   import { FormModal, Field, toast } from '@overfin/ui';
   import { api } from '../../lib/api';
@@ -24,14 +24,14 @@
       toast(`${name} saved.`);
     } else {
       await api('POST', '/admin/api/libraries', { name, kind, folders });
-      toast(`${name} added; Jellyfin is reading it.`);
+      toast(`${name} added; Overfin is reading it.`);
     }
     saved();
   }
 </script>
 
 <FormModal title={lib ? `Edit ${lib.name}` : 'Add a library'} wide saveLabel={lib ? 'Save' : 'Add'} {save} {close}
-  description="Films and series go in libraries of their own. Folders are as Jellyfin sees them: in a container, its paths, not the host's.">
+  description="Films and series go in libraries of their own. Folders are as Overfin sees them: in a container, its paths, not the host's.">
   <div class="fields">
     <Field label="Name"><input bind:value={name} autocomplete="off" placeholder="Films" required /></Field>
     {#if !lib}

@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/overfin/server/internal/jellyfin"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/upstream"
 )
@@ -296,7 +296,7 @@ func (p *Pipeline) makeOriginal(ctx context.Context, ref TMDBRef, ladder []int, 
 }
 
 // download fetches a TMDB image at one of TMDB's sizes, as it is: at most
-// jellyfin.MaxImageBytes (ErrUnsafe beyond), ErrHidden when TMDB has none
+// media.MaxImageBytes (ErrUnsafe beyond), ErrHidden when TMDB has none
 // (404); any other answer is an error of the moment, not a refusal.
 func (p *Pipeline) download(ctx context.Context, ref TMDBRef, size string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tmdbImageBase+size+ref.Path, nil)
@@ -315,11 +315,11 @@ func (p *Pipeline) download(ctx context.Context, ref TMDBRef, size string) ([]by
 		}
 		return nil, fmt.Errorf("images: TMDB answered %d", res.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, jellyfin.MaxImageBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, media.MaxImageBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > jellyfin.MaxImageBytes {
+	if len(raw) > media.MaxImageBytes {
 		return nil, ErrUnsafe
 	}
 	return raw, nil

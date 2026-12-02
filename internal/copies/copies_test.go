@@ -19,7 +19,7 @@ import (
 	"github.com/msfp-io/msfp-go/describe"
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/files"
-	"github.com/overfin/server/internal/jellyfin"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
 )
@@ -55,8 +55,8 @@ func served(t *testing.T, c wire.Copy) wire.Copy {
 
 // Jellyfin's view of handmade-dv-atmos: a subtitle file beside it first
 // (index 0), the file's streams after it, the cover art as an image.
-func atmosFile() jellyfin.VideoFile {
-	return jellyfin.VideoFile{ItemID: "item", SourceID: "item", Container: "mkv", Parts: 1, Streams: []jellyfin.MediaStream{
+func atmosFile() media.VideoFile {
+	return media.VideoFile{ItemID: "item", SourceID: "item", Container: "mkv", Parts: 1, Streams: []media.MediaStream{
 		{Index: 0, Type: "Subtitle", Codec: "srt", Language: "spa", IsExternal: true, IsTextSubtitleStream: true},
 		{Index: 1, Type: "Video", Codec: "hevc", Width: 3840, Height: 2160},
 		{Index: 2, Type: "Audio", Codec: "eac3", Language: "eng"},
@@ -136,7 +136,7 @@ func TestMinimal(t *testing.T) {
 		t.Error("a minimal copy could play as it is")
 	}
 	// Nothing read yet: still a copy, of the container's type.
-	c, _ = Minimal(jellyfin.VideoFile{Container: "mp4", Size: 1})
+	c, _ = Minimal(media.VideoFile{Container: "mp4", Size: 1})
 	if c = served(t, c); c.MediaType != "video/mp4" || len(c.AudioTracks) != 0 {
 		t.Errorf("nothing known: %+v", c)
 	}
@@ -193,9 +193,9 @@ func TestKeepable(t *testing.T) {
 	}
 }
 
-type fakeFiles []jellyfin.VideoFile
+type fakeFiles []media.VideoFile
 
-func (f fakeFiles) list(_ context.Context, each func(jellyfin.VideoFile) bool) error {
+func (f fakeFiles) list(_ context.Context, each func(media.VideoFile) bool) error {
 	for _, v := range f {
 		if !each(v) {
 			break
@@ -245,11 +245,11 @@ func keeperSetupN(t *testing.T, films int) (*Keeper, *store.Store, string) {
 	if err := db.RefreshTitleKeys(ctx); err != nil {
 		t.Fatal(err)
 	}
-	media := filepath.Join(dir, "media")
+	mediaDir := filepath.Join(dir, "media")
 	k := &Keeper{DB: db, CopyKey: bytes.Repeat([]byte{1}, 32), EtagKey: bytes.Repeat([]byte{2}, 32), Every: time.Hour,
 		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Libraries: func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{media}), nil }}
-	return k, db, media
+		Libraries: func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{mediaDir}), nil }}
+	return k, db, mediaDir
 }
 
 // copyIDOf is the copy ID of the file at path, from its fingerprint.
@@ -271,8 +271,8 @@ func copyIDOf(t *testing.T, k *Keeper, path string) string {
 // 4K), not the same bytes: two copies, neither dropped.
 func TestSamePathTwoLibraries(t *testing.T) {
 	ctx := context.Background()
-	k, db, media := keeperSetup(t)
-	hd, uhd := filepath.Join(media, "films"), filepath.Join(media, "films-4k")
+	k, db, mediaDir := keeperSetup(t)
+	hd, uhd := filepath.Join(mediaDir, "films"), filepath.Join(mediaDir, "films-4k")
 	write(t, filepath.Join(hd, "A (2001)", "a.mkv"), []byte("film a"))
 	write(t, filepath.Join(uhd, "A (2001)", "a.mkv"), []byte("film a in 4k"))
 	k.Libraries = func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{hd, uhd}), nil }
@@ -298,8 +298,8 @@ func TestSamePathTwoLibraries(t *testing.T) {
 // to it, its handle the bare copy ID.
 func TestSameFileTwoLibraries(t *testing.T) {
 	ctx := context.Background()
-	k, db, media := keeperSetup(t)
-	hd, uhd := filepath.Join(media, "films"), filepath.Join(media, "more")
+	k, db, mediaDir := keeperSetup(t)
+	hd, uhd := filepath.Join(mediaDir, "films"), filepath.Join(mediaDir, "more")
 	write(t, filepath.Join(hd, "A (2001)", "a.mkv"), []byte("the same film"))
 	write(t, filepath.Join(uhd, "B", "a.mkv"), []byte("the same film"))
 	if err := os.MkdirAll(filepath.Join(uhd, "A"), 0o700); err != nil {
@@ -397,28 +397,28 @@ func changes(t *testing.T, db *store.Store) int64 {
 // added shapes it again, unprobed; a file gone loses its copy.
 func TestKeeperPass(t *testing.T) {
 	ctx := context.Background()
-	k, db, media := keeperSetup(t)
-	outside := filepath.Join(filepath.Dir(media), "secret.mkv")
+	k, db, mediaDir := keeperSetup(t)
+	outside := filepath.Join(filepath.Dir(mediaDir), "secret.mkv")
 	write(t, outside, []byte("secret"))
-	write(t, filepath.Join(media, "a.mkv"), []byte("film a"))
-	write(t, filepath.Join(media, "b.mkv"), []byte("film b"))
-	write(t, filepath.Join(media, "alt.mkv"), []byte("second version"))
-	if err := os.Symlink(outside, filepath.Join(media, "link.mkv")); err != nil {
+	write(t, filepath.Join(mediaDir, "a.mkv"), []byte("film a"))
+	write(t, filepath.Join(mediaDir, "b.mkv"), []byte("film b"))
+	write(t, filepath.Join(mediaDir, "alt.mkv"), []byte("second version"))
+	if err := os.Symlink(outside, filepath.Join(mediaDir, "link.mkv")); err != nil {
 		t.Fatal(err)
 	}
 	atmos := atmosFile()
 	list := fakeFiles{
-		{ItemID: id(0), SourceID: id(0), Path: filepath.Join(media, "a.mkv"), Container: "mkv", Size: 6, Parts: 1},
-		{ItemID: id(0), SourceID: id(2), Path: filepath.Join(media, "alt.mkv"), Container: "mp4", Parts: 1},
-		{ItemID: id(1), SourceID: id(1), Path: filepath.Join(media, "b.mkv"), Container: "mkv", Streams: atmos.Streams, Parts: 1},
-		{ItemID: id(2), SourceID: id(2), Path: filepath.Join(media, "alt.mkv"), Container: "mp4", Parts: 1},
-		{ItemID: id(3), SourceID: id(3), Path: filepath.Join(media, "link.mkv"), Container: "mkv", Parts: 1},
+		{ItemID: id(0), SourceID: id(0), Path: filepath.Join(mediaDir, "a.mkv"), Container: "mkv", Size: 6, Parts: 1},
+		{ItemID: id(0), SourceID: id(2), Path: filepath.Join(mediaDir, "alt.mkv"), Container: "mp4", Parts: 1},
+		{ItemID: id(1), SourceID: id(1), Path: filepath.Join(mediaDir, "b.mkv"), Container: "mkv", Streams: atmos.Streams, Parts: 1},
+		{ItemID: id(2), SourceID: id(2), Path: filepath.Join(mediaDir, "alt.mkv"), Container: "mp4", Parts: 1},
+		{ItemID: id(3), SourceID: id(3), Path: filepath.Join(mediaDir, "link.mkv"), Container: "mkv", Parts: 1},
 	}
 	k.Files = list.list
 
 	// b's file was read before (an import, a twin): its probe is kept.
 	libs, _ := k.Libraries(ctx)
-	bf, err := libs.Open(filepath.Join(media, "b.mkv"))
+	bf, err := libs.Open(filepath.Join(mediaDir, "b.mkv"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func TestKeeperPass(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, ok, _ := db.CopyOf(ctx, id(0), id(0))
-	if !ok || !a.Minimal || a.CopyID != copyIDOf(t, k, filepath.Join(media, "a.mkv")) || a.ETag == "" || a.Facts.MediaType != "video/matroska" {
+	if !ok || !a.Minimal || a.CopyID != copyIDOf(t, k, filepath.Join(mediaDir, "a.mkv")) || a.ETag == "" || a.Facts.MediaType != "video/matroska" {
 		t.Errorf("a's minimal copy: %+v %v", a, ok)
 	}
 	if _, ok, _ := db.CopyOf(ctx, id(3), id(3)); ok {
@@ -446,7 +446,7 @@ func TestKeeperPass(t *testing.T) {
 	if _, ok, _ := db.CopyOf(ctx, id(0), id(2)); ok {
 		t.Error("an alternate version kept under its film too")
 	}
-	if alt, ok, _ := db.CopyOf(ctx, id(2), id(2)); !ok || alt.CopyID != copyIDOf(t, k, filepath.Join(media, "alt.mkv")) {
+	if alt, ok, _ := db.CopyOf(ctx, id(2), id(2)); !ok || alt.CopyID != copyIDOf(t, k, filepath.Join(mediaDir, "alt.mkv")) {
 		t.Error("the alternate version's own copy missing")
 	}
 	b, ok, _ := db.CopyOf(ctx, id(1), id(1))
@@ -467,7 +467,7 @@ func TestKeeperPass(t *testing.T) {
 	}
 
 	// A second subtitle file beside b: shaped again, not probed.
-	list[2].Streams = append(slices.Clone(list[2].Streams), jellyfin.MediaStream{Index: 10, Type: "Subtitle", Codec: "ass",
+	list[2].Streams = append(slices.Clone(list[2].Streams), media.MediaStream{Index: 10, Type: "Subtitle", Codec: "ass",
 		Language: "ita", IsExternal: true})
 	if err := k.pass(ctx); err != nil {
 		t.Fatal(err)
@@ -483,9 +483,9 @@ func TestKeeperPass(t *testing.T) {
 	// a renamed and moved to another folder: the same copy ID, no change
 	// of its title.
 	head = changes(t, db)
-	moved := filepath.Join(media, "elsewhere", "renamed.mkv")
+	moved := filepath.Join(mediaDir, "elsewhere", "renamed.mkv")
 	os.MkdirAll(filepath.Dir(moved), 0o700)
-	os.Rename(filepath.Join(media, "a.mkv"), moved)
+	os.Rename(filepath.Join(mediaDir, "a.mkv"), moved)
 	list[0].Path = moved
 	if err := k.pass(ctx); err != nil {
 		t.Fatal(err)
@@ -515,8 +515,8 @@ func TestKeeperPass(t *testing.T) {
 
 	// The alternate version's file replaced by a link out of the
 	// libraries: never read, its copy goes.
-	os.Remove(filepath.Join(media, "alt.mkv"))
-	if err := os.Symlink(outside, filepath.Join(media, "alt.mkv")); err != nil {
+	os.Remove(filepath.Join(mediaDir, "alt.mkv"))
+	if err := os.Symlink(outside, filepath.Join(mediaDir, "alt.mkv")); err != nil {
 		t.Fatal(err)
 	}
 	if err := k.pass(ctx); err != nil {
@@ -541,10 +541,10 @@ func TestKeeperPass(t *testing.T) {
 // lately, nor one read by this Version.
 func TestRefresh(t *testing.T) {
 	ctx := context.Background()
-	k, db, media := keeperSetup(t)
+	k, db, mediaDir := keeperSetup(t)
 	k.Prober = &describe.Prober{} // never run here
-	write(t, filepath.Join(media, "a.mkv"), []byte("film a"))
-	v := version{f: jellyfin.VideoFile{ItemID: id(0), SourceID: id(0), Container: "mkv", Parts: 1}, fingerprint: "6-" + strings.Repeat("a", 32),
+	write(t, filepath.Join(mediaDir, "a.mkv"), []byte("film a"))
+	v := version{f: media.VideoFile{ItemID: id(0), SourceID: id(0), Container: "mkv", Parts: 1}, fingerprint: "6-" + strings.Repeat("a", 32),
 		copyID: CopyID(k.CopyKey, "6-"+strings.Repeat("a", 32)), size: 6, mod: 1}
 	need := func(failed map[string]bool) bool {
 		t.Helper()
@@ -590,7 +590,7 @@ func TestRefresh(t *testing.T) {
 	}
 }
 
-// With ffprobe and the test media (COPIES_MEDIA, a folder of
+// With ffprobe and the test mediaDir (COPIES_MEDIA, a folder of
 // msfp-tests/describe's files): files are probed, the new ones first,
 // their probes kept without paths; a file ffprobe can't read waits.
 func TestKeeperProbes(t *testing.T) {
@@ -603,20 +603,20 @@ func TestKeeperProbes(t *testing.T) {
 		t.Skip("no ffprobe")
 	}
 	ctx := context.Background()
-	k, db, media := keeperSetup(t)
+	k, db, mediaDir := keeperSetup(t)
 	k.Prober = &describe.Prober{FFprobe: ffprobe, Frames: true}
 	for n, name := range []string{"hevc-hdr10.mkv", "h264-aac.mp4", "playlist.mkv"} {
 		b, err := os.ReadFile(filepath.Join(src, name))
 		if err != nil {
 			t.Skip(err)
 		}
-		write(t, filepath.Join(media, "Films", name), b)
+		write(t, filepath.Join(mediaDir, "Films", name), b)
 		_ = n
 	}
 	k.Files = fakeFiles{
-		{ItemID: id(0), SourceID: id(0), Path: filepath.Join(media, "Films", "hevc-hdr10.mkv"), Container: "mkv", Parts: 1},
-		{ItemID: id(1), SourceID: id(1), Path: filepath.Join(media, "Films", "h264-aac.mp4"), Container: "mp4", Parts: 1},
-		{ItemID: id(2), SourceID: id(2), Path: filepath.Join(media, "Films", "playlist.mkv"), Container: "mkv", Parts: 1},
+		{ItemID: id(0), SourceID: id(0), Path: filepath.Join(mediaDir, "Films", "hevc-hdr10.mkv"), Container: "mkv", Parts: 1},
+		{ItemID: id(1), SourceID: id(1), Path: filepath.Join(mediaDir, "Films", "h264-aac.mp4"), Container: "mp4", Parts: 1},
+		{ItemID: id(2), SourceID: id(2), Path: filepath.Join(mediaDir, "Films", "playlist.mkv"), Container: "mkv", Parts: 1},
 	}.list
 	if err := k.pass(ctx); err != nil {
 		t.Fatal(err)
@@ -628,7 +628,7 @@ func TestKeeperProbes(t *testing.T) {
 		}
 		served(t, c.Facts)
 		p, ok, _ := db.CopyProbeOf(ctx, c.Fingerprint)
-		if !ok || bytes.Contains(p.Raw, []byte(media)) || bytes.Contains(p.Raw, []byte("Films")) {
+		if !ok || bytes.Contains(p.Raw, []byte(mediaDir)) || bytes.Contains(p.Raw, []byte("Films")) {
 			t.Errorf("%s's kept probe: %v, or it names its path", item, ok)
 		}
 	}
@@ -685,10 +685,10 @@ func TestMinimalRange(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	k, db, media := keeperSetup(t)
-	write(t, filepath.Join(media, "hdr.mkv"), []byte("an hdr film"))
+	k, db, mediaDir := keeperSetup(t)
+	write(t, filepath.Join(mediaDir, "hdr.mkv"), []byte("an hdr film"))
 	f := atmosFile()
-	f.ItemID, f.SourceID, f.Path = id(0), id(0), filepath.Join(media, "hdr.mkv")
+	f.ItemID, f.SourceID, f.Path = id(0), id(0), filepath.Join(mediaDir, "hdr.mkv")
 	k.Files = fakeFiles{f}.list
 	if err := k.pass(ctx); err != nil {
 		t.Fatal(err)
@@ -719,12 +719,12 @@ func TestMinimalRange(t *testing.T) {
 // next pass reads nothing again.
 func TestKeeperKeyframes(t *testing.T) {
 	ctx := context.Background()
-	k, db, media := keeperSetup(t)
-	write(t, filepath.Join(media, "a.mkv"), []byte("film a"))
-	write(t, filepath.Join(media, "b.mkv"), []byte("film b"))
+	k, db, mediaDir := keeperSetup(t)
+	write(t, filepath.Join(mediaDir, "a.mkv"), []byte("film a"))
+	write(t, filepath.Join(mediaDir, "b.mkv"), []byte("film b"))
 	k.Files = fakeFiles{
-		{ItemID: id(0), SourceID: id(0), Path: filepath.Join(media, "a.mkv"), Container: "mkv", Parts: 1},
-		{ItemID: id(1), SourceID: id(1), Path: filepath.Join(media, "b.mkv"), Container: "mkv", Parts: 1},
+		{ItemID: id(0), SourceID: id(0), Path: filepath.Join(mediaDir, "a.mkv"), Container: "mkv", Parts: 1},
+		{ItemID: id(1), SourceID: id(1), Path: filepath.Join(mediaDir, "b.mkv"), Container: "mkv", Parts: 1},
 	}.list
 	asked := 0
 	k.Keyframes = func(_ context.Context, file io.ReaderAt, size int64) ([]int64, error) {
@@ -741,7 +741,7 @@ func TestKeeperKeyframes(t *testing.T) {
 	}
 	fpOf := func(name string) string {
 		libs, _ := k.Libraries(ctx)
-		f, _ := libs.Open(filepath.Join(media, name))
+		f, _ := libs.Open(filepath.Join(mediaDir, name))
 		defer f.Close()
 		fp, _ := files.Fingerprint(f)
 		return fp

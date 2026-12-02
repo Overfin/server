@@ -12,7 +12,7 @@ import (
 const childEnv = "OVERFIN_BACKEND_CHILD"
 
 // Init is what the backend does as the container's first process: the
-// processes Jellyfin leaves behind (an ffmpeg after a crash) become that
+// processes left behind (an ffmpeg whose parent ended) become that
 // process's children, and it must reap them. So it starts the backend
 // itself as its only child, passes it the signals that stop it, reaps
 // every child that ends, and exits with the backend's status. It returns

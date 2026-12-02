@@ -203,9 +203,9 @@ func (sh *shared) openEngine(cfg *config.Config, address string) (*msfp.Engine, 
 }
 
 // peerEncoders are what the engine lets paired servers ask a transcode
-// to (MSFP playback section 2.7): every codec Overfin's plugin can be
-// asked for, and HDR kept. The engine reads them once, as it opens, often
-// before Jellyfin answers; what this server can make now is checked at
+// to (MSFP playback section 2.7): every codec Overfin's ffmpeg can be
+// asked for, and HDR kept. The engine reads them once, as it opens; what
+// this server can make now is checked at
 // each play by the executor, which refuses the rest (409
 // delivery-refused, as the engine would).
 func (sh *shared) peerEncoders() msfp.Encoders {

@@ -1,9 +1,7 @@
 <!-- Overfin's first-run setup wizard: one step per screen, each saved as
      it's done, with Back and Next. The steps come from the server: those
-     with something to ask, in order. A Jellyfin someone else set up takes
-     two more rounds on its step: its administrator's login, then a
-     confirmation once the page shows what it holds. The server remembers
-     the steps done: reloaded, the page shows them as saved. -->
+     with something to ask, in order. The server remembers the steps done:
+     reloaded, the page shows them as saved. -->
 <script lang="ts">
   import { tick } from 'svelte';
   import { Progress, Status, ThemeSwitch } from '@overfin/ui';
@@ -12,16 +10,6 @@
     id: string;
     done: boolean;
     optional?: boolean;
-  }
-  interface Survey {
-    users?: string[];
-    libraries: number;
-  }
-  interface JellyfinAnswer {
-    done?: boolean;
-    summary?: string;
-    server: { id: string; name?: string; version: string };
-    survey?: Survey;
   }
 
   const skippedNames: Record<string, string> = { tmdb: 'TMDB' };
@@ -36,27 +24,16 @@
 
   // The steps' fields and what they said once saved.
   let language = $state('');
-  let url = $state('');
-  let jfUsername = $state('');
-  let jfPassword = $state('');
-  let dedicated = $state(false);
   let tmdbToken = $state('');
   let email = $state('');
   let password = $state('');
   let panelUser = $state('');
   let panelPassword = $state('');
   let notes = $state<Record<string, string>>({});
-  // The Jellyfin found: its administrator's login is asked, then (survey)
-  // what it holds is shown for confirmation.
-  let found = $state<JellyfinAnswer | null>(null);
-  // shown: the server shown for confirmation, once its administrator signed in.
-  let shown = $state<string | null>(null);
 
   const step = $derived(setup.steps[at]);
-  const confirming = $derived(step?.id === 'jellyfin' && !!found?.survey && !dedicated);
   const locked = $derived(!!step?.done && step.id !== 'done');
-  const nextLabel = $derived(!step ? 'Next' : step.id === 'done' ? 'Finish'
-    : step.id === 'jellyfin' && found?.survey ? 'Hand it over to Overfin' : 'Next');
+  const nextLabel = $derived(!step ? 'Next' : step.id === 'done' ? 'Finish' : 'Next');
 
   async function load() {
     try {
@@ -134,20 +111,6 @@
   // when its answer is worth reading first.
   const actions: Record<string, () => Promise<boolean | 'stay'>> = {
     language: async () => (await post('language', { language })) !== null,
-    jellyfin: async () => {
-      const ans: JellyfinAnswer | null = await post('jellyfin', {
-        url, username: jfUsername, password: jfPassword,
-        confirm: shown && dedicated ? shown : '',
-      });
-      if (!ans) return false;
-      if (!ans.done) {
-        jellyfinRound(ans);
-        return false;
-      }
-      found = null;
-      notes.jellyfin = ans.summary || '';
-      return 'stay';
-    },
     tmdb: async () => {
       if (!tmdbToken.trim()) {
         fail('Paste the token, or skip this step.');
@@ -178,28 +141,9 @@
     },
   };
 
-  // jellyfinRound shows what the server asks for next: its administrator's
-  // login, then what it holds.
-  function jellyfinRound(j: JellyfinAnswer) {
-    found = j;
-    if (j.survey) {
-      shown = j.server.id;
-      dedicated = false;
-      say('Check what it holds, then confirm.');
-    } else {
-      say('Sign in as its administrator.');
-    }
-  }
-
-  // Changing the address or the login starts the Jellyfin step over.
-  function resetJellyfin() {
-    shown = null;
-    if (found) found = { ...found, survey: undefined };
-  }
-
   async function next() {
     const s = step;
-    if (busy || confirming) return;
+    if (busy) return;
     if (s.done && s.id !== 'done') {
       show(at + 1);
       return;
@@ -260,33 +204,6 @@
             </select>
           </label>
         </div>
-      {:else if step.id === 'jellyfin'}
-        <div class="card-head"><div>
-          <h2>Jellyfin</h2>
-          <p>Overfin needs a Jellyfin of its own, on your media: it reads your files and streams them through it. A fresh one, Overfin sets up itself. One already set up, Overfin takes only if you hand it over.</p>
-        </div></div>
-        <div class="fields">
-          <label class="field full"><span>Jellyfin's address, as Overfin reaches it</span>
-            <input bind:value={url} oninput={resetJellyfin} disabled={locked} autocomplete="off" spellcheck="false" placeholder="http://jellyfin:8096" />
-            <span class="hint">Not localhost: in a container, that's Overfin itself.</span>
-          </label>
-        </div>
-        {#if found && !locked}
-          <p class="notice">{found.server.name ? `${found.server.name} (Jellyfin ${found.server.version})` : `This Jellyfin (${found.server.version})`} is already set up. To hand it over to Overfin, sign in as one of its administrators: Overfin uses this login once, to make a key of its own, and doesn't keep it.</p>
-          <div class="fields">
-            <label class="field"><span>Its administrator's username</span><input bind:value={jfUsername} oninput={resetJellyfin} autocomplete="off" spellcheck="false" /></label>
-            <label class="field"><span>Password</span><input type="password" bind:value={jfPassword} oninput={resetJellyfin} autocomplete="off" /></label>
-          </div>
-          {#if found.survey}
-            {@const users = found.survey.users || []}
-            <div class="notice warn">
-              <p>It holds <strong title={users.join(', ')}>{users.length === 1 ? '1 user' : `${users.length} users`}</strong> and <strong>{found.survey.libraries === 1 ? '1 library' : `${found.survey.libraries} libraries`}</strong>.</p>
-              <p>From now on, Overfin manages it: the settings it needs are its own, and changes made in Jellyfin itself may be undone. Don't hand over a Jellyfin people use directly.</p>
-              <label class="inline"><input type="checkbox" bind:checked={dedicated} /> This Jellyfin is dedicated to Overfin.</label>
-            </div>
-          {/if}
-        {/if}
-        {#if notes.jellyfin}<p class="notice">{notes.jellyfin}</p>{/if}
       {:else if step.id === 'tmdb'}
         <div class="card-head"><div>
           <h2>TMDB <span class="badge plain warn">Needed for now</span></h2>
@@ -346,7 +263,7 @@
       {#if at > 0}<button type="button" disabled={busy} onclick={() => { if (!busy && at > 0) show(at - 1); }}>Back</button>{/if}
       <Status text={status.text} kind={status.kind} />
       {#if step?.optional && !step.done}<button type="button" disabled={busy} onclick={skip}>Skip for now</button>{/if}
-      <button type="button" class="primary" disabled={busy || confirming || !step} onclick={next}>{nextLabel}</button>
+      <button type="button" class="primary" disabled={busy || !step} onclick={next}>{nextLabel}</button>
     </div>
   {/if}
 </main>

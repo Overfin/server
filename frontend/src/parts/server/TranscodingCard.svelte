@@ -1,6 +1,5 @@
-<!-- The GPU Jellyfin transcodes with: what each family decodes and
-     encodes, a test on a few of your own videos, and the choice, set back
-     at every start. -->
+<!-- The GPU Overfin converts videos with: what each family decodes and
+     encodes, a test on a few of your own videos, and the choice. -->
 <script lang="ts">
   import { Card, Badge, Field, Status, Busy, ask, toast } from '@overfin/ui';
   import { api } from '../../lib/api';
@@ -18,7 +17,7 @@
   let device = $state(t.device || t.defaultDevice);
   let results = $state<TranscodingTest | null>(null);
   // svelte-ignore state_referenced_locally
-  let st = $state<Line>({ text: t.family ? 'In use.' : 'Not chosen yet: Jellyfin keeps its own setting.', kind: '' });
+  let st = $state<Line>({ text: t.family ? 'In use.' : 'Not chosen yet: the processor converts.', kind: '' });
   let tested = '';
   const chosen = $derived(families.find((f) => f.id === choose));
   // svelte-ignore state_referenced_locally
@@ -32,7 +31,7 @@
       st = { text: 'Choose a GPU first.', kind: 'error' };
       return;
     }
-    st = { text: 'Testing on a few of your videos, each for up to 40 seconds. Meanwhile, new playbacks use the settings tested.', kind: '' };
+    st = { text: 'Converting the first 10 seconds of a few of your videos.', kind: '' };
     results = null;
     let r = await api<TranscodingTest>('POST', '/admin/api/transcoding/test', body());
     while (r.running) {
@@ -47,7 +46,7 @@
     }
     const list = r.results || [];
     const ok = list.every((x) => x.ok);
-    const slow = list.some((x) => x.ok && (x.speed < 1 || x.firstPicture > 5));
+    const slow = list.some((x) => x.ok && x.speed < 1);
     tested = ok ? choose + ' ' + device : '';
     st = { text: !ok ? 'It fails for some videos: the reasons are in the table.'
       : slow ? 'It works, but slowly for some videos: see the table.' : 'It works.', kind: ok && !slow ? 'ok' : 'error' };
@@ -61,11 +60,11 @@
     if (tested !== choose + ' ' + device && !(await ask('Use it without a test that worked? Playbacks may fail if it doesn\'t suit your GPU.', { yes: 'Use it' }))) return;
     await api('PUT', '/admin/api/transcoding', body());
     st = { text: 'In use.', kind: 'ok' };
-    toast('Jellyfin transcodes with it now.');
+    toast('New playbacks use it.');
   }
 </script>
 
-<Card title="Transcoding" description="The GPU Jellyfin converts videos with, when a device can't play them as they are. Test it on your own videos before using it.">
+<Card title="Transcoding" description="The GPU Overfin converts videos with, when a device can't play them as they are. Test it on your own videos before using it.">
   {#snippet badge()}
     {#if current}<Badge kind="ok">{current.vendor ? `${current.vendor} ${current.name}` : current.name}</Badge>{:else}<Badge kind="plain">Not chosen</Badge>{/if}
   {/snippet}
@@ -82,7 +81,7 @@
       </select>
     </Field>
     {#if chosen?.device}
-      <Field label="Device" hint={'The GPU\'s render device, as Jellyfin sees it; the first one is usually ' + t.defaultDevice + '.'}>
+      <Field label="Device" hint={'The GPU\'s render device, as Overfin sees it; the first one is usually ' + t.defaultDevice + '.'}>
         <input class="mono" bind:value={device} autocomplete="off" spellcheck="false" />
       </Field>
     {/if}
@@ -97,7 +96,7 @@
   {#if results}
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Video</th><th>Result</th><th class="num">First picture</th><th class="num">Speed</th></tr></thead>
+        <thead><tr><th>Video</th><th>Result</th><th class="num">Speed</th></tr></thead>
         <tbody>
           {#each results.results || [] as x, i (i)}
             <tr>
@@ -105,17 +104,16 @@
               <!-- A failure's reason gets the whole row. -->
               {#if x.ok}
                 <td>
-                  {#if x.speed < 1}<Badge kind="warn">Too slow</Badge>{:else if x.firstPicture > 5}<Badge kind="warn">Slow to start</Badge>{:else}<Badge kind="ok">Works</Badge>{/if}
+                  {#if x.speed < 1}<Badge kind="warn">Too slow</Badge>{:else}<Badge kind="ok">Works</Badge>{/if}
                 </td>
-                <td class="num">{x.firstPicture} s</td>
                 <td class="num">{x.speed}×</td>
               {:else}
-                <td colspan="3"><Badge kind="err">Fails</Badge><div class="hint">{x.reason}</div></td>
+                <td colspan="2"><Badge kind="err">Fails</Badge><div class="hint">{x.reason}</div></td>
               {/if}
             </tr>
           {/each}
           {#each Array.from({ length: Math.max(0, (results.total || 0) - (results.results || []).length) }) as _, i (i)}
-            <tr><td colspan="4" class="hint">{i === 0 ? 'Testing…' : 'Waiting…'}</td></tr>
+            <tr><td colspan="3" class="hint">{i === 0 ? 'Testing…' : 'Waiting…'}</td></tr>
           {/each}
         </tbody>
       </table>

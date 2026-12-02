@@ -118,6 +118,35 @@ func (s *Store) CopyOf(ctx context.Context, itemID, sourceID string) (c IndexedC
 	return c, err == nil, err
 }
 
+// TestCopies are copies for the control panel's GPU test: one H.264, one
+// HEVC 10-bit (HDR when the index has one), one AV1, as far as the index
+// has them; single files, read whole.
+func (s *Store) TestCopies(ctx context.Context) ([]IndexedCopy, error) {
+	const codec, depth, hdr = `json_extract(facts, '$.video.codec')`,
+		`coalesce(json_extract(facts, '$.video.bitDepth'), 8)`,
+		`(json_extract(facts, '$.video.colour.transfer') IN (16, 18) OR json_extract(facts, '$.video.dv') IS NOT NULL)`
+	var out []IndexedCopy
+	for _, kinds := range [][]string{
+		{codec + ` = 'h264'`},
+		{codec + ` = 'hevc' AND ` + depth + ` >= 10 AND ` + hdr, codec + ` = 'hevc' AND ` + depth + ` >= 10`, codec + ` = 'hevc'`},
+		{codec + ` = 'av1'`},
+	} {
+		for _, where := range kinds {
+			c, err := scanCopy(s.read.QueryRowContext(ctx, `SELECT `+copyColumns+` FROM catalog_copies
+				WHERE NOT minimal AND parts = 1 AND `+where+` ORDER BY copy_id LIMIT 1`))
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, c)
+			break
+		}
+	}
+	return out, nil
+}
+
 // ItemCopies are an item's copies, in their order; an episode a file
 // holds after its first has its file's (RealItem).
 func (s *Store) ItemCopies(ctx context.Context, itemID string) ([]IndexedCopy, error) {

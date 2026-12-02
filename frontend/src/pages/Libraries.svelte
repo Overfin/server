@@ -1,11 +1,10 @@
-<!-- Libraries: those of Overfin's own Jellyfin, with their folders as
-     Jellyfin sees them, and a scan on demand. -->
+<!-- Libraries: Overfin's, with their folders as Overfin sees them, and a
+     scan on demand. -->
 <script lang="ts">
   import { PageHead, Card, Badge, Busy, Notice, Loading, ask, toast } from '@overfin/ui';
   import { api } from '../lib/api';
   import { message } from '../lib/format';
   import { icons } from '../lib/icons';
-  import { route } from '../lib/router.svelte';
   import Icon from '../parts/Icon.svelte';
   import LibraryForm from '../parts/library/LibraryForm.svelte';
   import type { Library } from '../lib/types-library';
@@ -16,7 +15,6 @@
   let problem = $state('');
   // editing: the library whose form is open; null for a new one.
   let editing = $state<Library | null | undefined>(undefined);
-  let timer: ReturnType<typeof setTimeout> | undefined;
 
   async function load() {
     try {
@@ -25,21 +23,11 @@
       problem = message(err);
       return;
     }
-    // While Jellyfin scans, its progress, unless a form is open.
-    clearTimeout(timer);
-    if (items.some((l) => l.scanning)) {
-      timer = setTimeout(() => {
-        if (route.tab === 'libraries' && editing === undefined && !document.querySelector('dialog[open]')) load();
-      }, 3000);
-    }
   }
-
-  $effect(() => () => clearTimeout(timer));
 
   async function scan() {
     await api('POST', '/admin/api/libraries/scan', {});
-    toast('Jellyfin is reading every folder again.');
-    setTimeout(load, 1500);
+    toast('Overfin is reading every folder again.');
   }
 
   async function remove(lib: Library) {
@@ -52,7 +40,7 @@
   load();
 </script>
 
-<PageHead title="Libraries" description="Where your films and series are, folder by folder, as Jellyfin sees them. New files show up by themselves; a scan reads everything again.">
+<PageHead title="Libraries" description="Where your films and series are, folder by folder, as Overfin sees them. New files show up by themselves; a scan reads everything again.">
   {#snippet actions()}
     <Busy action={scan}>Scan now</Busy>
     <button class="primary" type="button" onclick={() => (editing = null)}>Add a library</button>
@@ -68,7 +56,7 @@
     {#each items as lib (lib.name)}
       <Card title={lib.name}>
         {#snippet badge()}
-          {#if lib.scanning}<Badge kind="info">Scanning {Math.round(lib.progress || 0)}%</Badge>{:else}<Badge kind="plain">{kindNames[lib.kind] || lib.kind}</Badge>{/if}
+          <Badge kind="plain">{kindNames[lib.kind] || lib.kind}</Badge>
         {/snippet}
         <ul class="list">
           {#each lib.folders as f (f)}<li><Icon paths={icons.folder} /><div class="mono">{f}</div></li>{/each}

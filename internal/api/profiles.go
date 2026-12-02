@@ -12,9 +12,9 @@ import (
 	"github.com/overfin/server/internal/cookie"
 	"github.com/overfin/server/internal/ids"
 	"github.com/overfin/server/internal/images"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/lang"
 	"github.com/overfin/server/internal/library"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/pin"
 	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/plugin"
@@ -206,7 +206,7 @@ func (p Profiles) accessFrom(ctx context.Context, c *Caller, pr *store.Profile, 
 			}
 			known := map[string]bool{}
 			for _, l := range raw {
-				if id, err := jellyfin.NormalizeID(l.Id); err == nil {
+				if id, err := media.NormalizeID(l.Id); err == nil {
 					known[id] = true
 				}
 			}

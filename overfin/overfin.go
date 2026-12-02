@@ -1,5 +1,5 @@
-// Package overfin is Overfin's backend: the server between its apps and
-// Jellyfin, with every feature built in. cmd/overfin-backend runs it with
+// Package overfin is Overfin's backend: the server of its libraries to its
+// apps, with every feature built in. cmd/overfin-backend runs it with
 // overfin-web, Overfin's own web client, as the site it serves to its
 // gateway (cmd/overfin-gateway).
 package overfin
@@ -28,7 +28,6 @@ import (
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/admin"
 	"github.com/overfin/server/internal/api"
-	"github.com/overfin/server/internal/backend"
 	"github.com/overfin/server/internal/catalog"
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/connector"
@@ -41,10 +40,10 @@ import (
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/imdb"
 	"github.com/overfin/server/internal/index"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/keys"
 	"github.com/overfin/server/internal/link"
 	"github.com/overfin/server/internal/marks"
+	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/notices"
 	"github.com/overfin/server/internal/oidc"
 	"github.com/overfin/server/internal/outbound"
@@ -68,7 +67,7 @@ var builtinSite fs.FS
 var Version = "dev"
 
 // RunBackend runs Overfin as its backend, in the overfin-backend image:
-// with its Jellyfin beside it, serving the site to its gateway over the
+// with its ffmpeg beside it, serving the site to its gateway over the
 // link, the control panel on its own listener for private addresses only.
 // site is its web client when the configuration leaves [site] serve at
 // "builtin" (nil for none). It exits when Overfin stops. Command-line
@@ -202,16 +201,13 @@ func run(logger *slog.Logger) error {
 	}
 	configPath := flag.String("config", defaultPath, "path to the configuration file")
 	recoverTokens := flag.Bool("recover-tokens", false,
-		"after the secret key was lost: hand Overfin's Jellyfin over again if needed, reset PINs and logins, accept the current key, then exit")
+		"after the secret key was lost: reset PINs and logins, accept the current key, then exit")
 	importFlag := flag.Bool("import-people", false,
 		"before moving to managed sign-in: let everyone the identity provider ([connector]) has sign in with their email, keeping their accounts, then exit")
 	passwordFor := flag.String("set-password", "",
 		"set a new password for this email (managed sign-in), read from the terminal, then exit; for an admin locked out")
 	check := flag.Bool("check", false,
-		"test the configuration, the secret key, Jellyfin and the identity provider, say what's wrong, then exit; changes nothing")
-	importProbesFrom := flag.String("import-probes", "",
-		"import a header read (JSON lines, gzipped or not) into the copy index, beside the running Overfin, then exit; run it again to resume")
-	importRoot := flag.String("import-root", "/media", "with -import-probes: the folder the header read's paths are relative to")
+		"test the configuration, the secret key and the identity provider, say what's wrong, then exit; changes nothing")
 	panelPassword := flag.Bool("set-panel-password", false,
 		"make or change the control panel's own login (a username and a password, read from the terminal), then exit")
 	pair := flag.String("pair", "", "pair with the gateway at this host:port: prints a one-time code to set on the gateway (OVERFIN_PAIRING), then exits")
@@ -219,15 +215,7 @@ func run(logger *slog.Logger) error {
 	unpair := flag.Bool("unpair", false, "forget the remote gateway (the one paired with -pair), then exit; the gateway beside the backend stays")
 	flag.Parse()
 
-	// Its Jellyfin is in the same container, reached on 127.0.0.1
-	// (internal/backend).
-	jf := backend.FromEnv(os.Getenv)
-	getenv := func(k string) string {
-		if v := os.Getenv(k); v != "" || k != "OVERFIN_JELLYFIN_URL" {
-			return v
-		}
-		return jf.LocalURL()
-	}
+	getenv := os.Getenv
 
 	// Without a file at the default place, the defaults: a start needs no
 	// configuration at all. A file named on purpose must exist.
@@ -291,7 +279,7 @@ func run(logger *slog.Logger) error {
 	} else if n > 0 {
 		logger.Info("kids profiles' rating ceilings became ages", "profiles", n)
 	}
-	// Images from outside (TMDB, Jellyfin, uploads, paired servers'
+	// Images from outside (TMDB, uploads, paired servers'
 	// preview sheets) are decoded in worker processes of the backend's
 	// own, with memory and time limits: a picture made to harm takes a
 	// worker down, not Overfin. From here on, before the branding files
@@ -330,9 +318,6 @@ func run(logger *slog.Logger) error {
 	if *passwordFor != "" {
 		return setPassword(context.Background(), cfg, db, *passwordFor, os.Stdin, os.Stdout)
 	}
-	if *importProbesFrom != "" {
-		return importProbes(cfg, db, k, *importProbesFrom, *importRoot, os.Stdout, logger)
-	}
 	if *panelPassword {
 		return setPanelPassword(context.Background(), db, os.Stdin, os.Stdout)
 	}
@@ -359,8 +344,7 @@ func run(logger *slog.Logger) error {
 	linkCtx, stopLink := context.WithCancel(context.Background())
 	defer stopLink()
 	// The site is served to its gateway over the link (internal/link),
-	// never on a listener of its own; its Jellyfin runs beside it, with
-	// Overfin's plugin, on 127.0.0.1 only.
+	// never on a listener of its own.
 	lb, err := link.NewBackend(linkDir, Version, siteHandler, logger)
 	if err != nil {
 		return err
@@ -401,25 +385,6 @@ func run(logger *slog.Logger) error {
 	} else {
 		logger.Warn("no gateway beside the backend (OVERFIN_LOCAL_SOCKET): the LAN has no site while the internet is down")
 	}
-	version, err := jf.InstallPlugin()
-	if err != nil {
-		return err
-	}
-	logger.Info("Overfin's plugin is in place for Jellyfin", "version", version)
-	if err := jf.LoopbackOnly(); err != nil {
-		return err
-	}
-	jfCtx, stopJellyfin := context.WithCancel(context.Background())
-	jellyfinDone := make(chan struct{})
-	go func() {
-		defer close(jellyfinDone)
-		jf.Supervise(jfCtx, logger)
-	}()
-	// Jellyfin stops after Overfin, cleanly.
-	defer func() {
-		stopJellyfin()
-		<-jellyfinDone
-	}()
 	go lb.Run(linkCtx)
 
 	// The control panel and the setup wizard, on its own listener, for
@@ -444,27 +409,9 @@ func run(logger *slog.Logger) error {
 		return nil
 	}
 
-	// Jellyfin: Overfin's own (rule 110), at the address the configuration
-	// sets or the setup page saved. A fresh one is set up at once; any
-	// other waits to be handed over on the setup page, which with managed
-	// sign-in asks for the first admin too. Its own Jellyfin, just started
-	// beside it: ready first.
-	if err := backend.WaitHealthy(ctx, cfg.Jellyfin.URL, logger); err != nil {
-		return shutdown()
-	}
-	jellyfinSaved := cfg.Jellyfin.URL == ""
-	url, key, haveJellyfin, err := ownJellyfin(ctx, cfg, db, logger)
-	if err != nil {
-		return err
-	}
-	fixedURL := cfg.Jellyfin.URL
-	cfg.Jellyfin.URL, cfg.Secrets.JellyfinAdminKey = url, key
-	// The Jellyfin settings Overfin needs are its own (rule 113): set back
-	// on every start, and as soon as Overfin has its Jellyfin, so the
-	// setup wizard's steps run with them.
-	if haveJellyfin {
-		ownSettings(ctx, db, url, key, logger)
-	}
+	// The setup wizard, until Overfin is set up: the panel's own login,
+	// the default language, TMDB's token, and with managed sign-in the
+	// first admin.
 	managed := cfg.Identity.Mode == "managed"
 	haveAdmin := true
 	if managed {
@@ -478,26 +425,18 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if !haveJellyfin || !haveAdmin {
+	_, _, languagesSet, err := db.Languages(ctx)
+	if err != nil {
+		return err
+	}
+	if !haveAdmin || !languagesSet {
 		done := make(chan struct{})
 		// Private addresses only (the panel's listener): no code.
 		setup := &admin.Setup{Logger: logger, Done: func() { close(done) }}
 		if !havePanelLogin {
 			setup.PanelLogin = db.SetPanelAccount
 		}
-		if !haveJellyfin {
-			setup.Jellyfin = func(ctx context.Context, req admin.JellyfinRequest) (admin.JellyfinAnswer, error) {
-				url, key, ans, err := takeOver(ctx, db, fixedURL, req, logger)
-				if ans.Done {
-					cfg.Jellyfin.URL, cfg.Secrets.JellyfinAdminKey = url, key
-					ownSettings(ctx, db, url, key, logger)
-				}
-				return ans, forPage(err)
-			}
-		}
-		if _, _, set, err := db.Languages(ctx); err != nil {
-			return err
-		} else if !set {
+		if !languagesSet {
 			setup.Language = func(ctx context.Context, tag string) error {
 				_, err := db.SetLanguages(ctx, []string{tag}, tag)
 				return err
@@ -539,28 +478,10 @@ func run(logger *slog.Logger) error {
 		site.set(settingUp)
 	}
 
-	// Its Jellyfin and plugin must be the ones this Overfin is made with
-	// (a required dependency): until they are, every page says the server
-	// is being updated.
-	held := false
-	hold := func(h http.Handler) {
-		held = true
-		site.set(h)
-		panel.set(h)
-	}
-	if err := waitForCompanion(ctx, cfg.Jellyfin.URL, cfg.Secrets.JellyfinAdminKey, hold, logger); err != nil {
-		return shutdown()
-	}
-	if held {
-		site.set(settingUp)
-		panel.set(http.NotFoundHandler())
-	}
-
 	sh, err := newShared(cfg, db, moduleDBs, k, logger)
 	if err != nil {
 		return err
 	}
-	sh.jellyfinSaved = jellyfinSaved
 	// Email, as the panel set it, unless the configuration file does.
 	if !cfg.Mail.Enabled() {
 		if raw, pw, ok, err := db.Mail(ctx); err != nil {
@@ -606,21 +527,19 @@ func run(logger *slog.Logger) error {
 	// why it exists before them. Its source is the gateway's, once there is
 	// one.
 	var gw *gateway
-	// Seek-bar previews, made by Overfin itself next to Jellyfin (package
-	// previews): by file, not by Jellyfin's item.
-	// The libraries' folders, as Jellyfin lists them: the only files the
-	// backend reads (rule 78).
+	// Seek-bar previews, made by Overfin (package previews), by file.
+	// The libraries' folders: the only files the backend reads (rule 78).
 	libraryFolders := libraryFolders(db)
 	// Whether the libraries' first walk is over: the keepers read the
 	// index's files only then (indexedFiles).
 	var indexReady atomic.Bool
-	if ownPreviews() {
+	if ffmpegPath() != "" {
 		st, err := previews.NewStore(filepath.Join(filepath.Dir(cfg.Storage.Path), "previews"))
 		if err != nil {
 			return err
 		}
 		sh.previews = &previews.Keeper{Store: st, DB: db, Format: previews.Default, Every: 10 * time.Minute, Logger: logger,
-			JellyfinData: os.Getenv("JELLYFIN_DATA_DIR"), On: db.Previews,
+			On:        db.Previews,
 			Files:     indexedFiles(db, &indexReady),
 			Libraries: libraryFolders,
 			Hardware: func(ctx context.Context) []string {
@@ -634,7 +553,7 @@ func run(logger *slog.Logger) error {
 				}
 				return previews.HardwareFor(f.Mode, device)
 			},
-			Maker: previews.Maker{FFmpeg: os.Getenv("JELLYFIN_FFMPEG"), Busy: func() bool { return sh.tickets.Transcodes() > 0 }},
+			Maker: previews.Maker{FFmpeg: ffmpegPath(), Busy: func() bool { return sh.tickets.Transcodes() > 0 }},
 			// New sets reach players through the copies: their layouts put
 			// on now, not at the copy index's next pass.
 			Made: func() {
@@ -647,8 +566,8 @@ func run(logger *slog.Logger) error {
 	// Intros, recaps and end credits, marked by Overfin with reelmark
 	// (package marks), by file, in the background, paused while anything
 	// is being converted; reelmark's reads kept beside the database.
-	if ownPreviews() {
-		ffmpeg := os.Getenv("JELLYFIN_FFMPEG")
+	if ffmpegPath() != "" {
+		ffmpeg := ffmpegPath()
 		sh.marks = &marks.Keeper{DB: db, Every: 10 * time.Minute, Logger: logger, On: db.Marks,
 			Files:     indexedFiles(db, &indexReady),
 			Libraries: libraryFolders,
@@ -668,9 +587,8 @@ func run(logger *slog.Logger) error {
 	}
 	// The copy index: every version as an MSFP copy, its file's headers
 	// read by Overfin with the image's ffprobe, in a pass of its own
-	// (package copies). Nobody sees it yet: players and peers still get
-	// Jellyfin's answers.
-	if ownPreviews() {
+	// (package copies).
+	if ffmpegPath() != "" {
 		var layout func(string) (*wire.PreviewLayout, bool)
 		if sh.previews != nil {
 			layout = func(fp string) (*wire.PreviewLayout, bool) {
@@ -683,7 +601,7 @@ func run(logger *slog.Logger) error {
 			}
 		}
 		sh.copies = &copies.Keeper{DB: db, CopyKey: sh.keys.CopyID, EtagKey: sh.keys.Etag, Every: 30 * time.Minute, Logger: logger,
-			Prober: &describe.Prober{FFprobe: filepath.Join(filepath.Dir(os.Getenv("JELLYFIN_FFMPEG")), "ffprobe"), Frames: true,
+			Prober: &describe.Prober{FFprobe: filepath.Join(filepath.Dir(ffmpegPath()), "ffprobe"), Frames: true,
 				Nice: 19}, // the lowest priority
 			Keyframes: subtitles.Keyframes,
 			Files:     indexedFiles(db, &indexReady),
@@ -694,13 +612,14 @@ func run(logger *slog.Logger) error {
 			f, err := indexedVersion(ctx, db, item, source)
 			return f.Path, err
 		}
-		cacheRoot := os.Getenv("JELLYFIN_CACHE_DIR")
+		cacheRoot := os.Getenv("OVERFIN_CACHE_DIR")
 		if cacheRoot == "" {
 			cacheRoot = filepath.Join(os.TempDir(), "overfin")
 		}
+		sh.maker = &delivery.OwnMaker{FFmpeg: ffmpegPath(), Dir: filepath.Join(cacheRoot, "deliveries"),
+			Path: versionPath, Libraries: libraryFolders, Hardware: ownHardware(db), Keyframes: db.Keyframes, Logger: logger}
 		sh.delivery = &delivery.Executor{
-			Maker: &delivery.OwnMaker{FFmpeg: os.Getenv("JELLYFIN_FFMPEG"), Dir: filepath.Join(cacheRoot, "deliveries"),
-				Path: versionPath, Libraries: libraryFolders, Hardware: ownHardware(db), Keyframes: db.Keyframes, Logger: logger},
+			Maker:     sh.maker,
 			Path:      versionPath,
 			Libraries: libraryFolders,
 			Fingerprint: func(ctx context.Context, item, source string, f *files.File) (string, error) {
@@ -719,7 +638,7 @@ func run(logger *slog.Logger) error {
 			},
 			// Subtitles are read by Overfin itself, with the image's ffmpeg
 			// where its Matroska reader doesn't.
-			Subtitles: subtitles.Reader{FFmpeg: os.Getenv("JELLYFIN_FFMPEG")},
+			Subtitles: subtitles.Reader{FFmpeg: ffmpegPath()},
 		}
 	}
 	sh.texts = catalog.NewTexts(func(language string) catalog.TitleSource { return gw.textSource(language) }, db, logger,
@@ -749,15 +668,14 @@ func run(logger *slog.Logger) error {
 		go sh.marks.Run(ctx) // so does it
 	}
 	if sh.previews != nil {
-		go sh.previews.Run(ctx) // it asks Jellyfin with the gateway's key
+		go sh.previews.Run(ctx)
 	}
 	if sh.copies != nil {
 		go sh.copies.Run(ctx) // so does it
 	}
 	if sh.delivery != nil {
 		// Deliveries a run before left (stopped or crashed without
-		// stopping them) end now (rule 50); the plugin's watchdog ends them
-		// otherwise.
+		// stopping them) are cleared now (rule 50).
 		go clearDeliveries(ctx, sh.delivery, logger)
 	}
 	site.set(gw)
@@ -767,9 +685,6 @@ func run(logger *slog.Logger) error {
 	// Overfin, keeping where an abandoned playback stopped).
 	go api.RunJanitor(ctx, func() api.Playback { return gw.current.Load().playback })
 	go purgeExpired(ctx, db, logger)
-	// The catalog's index, read through Overfin's Jellyfin service account,
-	// as Jellyfin's socket says the library changed (polling only while
-	// it's out of reach), and whole once a day.
 	arrivals := &api.WishArrivals{Store: db, Logger: logger}
 	if wl := sh.moduleDBs["watchlist"]; wl != nil {
 		arrivals.Watch = func(ctx context.Context, profileID, titleID string) error {
@@ -778,9 +693,7 @@ func run(logger *slog.Logger) error {
 	}
 	// The index: Overfin's own reading of its libraries (packages walk and
 	// index): the files its walk finds, identified by reelid with
-	// Overfin's own TMDB data. Jellyfin's files are kept apart, by path,
-	// for its transcoder alone (and, at the first build, for keeping the
-	// items and versions it had given them).
+	// Overfin's own TMDB data.
 	reelidToken := func(ctx context.Context) string {
 		if cfg.Secrets.TMDBToken != "" {
 			return cfg.Secrets.TMDBToken
@@ -815,7 +728,7 @@ func run(logger *slog.Logger) error {
 		}}
 	// Titles TMDB removed are matched again by the index.
 	sh.titles.Rematch = cat.Rematch
-	walker := &walk.Walker{Every: 20 * time.Minute, Settle: time.Minute, Logger: logger, Changed: cat.Changed,
+	sh.walker = &walk.Walker{Every: 20 * time.Minute, Settle: time.Minute, Logger: logger, Changed: cat.Changed,
 		Walked: func() {
 			indexReady.Store(true)
 			if sh.copies != nil {
@@ -839,15 +752,7 @@ func run(logger *slog.Logger) error {
 			}
 			return out, nil
 		}}
-	go func() {
-		// Jellyfin's files first, so the first build keeps the items and
-		// versions it had given them; then the walk.
-		if err := readJellyfinFiles(ctx, db, sh.jf, gw.adminAuth()); err != nil && ctx.Err() == nil {
-			logger.Warn("reading Jellyfin's files failed; the index waits for them", "err", err)
-		}
-		go keepJellyfinFiles(ctx, db, sh.jf, gw.adminAuth, logger, 10*time.Minute)
-		walker.Run(ctx)
-	}()
+	go sh.walker.Run(ctx)
 	// Titles' certifications, for kids profiles: looked for every 10
 	// minutes, a tenth of a second apart.
 	sh.ratings = ratings.NewKeeper(gw.ratingSource, db, logger, 10*time.Minute, 100*time.Millisecond)
@@ -888,7 +793,7 @@ func run(logger *slog.Logger) error {
 	// checks.
 	go (&catalog.EpisodeFrames{Store: db, Images: sh.images, Logger: logger, Every: time.Hour,
 		Frame: func(ctx context.Context, item string, at float64) ([]byte, error) {
-			id, err := jellyfin.NormalizeID(item)
+			id, err := media.NormalizeID(item)
 			if err != nil {
 				return nil, err
 			}
@@ -905,21 +810,19 @@ func run(logger *slog.Logger) error {
 				return nil, err
 			}
 			defer file.Close()
+			// Tone mapped when the copy's picture is HDR (its probe).
 			hdr := false
-			for _, s := range v.Streams {
-				if s.Type == "Video" && !s.IsExternal {
-					hdr = s.VideoRange == "HDR"
-					break
-				}
+			if c, ok, err := db.CopyOf(ctx, v.ItemID, v.SourceID); err == nil && ok && c.Facts.Video != nil {
+				hdr = c.Facts.Video.HighDynamicRange()
 			}
-			return previews.Frame(ctx, os.Getenv("JELLYFIN_FFMPEG"), file.File, at, hdr)
+			return previews.Frame(ctx, ffmpegPath(), file.File, at, hdr)
 		}}).Run(ctx)
 	go sh.notices.Run(ctx)
 
 	// The control panel: its own login, on its own listener, private
 	// addresses only; the site's accounts never open it.
 	{
-		p := &admin.Panel{Version: Version, Features: gw, Modules: gw, Jellyfin: gw, Libraries: newLibraries(gw), Transcoding: gw, Catalog: cat, Logger: logger,
+		p := &admin.Panel{Version: Version, Features: gw, Modules: gw, Libraries: newLibraries(gw), Transcoding: gw, Catalog: cat, Logger: logger,
 			TMDB: func() bool { return gw.tmdbSource() != nil }, TMDBTokens: gw,
 			Engine:     sh.fed.current,
 			Uncallable: gw,
@@ -929,11 +832,10 @@ func run(logger *slog.Logger) error {
 			// Pairing codes by email, whenever the SMTP server is set.
 			CodeMail:     gw,
 			FedChanges:   &sh.fedChanges,
-			PanelAccount: db.PanelAccount, Directory: admin.Users{Store: db}, JellyfinBeside: true}
+			PanelAccount: db.PanelAccount, Directory: admin.Users{Store: db}}
 		if managed {
 			p.People, p.Mail = gw, gw
 		}
-		p.OwnPreviews = sh.previews != nil
 		if sh.marks != nil {
 			p.Marks = gw
 		}
@@ -978,7 +880,6 @@ func run(logger *slog.Logger) error {
 			}
 			return c.TitleImages(ctx, kind, tmdbID)
 		}
-		go jellyfinWindow(ctx, gw.JellyfinAccess, cfg.Jellyfin.URL, logger)
 		panel.set(p.Handler())
 		// Made by the wizard meanwhile, perhaps: asked again.
 		if _, _, havePanelLogin, err = db.PanelAccount(ctx); err != nil {
@@ -1005,15 +906,11 @@ func run(logger *slog.Logger) error {
 	}
 }
 
-// newShared makes what lives for the whole run, once Jellyfin is known.
+// newShared makes what lives for the whole run.
 func newShared(cfg *config.Config, db *store.Store, moduleDBs map[string]*sql.DB, k *keys.Keys, logger *slog.Logger) (*shared, error) {
-	jf, err := jellyfin.New(cfg.Jellyfin.URL, Version)
-	if err != nil {
-		return nil, err
-	}
 	art := images.New(64 << 20)
 	art.ArtworkDir = filepath.Join(filepath.Dir(cfg.Storage.Path), "artwork")
-	sh := &shared{logger: logger, db: db, moduleDBs: moduleDBs, keys: k, jf: jf,
+	sh := &shared{logger: logger, db: db, moduleDBs: moduleDBs, keys: k,
 		images: art, tickets: playback.NewTickets(24 * time.Hour),
 		searches: &api.AccountLimiter{PerMinute: 30},
 		// TMDB asked about titles not kept yet, per account: far above
@@ -1036,21 +933,10 @@ func newShared(cfg *config.Config, db *store.Store, moduleDBs map[string]*sql.DB
 	return sh, nil
 }
 
-// runRecovery runs -recover-tokens. It needs Overfin's Jellyfin: Overfin's
-// key for it was sealed with the lost secret key too, so the operator hands
-// it over again, in the terminal (SECURITY.md rule 110).
+// runRecovery runs -recover-tokens: what was sealed with a lost secret key
+// is forgotten, to be given again.
 func runRecovery(cfg *config.Config, db *store.Store, k *keys.Keys, logger *slog.Logger) error {
-	ctx := context.Background()
-	_, _, saved, err := db.Jellyfin(ctx)
-	switch {
-	case err != nil:
-		if _, _, err = handOverInTerminal(ctx, db, cfg.Jellyfin.URL, os.Stdin, os.Stderr); err != nil {
-			return err
-		}
-	case !saved:
-		return errors.New("nothing to recover: no Jellyfin set up yet")
-	}
-	return forgetOldKey(ctx, logger, db, k.Check)
+	return forgetOldKey(context.Background(), logger, db, k.Check)
 }
 
 // hsts tells browsers to come back over HTTPS only, for a year: on a site
@@ -1211,49 +1097,50 @@ func listenSocket(path string) (net.Listener, error) {
 	return ln, nil
 }
 
-// clearDeliveries ends every delivery the plugin has, once it answers
-// (Jellyfin may start after Overfin): tried for a few minutes.
+// clearDeliveries removes what deliveries left in the cache when Overfin
+// last stopped.
 func clearDeliveries(ctx context.Context, e *delivery.Executor, logger *slog.Logger) {
-	for range 10 {
-		err := e.Clear(ctx)
-		if err == nil || jellyfin.IsStatus(err, http.StatusNotFound) {
-			return // cleared, or a plugin without deliveries
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(30 * time.Second):
-		}
+	if err := e.Clear(ctx); err != nil {
+		logger.Warn("could not clear the deliveries left from before", "err", err)
 	}
-	logger.Warn("could not clear the plugin's deliveries at start; its watchdog ends them")
 }
 
+// ffmpegPath is the image's ffmpeg (OVERFIN_FFMPEG), ffprobe beside it;
+// "" without one: Overfin then converts, probes and previews nothing.
+func ffmpegPath() string { return os.Getenv("OVERFIN_FFMPEG") }
+
 // ownHardware is where Overfin's own ffmpeg converts pictures: the GPU the
-// control panel names, when it's an NVIDIA one (NVENC), else the
-// processor (the transcoder plan: NVIDIA and the processor first).
+// control panel names (hardwareOf).
 func ownHardware(db *store.Store) func(ctx context.Context) delivery.Hardware {
-	tokens := map[gpu.Codec]string{gpu.H264: "h264", gpu.HEVC: "hevc", gpu.HEVC10: "hevc10", gpu.VP9: "vp9", gpu.VP910: "vp910",
-		gpu.AV1: "av1", gpu.MPEG2: "mpeg2video", gpu.VC1: "vc1"}
 	return func(ctx context.Context) delivery.Hardware {
 		family, _, err := db.Transcoding(ctx)
 		if err != nil {
 			return delivery.Hardware{}
 		}
-		f, ok := gpu.Find(family)
-		if !ok || f.Mode != "nvenc" {
-			return delivery.Hardware{}
-		}
-		hw := delivery.Hardware{NVIDIA: true}
-		for _, c := range f.Decodes {
-			if t := tokens[c]; t != "" && !slices.Contains(hw.Decodes, t) {
-				hw.Decodes = append(hw.Decodes, t)
-			}
-		}
-		for _, c := range f.Encodes {
-			if t := tokens[c]; (t == "h264" || t == "hevc" || t == "av1") && !slices.Contains(hw.Encodes, t) {
-				hw.Encodes = append(hw.Encodes, t)
-			}
-		}
-		return hw
+		f, _ := gpu.Find(family)
+		return hardwareOf(f)
 	}
+}
+
+// hardwareOf is where Overfin's own ffmpeg converts pictures on family f:
+// an NVIDIA GPU (NVENC), else the processor (the transcoder plan: NVIDIA
+// and the processor first).
+func hardwareOf(f gpu.Family) delivery.Hardware {
+	if f.Mode != "nvenc" {
+		return delivery.Hardware{}
+	}
+	tokens := map[gpu.Codec]string{gpu.H264: "h264", gpu.HEVC: "hevc", gpu.HEVC10: "hevc10", gpu.VP9: "vp9", gpu.VP910: "vp910",
+		gpu.AV1: "av1", gpu.MPEG2: "mpeg2video", gpu.VC1: "vc1"}
+	hw := delivery.Hardware{NVIDIA: true}
+	for _, c := range f.Decodes {
+		if t := tokens[c]; t != "" && !slices.Contains(hw.Decodes, t) {
+			hw.Decodes = append(hw.Decodes, t)
+		}
+	}
+	for _, c := range f.Encodes {
+		if t := tokens[c]; (t == "h264" || t == "hevc" || t == "av1") && !slices.Contains(hw.Encodes, t) {
+			hw.Encodes = append(hw.Encodes, t)
+		}
+	}
+	return hw
 }

@@ -33,7 +33,6 @@ import (
 
 // Config is the whole configuration. Field tags give the TOML key names.
 type Config struct {
-	Jellyfin Jellyfin `toml:"jellyfin"`
 	Identity Identity `toml:"identity"`
 	Storage  Storage  `toml:"storage"`
 	Limits   Limits   `toml:"limits"`
@@ -57,14 +56,6 @@ type Config struct {
 
 	// Secrets, loaded from the environment, never from the file.
 	Secrets Secrets `toml:"-"`
-}
-
-type Jellyfin struct {
-	// URL is where Overfin reaches Jellyfin, e.g. "http://192.0.2.10:8096".
-	// Optional: without it, the setup page asks for it, and the database
-	// keeps it. Either way, Overfin makes its own key on that Jellyfin and
-	// keeps it in the database (SECURITY.md rule 111).
-	URL string `toml:"url"`
 }
 
 type Identity struct {
@@ -459,10 +450,6 @@ type Limits struct {
 }
 
 type Secrets struct {
-	// JellyfinAdminKey is the key Overfin made on its Jellyfin (SECURITY.md
-	// rule 111), as the database keeps it; never from the environment. It's
-	// used only for provisioning and administration (rule 7).
-	JellyfinAdminKey string
 	// Key encrypts tokens and keys PIN hashes, cursors and log IDs. It's
 	// nil when none was given and KeyFile doesn't exist yet: Overfin then
 	// generates one, on a first start only (GenerateKey).
@@ -518,10 +505,9 @@ func defaults() Config {
 // environment and validates everything. An empty path means no file: the
 // defaults alone. getenv is usually os.Getenv; tests pass their own.
 //
-// Two settings may also come from the environment, for a start without a
-// file: OVERFIN_DOMAIN, the domain the gateway serves HTTPS for, and
-// OVERFIN_JELLYFIN_URL, where Overfin reaches its Jellyfin (the file's
-// https.domain and jellyfin.url win).
+// One setting may also come from the environment, for a start without a
+// file: OVERFIN_DOMAIN, the domain the gateway serves HTTPS for (the
+// file's https.domain wins).
 func Load(path string, getenv func(string) string) (*Config, error) {
 	cfg := defaults()
 
@@ -535,9 +521,6 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 	if cfg.HTTPS.Domain == "" {
 		cfg.HTTPS.Domain = strings.TrimSpace(getenv("OVERFIN_DOMAIN"))
 	}
-	if cfg.Jellyfin.URL == "" {
-		cfg.Jellyfin.URL = strings.TrimSpace(getenv("OVERFIN_JELLYFIN_URL"))
-	}
 	// The panel is always on, at ":8081" unless the file says.
 	cfg.Admin.Listen = cmp.Or(cfg.Admin.Listen, DefaultPanelListen)
 	if cfg.HTTPS.Enabled() {
@@ -549,13 +532,17 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 	if err := seerrLines(meta, cfg.Wishes.To); err != nil {
 		return nil, err
 	}
-	// A misspelled key would otherwise be silently ignored.
-	if undecoded := meta.Undecoded(); len(undecoded) > 0 {
-		keys := make([]string, len(undecoded))
-		for i, k := range undecoded {
-			keys[i] = k.String()
+	// A misspelled key would otherwise be silently ignored. The
+	// [jellyfin] section of files from before Overfin left Jellyfin is
+	// passed over.
+	var unknown []string
+	for _, k := range meta.Undecoded() {
+		if len(k) > 0 && k[0] != "jellyfin" {
+			unknown = append(unknown, k.String())
 		}
-		return nil, fmt.Errorf("config: unknown keys: %s", strings.Join(keys, ", "))
+	}
+	if len(unknown) > 0 {
+		return nil, fmt.Errorf("config: unknown keys: %s", strings.Join(unknown, ", "))
 	}
 
 	for _, section := range []string{"limits", "plugins", "wishes", "modules"} {
@@ -603,13 +590,6 @@ func loadSecrets(s *Secrets, getenv func(string) string) error {
 		return err
 	}
 	s.TMDBToken = tmdbToken
-
-	// Overfin makes its own key on its Jellyfin now: one given is refused,
-	// so nobody believes it's used.
-	if getenv("OVERFIN_JELLYFIN_ADMIN_KEY") != "" || getenv("OVERFIN_JELLYFIN_ADMIN_KEY_FILE") != "" {
-		return errors.New("OVERFIN_JELLYFIN_ADMIN_KEY isn't used anymore: Overfin makes its own key on its " +
-			"Jellyfin. Remove it; if that Jellyfin was set up by hand, hand it over on the setup page")
-	}
 
 	encoded, err := secret("OVERFIN_SECRET_KEY", getenv)
 	if errors.Is(err, errMissing) {
@@ -713,13 +693,6 @@ func (c *Config) validate() error {
 	}
 	if len(c.Site.Certificates) > 8 {
 		add("site.certificates: 8 at most")
-	}
-
-	// Jellyfin's address is set here, or on the setup page.
-	if c.Jellyfin.URL != "" {
-		if err := CheckJellyfinURL(c.Jellyfin.URL); err != nil {
-			add("jellyfin.url: %v", err)
-		}
 	}
 
 	switch c.Identity.Mode {
@@ -892,31 +865,6 @@ func (c *Config) validate() error {
 
 	// errors.Join reports every problem at once, not just the first.
 	return errors.Join(errs...)
-}
-
-// CheckJellyfinURL accepts only a plain http(s) base URL: no credentials,
-// query or fragment, so nothing secret or surprising hides in the config.
-func CheckJellyfinURL(raw string) error {
-	if raw == "" {
-		return errors.New("is required")
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return errors.New("is not a valid URL")
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return errors.New("must start with http:// or https://")
-	}
-	if u.Host == "" {
-		return errors.New("must include a host")
-	}
-	if u.User != nil {
-		return errors.New("must not contain credentials")
-	}
-	if u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("must not contain a query or fragment")
-	}
-	return nil
 }
 
 // settleModules checks the modules' settings and fills in the defaults, so

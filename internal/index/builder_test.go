@@ -149,39 +149,32 @@ func TestBuildNew(t *testing.T) {
 	}
 }
 
-// At the first build, a file Jellyfin knew keeps Jellyfin's item and
-// version, its series and season too; a rebuild keeps them; an upgraded
-// file (a new one in the same folder) keeps the film's item; files gone
-// take their items with them.
+// A rebuild keeps a file's item and version, its series and season too;
+// an upgraded file (a new one in the same folder) keeps the film's item;
+// files gone take their items with them.
 func TestBuildKeeps(t *testing.T) {
 	ctx := context.Background()
 	b, st := setup(t)
-	jfFilm, jfSource := strings.Repeat("a", 32), strings.Repeat("b", 32)
-	jfSeries, jfSeason, jfEp := strings.Repeat("c", 32), strings.Repeat("d", 32), strings.Repeat("e", 32)
-	one, n1 := 1, 1
-	if err := st.PutCatalog(ctx, []store.CatalogItem{
-		{ID: jfFilm, Kind: "movie", Name: "Heat", SortName: "heat", TMDB: "949", LibraryID: "lib"},
-		{ID: jfSeries, Kind: "series", Name: "Dark", SortName: "dark", TMDB: "70523", LibraryID: "lib"},
-		{ID: jfSeason, Kind: "season", Name: "Season 1", SortName: "season 1", SeriesID: jfSeries, SeasonNumber: &one, LibraryID: "lib"},
-		{ID: jfEp, Kind: "episode", Name: "Secrets", SortName: "secrets", SeriesID: jfSeries, SeasonID: jfSeason, SeasonNumber: &one,
-			EpisodeNumber: &n1, LibraryID: "lib"},
-	}, 1); err != nil {
-		t.Fatal(err)
-	}
 	filmPath := root + "/Heat (1995)/Heat (1995) Bluray-1080p.mkv"
 	epPath := root + "/Dark (2017)/Season 1/Dark - S01E01 - Secrets.mkv"
-	st.SetJellyfinFiles(ctx, []store.JellyfinFile{{Path: filmPath, ItemID: jfFilm, SourceID: jfSource, File: []byte(`{}`)},
-		{Path: epPath, ItemID: jfEp, SourceID: jfEp, File: []byte(`{}`)}})
-
 	b.Changed(ctx, change(file("Heat (1995)/Heat (1995) Bluray-1080p.mkv"), file("Dark (2017)/Season 1/Dark - S01E01 - Secrets.mkv")))
 	files, _ := st.IndexFiles(ctx, "", "")
+	jfFilm, jfSource, jfEp := files[filmPath].ItemID, files[filmPath].SourceID, files[epPath].ItemID
+	got := items(t, st)
+	jfSeries, jfSeason := got[jfEp].SeriesID, got[jfEp].SeasonID
+	if jfFilm == "" || jfEp == "" || jfSeries == "" || jfSeason == "" {
+		t.Fatalf("first build: %+v %+v", files, got)
+	}
+
+	b.Changed(ctx, change(file("Heat (1995)/Heat (1995) Bluray-1080p.mkv"), file("Dark (2017)/Season 1/Dark - S01E01 - Secrets.mkv")))
+	files, _ = st.IndexFiles(ctx, "", "")
 	if f := files[filmPath]; f.ItemID != jfFilm || f.SourceID != jfSource {
 		t.Errorf("film not kept: %+v", f)
 	}
 	if f := files[epPath]; f.ItemID != jfEp {
 		t.Errorf("episode not kept: %+v", f)
 	}
-	got := items(t, st)
+	got = items(t, st)
 	if e := got[jfEp]; e.SeriesID != jfSeries || e.SeasonID != jfSeason {
 		t.Errorf("series or season not kept: %+v", e)
 	}
@@ -305,16 +298,6 @@ func TestMoved(t *testing.T) {
 	rows, _ = st.IndexFiles(ctx, "", "")
 	if r := rows[again.Path()]; r.ItemID != before.ItemID || r.SourceID != before.SourceID {
 		t.Errorf("found again later: %+v, was %+v", r, before)
-	}
-	// Gone while Overfin was stopped, and put back: Jellyfin still knows
-	// the path, under an item the index no longer has; the file keeps its
-	// item and version all the same.
-	b.Changed(ctx, changeIn(dir, []string{"Heat"}))
-	st.SetJellyfinFiles(ctx, []store.JellyfinFile{{Path: again.Path(), ItemID: strings.Repeat("f", 32), SourceID: strings.Repeat("f", 32), File: []byte(`{}`)}})
-	b.Changed(ctx, changeIn(dir, []string{"Heat"}, again))
-	rows, _ = st.IndexFiles(ctx, "", "")
-	if r := rows[again.Path()]; r.ItemID != before.ItemID || r.SourceID != before.SourceID {
-		t.Errorf("put back, Jellyfin knowing its path: %+v, was %+v", r, before)
 	}
 	// Another file with another content: a new item.
 	other := realFile(t, dir, "Up (2009)/Up (2009).mkv", "another film")

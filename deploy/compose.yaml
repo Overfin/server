@@ -1,6 +1,6 @@
 # Overfin on one machine: its gateway (the only part the internet
-# reaches) and its backend (Overfin's data, its control panel, and its own
-# Jellyfin with Overfin's plugin), two containers from two images of the
+# reaches) and its backend (Overfin's data, its control panel, and the
+# ffmpeg it converts videos with), two containers from two images of the
 # same version. Set where your media is on the media line below, and this
 # machine's LAN address as OVERFIN_LAN_ADDRESS in .env (see .env.example),
 # then: docker compose up -d. Open http://<that address>:8081 from your LAN
@@ -70,9 +70,8 @@ services:
       - data:/data
       # Overfin's secret key, made on its first start.
       - secrets:/secrets
-      # Jellyfin's own data and cache.
-      - jellyfin-config:/config
-      - jellyfin-cache:/cache
+      # Its cache: the videos being converted for a play.
+      - cache:/cache
       - local:/local
       # Your films and series, read only: change /srv/media to where they
       # are on this machine. In the control panel, add libraries with
@@ -86,11 +85,9 @@ services:
       # The control panel and the setup wizard: they answer private
       # addresses only (your LAN, a VPN).
       - "${OVERFIN_LAN_ADDRESS:-127.0.0.1}:8081:8081"
-      # Jellyfin's own pages, only while access to it is open in the
-      # control panel (Server, Jellyfin), private addresses only too.
-      - "${OVERFIN_LAN_ADDRESS:-127.0.0.1}:8082:8082"
-    # A GPU for converting videos, then choose it in the control panel
-    # (Server, Transcoding). Intel or AMD:
+    # A GPU, then choose it in the control panel (Server, Transcoding).
+    # NVIDIA converts videos and makes previews; Intel or AMD make seek-bar
+    # previews only, for now. Intel or AMD:
     # devices:
     #   - /dev/dri:/dev/dri
     # NVIDIA (with the NVIDIA Container Toolkit installed):
@@ -107,5 +104,4 @@ volumes:
   local:
   data:
   secrets:
-  jellyfin-config:
-  jellyfin-cache:
+  cache:

@@ -3,7 +3,7 @@ package tracks
 import (
 	"testing"
 
-	"github.com/overfin/server/internal/jellyfin"
+	"github.com/overfin/server/internal/media"
 )
 
 func names(ts []Track) []string {
@@ -39,7 +39,7 @@ func same[T comparable](a, b []T) bool {
 // the pictures; English, the pictures (none in text), for the hard of
 // hearing since there's nothing else; the forced French, apart, from text.
 func TestPredator(t *testing.T) {
-	audio, subs, forced := Read([]jellyfin.MediaStream{
+	audio, subs, forced := Read([]media.MediaStream{
 		{Index: 0, Type: "Video"},
 		{Index: 1, Type: "Audio", Language: "fre", Title: "FR VFQ : DD+ 5.1", Channels: 6, IsDefault: true},
 		{Index: 2, Type: "Audio", Language: "eng", Title: "ENG : TrueHD Atmos 7.1", Channels: 8},
@@ -65,7 +65,7 @@ func TestPredator(t *testing.T) {
 // a commentary and an audio description apart, never merged with the
 // film's sound.
 func TestAudio(t *testing.T) {
-	audio, _, _ := Read([]jellyfin.MediaStream{
+	audio, _, _ := Read([]media.MediaStream{
 		{Index: 1, Type: "Audio", Language: "fre", Title: "[VFQ] Stéréo", Channels: 2},
 		{Index: 2, Type: "Audio", Language: "fre", Title: "VFQ 5.1", Channels: 6},
 		{Index: 3, Type: "Audio", Language: "fre", Title: "VFF 5.1", Channels: 6},
@@ -108,7 +108,7 @@ func TestMarkers(t *testing.T) {
 // Subtitles: text before pictures, whole before for the hard of hearing;
 // DVD pictures left out (Overfin can't show them).
 func TestSubtitles(t *testing.T) {
-	_, subs, forced := Read([]jellyfin.MediaStream{
+	_, subs, forced := Read([]media.MediaStream{
 		{Index: 1, Type: "Subtitle", Language: "eng", Title: "SDH", IsTextSubtitleStream: true},
 		{Index: 2, Type: "Subtitle", Language: "eng", IsTextSubtitleStream: true},
 		{Index: 3, Type: "Subtitle", Language: "ger", Codec: "dvdsub"},
@@ -123,7 +123,7 @@ func TestSubtitles(t *testing.T) {
 // Inception's separate "….es-MX.srt": Jellyfin gives it no language, and
 // "es-MX" as its title. A title that's more than a code says nothing.
 func TestLanguageFromTitle(t *testing.T) {
-	_, subs, _ := Read([]jellyfin.MediaStream{
+	_, subs, _ := Read([]media.MediaStream{
 		{Index: 0, Type: "Subtitle", Title: "es-MX", IsTextSubtitleStream: true},
 		{Index: 5, Type: "Subtitle", Language: "eng", Title: "ENG Full", IsTextSubtitleStream: true},
 		{Index: 9, Type: "Subtitle", Title: "FR Full", IsTextSubtitleStream: true},
@@ -135,7 +135,7 @@ func TestLanguageFromTitle(t *testing.T) {
 	if langs[0] != "es-MX" || langs[5] != "en" || langs[9] != "" {
 		t.Errorf("languages %v", langs)
 	}
-	if got := Audio(jellyfin.MediaStream{Index: 1, Type: "Audio", Title: "fra"}).Language; got != "fr" {
+	if got := Audio(media.MediaStream{Index: 1, Type: "Audio", Title: "fra"}).Language; got != "fr" {
 		t.Errorf("audio titled fra: %q", got)
 	}
 }

@@ -1,5 +1,5 @@
-// Package gpu knows which GPUs can decode and encode what, sets Overfin's
-// Jellyfin to transcode with the one chosen, and tests that it works.
+// Package gpu knows which GPUs can decode and encode what, for the
+// control panel's choice and its test.
 //
 // The families come from the vendors' own tables: NVIDIA's Video Encode
 // and Decode GPU Support Matrix, Intel's media-driver feature list, AMD's
@@ -10,8 +10,6 @@ package gpu
 
 import (
 	"slices"
-
-	"github.com/overfin/server/internal/jfsettings"
 )
 
 // Codec is a format a GPU decodes or encodes.
@@ -34,7 +32,7 @@ type Family struct {
 	Vendor   string  `json:"vendor"`
 	Name     string  `json:"name"`
 	Examples string  `json:"examples"`
-	Mode     string  `json:"mode"`   // Jellyfin's hardware acceleration
+	Mode     string  `json:"mode"`   // the hardware acceleration: nvenc, qsv, vaapi, rkmpp
 	Device   bool    `json:"device"` // it needs a device path (/dev/dri/…)
 	Decodes  []Codec `json:"decodes"`
 	Encodes  []Codec `json:"encodes"`
@@ -117,34 +115,3 @@ func Find(id string) (Family, bool) {
 
 // DefaultDevice is the render device of the first GPU on Linux.
 const DefaultDevice = "/dev/dri/renderD128"
-
-// jellyfinCodecs are Jellyfin's names for the codecs it may decode on a GPU.
-var jellyfinCodecs = map[Codec]string{H264: "h264", HEVC: "hevc", VP9: "vp9", AV1: "av1", MPEG2: "mpeg2video", VC1: "vc1"}
-
-// Settings are the Jellyfin transcoding settings for family f, with its
-// device when it needs one.
-func (f Family) Settings(device string) []jfsettings.Setting {
-	why := "the GPU chosen in Overfin's panel: " + f.Name
-	var decode []string
-	for _, c := range f.Decodes {
-		if name, ok := jellyfinCodecs[c]; ok {
-			decode = append(decode, name)
-		}
-	}
-	if decode == nil {
-		decode = []string{}
-	}
-	s := []jfsettings.Setting{
-		{Key: "HardwareAccelerationType", Value: f.Mode, Why: why},
-		{Key: "HardwareDecodingCodecs", Value: decode, Why: why},
-		{Key: "EnableDecodingColorDepth10Hevc", Value: slices.Contains(f.Decodes, HEVC10), Why: why},
-		{Key: "EnableDecodingColorDepth10Vp9", Value: slices.Contains(f.Decodes, VP910), Why: why},
-		{Key: "EnableHardwareEncoding", Value: len(f.Encodes) > 0, Why: why},
-		{Key: "AllowHevcEncoding", Value: slices.Contains(f.Encodes, HEVC), Why: why},
-		{Key: "AllowAv1Encoding", Value: slices.Contains(f.Encodes, AV1), Why: why},
-	}
-	if f.Device {
-		s = append(s, jfsettings.Setting{Key: "VaapiDevice", Value: device, Why: why})
-	}
-	return s
-}

@@ -1,7 +1,7 @@
 // Package delivery carries out what a play asks of a copy (MSFP playback
 // sections 2.2 and 2.7, Overfin's plan section 4.2): the file itself from
-// disk, a remux or a transcode made by a Maker (Jellyfin's transcoder
-// through Overfin's companion plugin today; Overfin's own ffmpeg later),
+// disk, a remux or a transcode made by a Maker (Overfin's own ffmpeg,
+// OwnMaker),
 // or the baseline, each stream already within it left unchanged.
 //
 // One executor serves Overfin's own players and paired servers' alike.
@@ -119,7 +119,7 @@ type AudioOrder struct {
 }
 
 // Made is what a Maker made of an order, as it read it once making began
-// (Jellyfin's ffmpeg command line, for the plugin): the delivery's ID,
+// (ffmpeg's arguments): the delivery's ID,
 // and closed values only. Playlist is the media playlist, its segments'
 // URIs relative to the version's fixed playlist path.
 type Made struct {
@@ -155,8 +155,7 @@ var ErrRefused = errors.New("delivery: refused")
 
 func (r *Refusal) Is(target error) bool { return target == ErrRefused }
 
-// ErrGone is a delivery over at its Maker (stopped by its watchdog, or
-// by Jellyfin).
+// ErrGone is a delivery over at its Maker (stopped by its watchdog).
 var ErrGone = errors.New("delivery: gone")
 
 func refused(why string) *Refusal {
@@ -170,8 +169,7 @@ func targetRefused(why string) *Refusal {
 	return &Refusal{Status: 409, Problem: wire.ProblemTargetRefused, Why: why}
 }
 
-// unreachable is media that can't be reached now: the maker (the
-// companion plugin, through Jellyfin) didn't answer.
+// unreachable is media that can't be reached now: its file isn't there.
 func unreachable(why string) *Refusal {
 	return &Refusal{Status: 503, Problem: wire.ProblemUnreachable, Why: why}
 }
