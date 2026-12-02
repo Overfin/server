@@ -50,7 +50,16 @@ func ownSetup(t *testing.T) (*OwnMaker, Order) {
 			return []int64{0, 2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000}, true, nil
 		},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	c := store.IndexedCopy{ItemID: "i", SourceID: "s", Fingerprint: "fp", Streams: map[string]int{"v": 0, "a1": 1},
+	f, err := files.NewLibraries([]string{media}).Open(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp, err := files.Fingerprint(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := store.IndexedCopy{ItemID: "i", SourceID: "s", Fingerprint: fp, Streams: map[string]int{"v": 0, "a1": 1},
 		Facts: wire.Copy{DurationMs: 20_000, Video: &wire.VideoStream{Codec: "h264", Width: 640, Height: 360},
 			AudioTracks: []wire.CopyAudio{{ID: "a1", Codec: "aac", Channels: 1}}}}
 	return m, Order{ItemID: "i", SourceID: "s", Copy: c, Segments: SegmentsTS, Audio: &AudioOrder{Index: 1, Copy: true}}
@@ -141,5 +150,32 @@ func TestOwnMakerTry(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(m.Dir); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
+	}
+}
+
+// Only the copy's very file is converted, and only as its sniffed type: a
+// file changed since it was probed, or one that is really a playlist
+// naming other files, is refused before ffmpeg runs.
+func TestOwnMakerChecksTheFile(t *testing.T) {
+	m, o := ownSetup(t)
+	o.Video = &VideoOrder{Codec: "h264", MaxHeight: 240, MaxBitrate: 500_000}
+	changed := o
+	changed.Copy.Fingerprint = "1-00000000000000000000000000000000"
+	if _, err := m.Start(context.Background(), changed); AsRefusal(err) == nil {
+		t.Errorf("a changed file: %v", err)
+	}
+	media := t.TempDir()
+	list := filepath.Join(media, "film.mkv")
+	if err := os.WriteFile(list, []byte("#EXTM3U\n#EXTINF:10,\nhttp://127.0.0.1:9/x.ts\n#EXT-X-ENDLIST\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lf, _ := files.NewLibraries([]string{media}).Open(list)
+	fp, _ := files.Fingerprint(lf)
+	lf.Close()
+	m.Path = func(context.Context, string, string) (string, error) { return list, nil }
+	m.Libraries = func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{media}), nil }
+	o.Copy.Fingerprint = fp
+	if _, err := m.Start(context.Background(), o); AsRefusal(err) == nil {
+		t.Errorf("a playlist: %v", err)
 	}
 }

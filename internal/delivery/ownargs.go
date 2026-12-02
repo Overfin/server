@@ -40,12 +40,13 @@ func (h Hardware) decodes(v *wire.VideoStream) bool {
 	return slices.Contains(h.Decodes, codec)
 }
 
-// job is one run of ffmpeg for an order: the copy's file (a path from
-// Overfin's index, never from a request), the copy's video facts, the
-// ffprobe indexes of the streams kept, the output folder, and the first
-// segment it writes (a restart after a seek starts further on).
+// job is one run of ffmpeg for an order: the demuxer of the copy's file
+// (which ffmpeg gets as its descriptor 3, opened and checked by Overfin,
+// never a path), the copy's video facts, the ffprobe indexes of the
+// streams kept, the output folder, and the first segment it writes (a
+// restart after a seek starts further on).
 type job struct {
-	Input      string
+	Demuxer    string
 	Order      Order
 	Video      *wire.VideoStream
 	VideoIndex int
@@ -95,11 +96,13 @@ func hdr(v *wire.VideoStream) bool {
 }
 
 // ffmpegArgs are ffmpeg's arguments for a job, on hw: closed values only,
-// besides the input's and the output folder's paths, which Overfin
-// gives.
+// besides the output folder's path, which Overfin gives. The input is the
+// file Overfin opened (descriptor 3), read as its sniffed type only, with
+// the file protocol only: a file that is really a playlist or a concat
+// list can't make ffmpeg open anything else (rule 142).
 func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	o := j.Order
-	if o.Video == nil && o.Audio == nil {
+	if o.Video == nil && o.Audio == nil || j.Demuxer == "" {
 		return nil, errArgs
 	}
 	convert := o.Video != nil && !o.Video.Copy
@@ -115,7 +118,7 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 		a = append(a, "-init_hw_device", "cuda=cu:"+strconv.Itoa(hw.Device), "-filter_hw_device", "cu",
 			"-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-noautorotate", "-hwaccel_flags", "+unsafe_output", "-threads", "1")
 	}
-	a = append(a, "-i", "file:"+j.Input, "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "0")
+	a = append(a, "-protocol_whitelist", "file", "-f", j.Demuxer, "-i", "file:/proc/self/fd/3", "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "0")
 	if o.Video != nil {
 		a = append(a, "-map", "0:"+strconv.Itoa(j.VideoIndex))
 	}

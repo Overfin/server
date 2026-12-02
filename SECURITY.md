@@ -1048,10 +1048,11 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      counted before anything starts, a transcode only when its video is
      converted. Overfin's Maker builds ffmpeg's arguments itself from
      those closed values only, the copy's stream indexes from Overfin's
-     own probe, and two paths Overfin gives: the copy's file, from the
-     index and resolved through rule 78's folder checks (handed to ffmpeg
-     by that path, not as a file held open), and the delivery's folder
-     (rule 143). It writes the media playlist itself, complete, from the
+     own probe, and the delivery's folder (rule 143). Its input is the
+     copy's file, opened through rule 78's checks, checked to be the
+     copy's (its fingerprint) and held open for the delivery's life:
+     ffmpeg gets it as a descriptor, read as the type its first bytes
+     sniff to (rule 141) with the file protocol only, never a path. It writes the media playlist itself, complete, from the
      copy's length or its keyframes (rule 10). What was
      made is checked against what was asked:
      a stream copied or converted otherwise, another codec, a picture

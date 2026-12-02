@@ -194,10 +194,10 @@ server the operator doesn't fully trust. Suppose an attacker controls it.
   and whoever is given it can save it [17, 142].
 - **Converting runs ffmpeg on untrusted files.** A file crafted against
   one of ffmpeg's decoders could run code as the backend's user (not root)
-  in its container, which holds Overfin's data and key. Probes and frame
-  grabs give ffmpeg the checked file as a descriptor and the file protocol
-  only, probes with the sniffed format forced too [141]; remuxes and
-  transcodes give it the file's checked path, with neither limit yet [142].
+  in its container, which holds Overfin's data and key. ffmpeg only ever
+  gets the checked file as a descriptor, with the file protocol only, so
+  a file can't make it open anything else; probes and conversions read it
+  as its sniffed type only [141, 142].
 - **Stream tickets appear in the reverse proxy's access logs,** because media
   players request them by URL. They work only in the session and for the
   profile that started them, and end with the playback (24 hours at most),

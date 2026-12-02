@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/msfp-io/msfp-go/describe"
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/store"
 )
@@ -74,6 +75,9 @@ type ownDelivery struct {
 	dir    string
 	ext    string
 	ffmpeg string
+	// file is the copy's file, open for the delivery's life: each run's
+	// input.
+	file   *files.File
 	hw     Hardware
 	tmpl   job
 	starts []float64
@@ -135,17 +139,19 @@ func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
 			starts = append(starts, float64(t)/1000)
 		}
 	}
-	j, err := m.jobOf(ctx, o)
+	j, file, err := m.jobOf(ctx, o)
 	if err != nil {
 		return nil, err
 	}
 	hw := m.Hardware(ctx)
 	if _, err := ffmpegArgs(j, hw); err != nil {
+		file.Close()
 		return nil, refused("not-made")
 	}
 	id := newDeliveryID()
 	dir := filepath.Join(m.Dir, id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		file.Close()
 		return nil, err
 	}
 	j.Dir = dir
@@ -153,7 +159,7 @@ func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	if o.Segments == SegmentsMP4 {
 		ext = ".mp4"
 	}
-	d := &ownDelivery{id: id, dir: dir, ext: ext, ffmpeg: m.FFmpeg, hw: hw, tmpl: j, starts: starts, copied: copied,
+	d := &ownDelivery{id: id, dir: dir, ext: ext, ffmpeg: m.FFmpeg, file: file, hw: hw, tmpl: j, starts: starts, copied: copied,
 		logger: m.Logger, done: map[int]bool{}, lastRead: time.Now()}
 	first := 0
 	for i, s := range starts {
@@ -165,6 +171,7 @@ func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	err = d.run(first)
 	d.mu.Unlock()
 	if err != nil {
+		file.Close()
 		os.RemoveAll(dir)
 		return nil, busy("maker-failed")
 	}
@@ -196,27 +203,42 @@ func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	return made, nil
 }
 
-// jobOf is an order's job, its folder not set: the copy's file, found in
-// the libraries, and its streams' ffprobe indexes.
-func (m *OwnMaker) jobOf(ctx context.Context, o Order) (job, error) {
+// jobOf is an order's job, its folder not set, and the copy's file,
+// opened through the libraries' checks (rule 78), checked to be the
+// copy's (its fingerprint), its type sniffed from its first bytes as the
+// probe does; the caller closes it. The file is ffmpeg's input, as its
+// descriptor 3, at every run.
+func (m *OwnMaker) jobOf(ctx context.Context, o Order) (job, *files.File, error) {
 	c := o.Copy
 	path, err := m.Path(ctx, c.ItemID, c.SourceID)
 	if err != nil {
-		return job{}, unreachable("no-file")
+		return job{}, nil, unreachable("no-file")
 	}
 	libs, err := m.Libraries(ctx)
 	if err != nil {
-		return job{}, err
+		return job{}, nil, err
 	}
-	real, _, err := libs.Resolve(path)
+	f, err := libs.Open(path)
 	if err != nil {
-		return job{}, unreachable("no-file")
+		return job{}, nil, unreachable("no-file")
 	}
-	j := job{Input: real, Order: o, Video: c.Facts.Video}
+	if fp, err := files.Fingerprint(f); err != nil || fp != c.Fingerprint {
+		f.Close()
+		return job{}, nil, unreachable("no-file")
+	}
+	head := make([]byte, describe.SniffSize)
+	n, _ := f.ReadAt(head, 0)
+	demuxer := describe.Demuxer(describe.Sniff(head[:n]))
+	if demuxer == "" {
+		f.Close()
+		return job{}, nil, refused("not-made")
+	}
+	j := job{Demuxer: demuxer, Order: o, Video: c.Facts.Video}
 	if o.Video != nil {
 		v, ok := c.Streams["v"]
 		if !ok {
-			return job{}, refused("no-video-stream")
+			f.Close()
+			return job{}, nil, refused("no-video-stream")
 		}
 		j.VideoIndex = v
 	}
@@ -227,7 +249,7 @@ func (m *OwnMaker) jobOf(ctx context.Context, o Order) (job, error) {
 			}
 		}
 	}
-	return j, nil
+	return j, f, nil
 }
 
 // TestSeconds is how much of a video Try converts.
@@ -240,11 +262,12 @@ const TestSeconds = 10
 func (m *OwnMaker) Try(ctx context.Context, c store.IndexedCopy, hw Hardware) (name string, took time.Duration, reason string, err error) {
 	o := Order{Copy: c, Segments: SegmentsTS,
 		Video: &VideoOrder{Codec: "h264", MaxHeight: 1080, MaxBitrate: 8_000_000, ToneMap: true}}
-	j, err := m.jobOf(ctx, o)
+	j, file, err := m.jobOf(ctx, o)
 	if err != nil {
 		return "", 0, "", err
 	}
-	name = strings.TrimSuffix(filepath.Base(j.Input), filepath.Ext(j.Input))
+	defer file.Close()
+	name = strings.TrimSuffix(filepath.Base(file.Real), filepath.Ext(file.Real))
 	j.Dir = filepath.Join(m.Dir, "test-"+newDeliveryID())
 	if err := os.MkdirAll(j.Dir, 0o700); err != nil {
 		return "", 0, "", err
@@ -258,6 +281,7 @@ func (m *OwnMaker) Try(ctx context.Context, c store.IndexedCopy, hw Hardware) (n
 	args = append(append(args[:len(args)-2:len(args)-2], "-t", strconv.Itoa(TestSeconds)), out...)
 	cmd := exec.CommandContext(ctx, m.FFmpeg, args...)
 	cmd.Dir = j.Dir
+	cmd.ExtraFiles = []*os.File{file.File}
 	var log strings.Builder
 	cmd.Stderr = &limitedWriter{w: &log, left: 64 << 10}
 	start := time.Now()
@@ -359,6 +383,7 @@ func (d *ownDelivery) run(n int) error {
 	}
 	cmd := exec.Command(d.ffmpeg, args...)
 	cmd.Dir = d.dir
+	cmd.ExtraFiles = []*os.File{d.file.File}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -579,6 +604,7 @@ func (m *OwnMaker) Stop(_ context.Context, id string) error {
 	d.mu.Lock()
 	d.kill()
 	d.mu.Unlock()
+	d.file.Close()
 	return os.RemoveAll(d.dir)
 }
 
