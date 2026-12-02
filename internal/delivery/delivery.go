@@ -35,8 +35,7 @@ const (
 	SegmentsMP4 = "mp4"
 )
 
-// Maker makes remuxes and transcodes. The companion plugin is its first
-// implementation (PluginMaker); Overfin's own ffmpeg will be the second.
+// Maker makes remuxes and transcodes: Overfin's own ffmpeg (OwnMaker).
 // A Maker takes only IDs and closed values (Order) and answers IDs,
 // closed values and the media playlist it made, never a path.
 type Maker interface {

@@ -44,6 +44,7 @@ type testMaker struct {
 	// playlist, when set, is the media playlist made instead of the one
 	// segment of 6 s.
 	playlist []byte
+	segErr   error
 }
 
 func (m *testMaker) Encoders(context.Context) (delivery.Encoders, error) { return m.enc, nil }
@@ -98,6 +99,34 @@ func (m *testMaker) Stop(_ context.Context, id string) error {
 }
 
 func (m *testMaker) Clear(context.Context) error { return nil }
+
+// segmentBody is what testMaker's segments hold: tsSegment for a TS one,
+// "SEGMENT-ZERO" for an MP4 one.
+func segmentBody(name string) string {
+	if strings.HasSuffix(name, ".mp4") {
+		return "SEGMENT-ZERO"
+	}
+	return tsSegment
+}
+
+// Segment serves a delivery's segment from a file of its own, as
+// Overfin's own Maker does; segErr, when set, is what it answers instead.
+func (m *testMaker) Segment(_ context.Context, id, name string) (*os.File, error) {
+	m.mu.Lock()
+	err := m.segErr
+	m.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.CreateTemp("", "segment-*")
+	if err != nil {
+		return nil, err
+	}
+	os.Remove(f.Name())
+	f.WriteString(segmentBody(name))
+	f.Seek(0, 0)
+	return f, nil
+}
 
 // stops is how many deliveries were stopped.
 func (m *testMaker) stops() int {

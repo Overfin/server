@@ -208,7 +208,7 @@ func (pb Playback) sendRefusal(w http.ResponseWriter, err error) {
 
 // serveDelivery serves what a delivery's stream holds: the file from
 // disk, Overfin's own master playlist, the media playlist, its segments.
-func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playback.Stream, a jellyfin.Auth, name string) {
+func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playback.Stream, name string) {
 	d, pb := st.Delivery, s.Playback
 	switch {
 	case name == "file" && d.Protocol == "file":
@@ -244,28 +244,34 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 			contentType = "video/mp2t"
 		}
 		// Overfin's own Maker serves its segments from its folder.
-		if pb.Delivery != nil {
-			f, served, err := pb.Delivery.Segment(r.Context(), d, path.Base(up.Path))
-			if served {
-				switch {
-				case err == nil:
-				case delivery.AsRefusal(err) != nil:
-					problem.Send(w, problem.ServerBusy, "")
-					return
-				default:
-					problem.Send(w, problem.NotFound, "")
-					return
-				}
-				defer f.Close()
-				ctx, cancel := context.WithCancel(r.Context())
-				defer cancel()
-				w = pb.keepInUse(ctx, cancel, st, w)
-				w.Header().Set("Content-Type", contentType)
-				http.ServeContent(w, r, "", time.Time{}, f)
-				return
-			}
+		if pb.Delivery == nil {
+			problem.Send(w, problem.NotFound, "")
+			return
 		}
-		s.proxy(w, r, st, a, up, peerTicket(st), contentType)
+		f, served, err := pb.Delivery.Segment(r.Context(), d, path.Base(up.Path))
+		switch {
+		case !served:
+			problem.Send(w, problem.NotFound, "")
+			return
+		case err == nil:
+		case delivery.AsRefusal(err) != nil:
+			problem.Send(w, problem.ServerBusy, "")
+			return
+		default:
+			problem.Send(w, problem.NotFound, "")
+			return
+		}
+		defer f.Close()
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		w = pb.keepInUse(ctx, cancel, st, w)
+		w.Header().Set("Content-Type", contentType)
+		// A range of a segment only for a paired server (MSFP); this
+		// server's own players get them whole.
+		if !peerTicket(st) {
+			r.Header.Del("Range")
+		}
+		http.ServeContent(w, r, "", time.Time{}, f)
 	}
 }
 

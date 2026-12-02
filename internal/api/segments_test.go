@@ -7,12 +7,13 @@ import (
 	"testing"
 
 	"github.com/msfp-io/msfp-go/wire"
+	"github.com/overfin/server/internal/delivery"
 )
 
-// A delivery's segments come from Jellyfin by the names in Overfin's own
-// playlist only, with the segment format's own type (never Jellyfin's),
-// whole to this server's viewers (no Range passed on to Jellyfin), and
-// only to the playback's own session.
+// A delivery's segments come from its Maker by the names in Overfin's own
+// playlist only, with the segment format's own type, whole to this
+// server's viewers (a Range left out), and only to the playback's own
+// session.
 func TestDeliverySegments(t *testing.T) {
 	p := playedServer(t, options{})
 	code, a, raw := play(t, p.srv, `{"titleId":"title_movie_tmdb_949","versionId":"`+heatCopy+`","delivery":"remux","mediaType":"video/mp2t"}`)
@@ -45,12 +46,6 @@ func TestDeliverySegments(t *testing.T) {
 	res, body = get(base+"seg0.ts", "bytes=2-5")
 	if res.StatusCode != 200 || body != tsSegment {
 		t.Errorf("seg0.ts with a Range: %d %q", res.StatusCode, body)
-	}
-	p.fake.mu.Lock()
-	ranges := append([]string(nil), p.fake.segRanges...)
-	p.fake.mu.Unlock()
-	if len(ranges) != 2 || ranges[0] != "" || ranges[1] != "" {
-		t.Errorf("Range headers Jellyfin got: %q", ranges)
 	}
 
 	// Names Overfin's playlist doesn't give, and Jellyfin's own paths,
@@ -106,8 +101,8 @@ func TestPeerSegmentThroughA(t *testing.T) {
 	if code, body := viewerGet(t, x.srvA, base+seg); code != 200 || body != tsSegment {
 		t.Errorf("segment through A: %d %q", code, body)
 	}
-	// A range of it, in each of MSFP's three forms: B asks Jellyfin for
-	// it as written, A's viewer gets those bytes.
+	// A range of it, in each of MSFP's three forms: A's viewer gets those
+	// bytes.
 	n := len(tsSegment)
 	for h, want := range map[string]string{"bytes=3-9": tsSegment[3:10], "bytes=5-": tsSegment[5:], "bytes=-4": tsSegment[n-4:]} {
 		req, _ := http.NewRequest("GET", x.srvA.URL+base+seg, nil)
@@ -123,27 +118,21 @@ func TestPeerSegmentThroughA(t *testing.T) {
 		if res.StatusCode != 206 || string(b) != want {
 			t.Errorf("%s through A: %d %q, want %q", h, res.StatusCode, b, want)
 		}
-		x.played.fake.mu.Lock()
-		asked := x.played.fake.segRanges[len(x.played.fake.segRanges)-1]
-		x.played.fake.mu.Unlock()
-		if asked != h {
-			t.Errorf("%s asked of Jellyfin as %q", h, asked)
+	}
+	// B's Maker failing: a segment late or its run failed, busy for A's
+	// viewer; a delivery gone, not found.
+	for err, want := range map[error]int{&delivery.Refusal{Status: 503, Problem: wire.ProblemServerBusy, Why: "segment-late"}: 503,
+		delivery.ErrGone: 404} {
+		x.played.maker.mu.Lock()
+		x.played.maker.segErr = err
+		x.played.maker.mu.Unlock()
+		if code, _ := viewerGet(t, x.srvA, base+seg); code != want {
+			t.Errorf("B's Maker answering %v: A's viewer got %d, want %d", err, code, want)
 		}
 	}
-	// Jellyfin failing under B: refusing it, a not found for A's viewer;
-	// failing otherwise, busy; never Jellyfin's own words.
-	for status, want := range map[int]int{403: 404, 404: 404, 500: 503, 502: 503} {
-		x.played.fake.mu.Lock()
-		x.played.fake.segStatus = status
-		x.played.fake.mu.Unlock()
-		code, body := viewerGet(t, x.srvA, base+seg)
-		if code != want || strings.Contains(body, "/media") {
-			t.Errorf("Jellyfin answering %d: A's viewer got %d %q, want %d", status, code, body, want)
-		}
-	}
-	x.played.fake.mu.Lock()
-	x.played.fake.segStatus = 0
-	x.played.fake.mu.Unlock()
+	x.played.maker.mu.Lock()
+	x.played.maker.segErr = nil
+	x.played.maker.mu.Unlock()
 }
 
 func live0Ticket(t *testing.T, x *twoServers) string {

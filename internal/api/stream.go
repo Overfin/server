@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"github.com/msfp-io/msfp-go"
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/delivery"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
@@ -77,7 +75,7 @@ func (s Stream) trickplay(w http.ResponseWriter, r *http.Request) {
 	if s.previewsSheet(w, r) {
 		return
 	}
-	st, _, done := s.stream(w, r)
+	st, done := s.stream(w, r)
 	defer done()
 	if st == nil {
 		return
@@ -137,26 +135,25 @@ func nothing() {}
 // stream finds the playback behind a ticket, for its own session only,
 // and gives what to call once the request is answered (it frees a paired
 // server's slots).
-func (s Stream) stream(w http.ResponseWriter, r *http.Request) (*playback.Stream, *jellyfin.Auth, func()) {
-	st, a, done := s.find(w, r)
+func (s Stream) stream(w http.ResponseWriter, r *http.Request) (*playback.Stream, func()) {
+	st, done := s.find(w, r)
 	if done == nil {
 		done = nothing
 	}
-	return st, a, done
+	return st, done
 }
 
-func (s Stream) find(w http.ResponseWriter, r *http.Request) (*playback.Stream, *jellyfin.Auth, func()) {
+func (s Stream) find(w http.ResponseWriter, r *http.Request) (*playback.Stream, func()) {
 	// A paired server's viewer, through that server, as the MSFP engine
 	// found it by its ticket and checked the request (PeerHost.Serve):
 	// no session here.
 	if st, ok := r.Context().Value(peerStreamKey{}).(*playback.Stream); ok {
-		a := st.Auth
-		return st, &a, nil
+		return st, nil
 	}
 	ticket := r.PathValue("ticket")
 	if !wire.ID(ticket) {
 		problem.Send(w, problem.NotFound, "")
-		return nil, nil, nil
+		return nil, nil
 	}
 	// This server's own viewers ask from its own site: a request another
 	// site starts (a link, an embedded video) goes no further, so it never
@@ -164,12 +161,12 @@ func (s Stream) find(w http.ResponseWriter, r *http.Request) (*playback.Stream, 
 	// for paired servers' viewers).
 	if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || site == "same-site" {
 		problem.Send(w, problem.NotFound, "")
-		return nil, nil, nil
+		return nil, nil
 	}
 	l := s.Playback.Library
 	c := l.Sessions.Current(w, r)
 	if c == nil {
-		return nil, nil, nil
+		return nil, nil
 	}
 	p := c.Profile
 	// The ticket works only in the session that started the playback
@@ -179,11 +176,9 @@ func (s Stream) find(w http.ResponseWriter, r *http.Request) (*playback.Stream, 
 	if !ok {
 		// A 404 as any other; its type names it (MSFP Media base 4).
 		problem.Send(w, problem.TicketRefused, "")
-		return nil, nil, nil
+		return nil, nil
 	}
-	// As the playback's own device, so its transcode is the one served.
-	a := st.Auth
-	return st, &a, nil
+	return st, nil
 }
 
 func (s Stream) serve(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +187,7 @@ func (s Stream) serve(w http.ResponseWriter, r *http.Request) {
 		problem.Send(w, problem.NotFound, "")
 		return
 	}
-	st, a, done := s.stream(w, r)
+	st, done := s.stream(w, r)
 	defer done()
 	if st == nil {
 		return
@@ -207,77 +202,11 @@ func (s Stream) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if st.Delivery != nil {
-		s.serveDelivery(w, r, st, *a, name)
+		s.serveDelivery(w, r, st, name)
 		return
 	}
 	// Every playback of this server's copies is a delivery's.
 	problem.Send(w, problem.NotFound, "")
-}
-
-// proxy streams bytes from upstream without buffering. Only the headers
-// streaming needs are passed on (rule 18); for direct play the client's
-// Range header is forwarded so seeking works.
-func (s Stream) proxy(w http.ResponseWriter, r *http.Request, st *playback.Stream, a jellyfin.Auth, up playback.Upstream,
-	allowRange bool, forceType string) {
-
-	rangeHeader := ""
-	if allowRange {
-		if rh := r.Header.Get("Range"); rh != "" {
-			if !validRange(rh) {
-				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
-				return
-			}
-			rangeHeader = rh
-		}
-	}
-	// A playback that ends takes its response along: stopped by an admin,
-	// taken over or idle, a file already flowing mustn't go on, past the
-	// limits (rules 45 and 49). While it flows, the playback is in use: a
-	// paired server's viewer sends no progress here, and a film played
-	// straight is often one long download.
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	w = s.Playback.keepInUse(ctx, cancel, st, w)
-	l := s.Playback.Library
-	res, err := l.Jellyfin.Open(ctx, a, up.Path, up.Query, rangeHeader)
-	if err != nil {
-		s.upstreamError(w, st, err)
-		return
-	}
-	defer res.Body.Close()
-	// To a paired server, only the statuses MSFP media has (core section
-	// 8.4): what else Jellyfin answers is a 404, its 5xx a 503.
-	if peerTicket(st) {
-		switch code := res.StatusCode; {
-		case code == http.StatusOK, code == http.StatusPartialContent, code == http.StatusRequestedRangeNotSatisfiable:
-		case code >= 500:
-			problem.Send(w, problem.ServerBusy, "")
-			return
-		default:
-			problem.Send(w, problem.NotFound, "")
-			return
-		}
-	}
-
-	h := w.Header()
-	contentType := forceType
-	if contentType == "" {
-		contentType = wire.RelayedMediaType(res.Header.Get("Content-Type"))
-	}
-	h.Set("Content-Type", contentType)
-	for _, k := range []string{"Content-Length", "Content-Range", "Accept-Ranges"} {
-		if v := res.Header.Get(k); v != "" && len(v) < 200 {
-			h.Set(k, v)
-		}
-	}
-	w.WriteHeader(res.StatusCode)
-	if r.Method == http.MethodHead {
-		return // the headers only: the file isn't read through for nothing
-	}
-	// io.Copy streams in small chunks: memory stays flat however long the
-	// film. If the client goes away, or the playback ends, the context ends
-	// the upstream read too.
-	_, _ = io.Copy(w, res.Body)
 }
 
 // keepInUse keeps a playback in use while its response flows, and ends
@@ -465,7 +394,7 @@ func (s Stream) subtitles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	part, whole := path.Part, path.Whole
-	st, _, done := s.stream(w, r)
+	st, done := s.stream(w, r)
 	defer done()
 	if st == nil {
 		return
@@ -526,7 +455,7 @@ func (s Stream) pictures(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	part := path.Part
-	st, _, done := s.stream(w, r)
+	st, done := s.stream(w, r)
 	defer done()
 	if st == nil {
 		return
@@ -573,35 +502,6 @@ func validRange(h string) bool {
 // query is a 404).
 func hasQuery(r *http.Request) bool {
 	return r.URL.RawQuery != "" || r.URL.ForceQuery
-}
-
-// upstreamError answers a failed Jellyfin call for a stream: to a paired
-// server, only MSFP media's statuses (core section 8.4), a 404 for what
-// Jellyfin refused, a 503 for the rest; to this server's own viewers, as
-// any other call.
-func (s Stream) upstreamError(w http.ResponseWriter, st *playback.Stream, err error) {
-	l := s.Playback.Library
-	if !peerTicket(st) {
-		l.upstreamError(w, err)
-		return
-	}
-	var se *jellyfin.StatusError
-	switch {
-	case errors.Is(err, context.Canceled):
-	case errors.As(err, &se) && se.Status >= 400 && se.Status < 500:
-		if se.Status == http.StatusUnauthorized && l.Service != nil {
-			// Jellyfin refused the account's token: a new one, as for any call.
-			go func() {
-				if err := l.Service.Refused(context.Background()); err != nil {
-					l.Logger.Error("renewing the Jellyfin account's token failed", "err", err)
-				}
-			}()
-		}
-		problem.Send(w, problem.NotFound, "")
-	default:
-		l.Logger.Warn("a paired server's stream: Jellyfin failed", "playback", st.ID, "err", err)
-		problem.Send(w, problem.ServerBusy, "")
-	}
 }
 
 // A paired server's title plays through this server (rule 97): the
