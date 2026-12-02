@@ -133,11 +133,7 @@ func (h PeerHost) Start(ctx context.Context, req msfp.StartRequest) (msfp.Starte
 	}
 	lim.RefuseOverLimit = true
 	id := playback.PeerPrefix + req.Peer.ID
-	ja, _, err := pb.Library.jf(ctx)
-	if err != nil {
-		return msfp.Started{}, msfp.ErrServerBusy
-	}
-	a := deliveryArgs{lim: lim, device: req.Peer.Name, accountID: id, profileID: id, sessionID: id, auth: ja, admit: req.Admit}
+	a := deliveryArgs{lim: lim, device: req.Peer.Name, accountID: id, profileID: id, sessionID: id, admit: req.Admit}
 	if req.Replaces != "" {
 		// The playback this one replaces counts as it, its transcode free
 		// for it; the engine ends it once this one is answered

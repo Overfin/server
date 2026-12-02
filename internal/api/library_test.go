@@ -326,9 +326,8 @@ type options struct {
 	maxBitrateKbps int
 	// previews, when set, makes the seek-bar previews Overfin keeps.
 	previews func(*store.Store) *previews.Keeper
-	// jellyfin, when set, is a real test Jellyfin in place of the fake,
-	// played as its user jellyfinUser with jellyfinToken.
-	jellyfin, jellyfinUser, jellyfinToken string
+	// jellyfin, when set, is a real test Jellyfin in place of the fake.
+	jellyfin string
 	// adminKey is Overfin's key for that Jellyfin ("admin" by default).
 	adminKey string
 }
@@ -340,10 +339,8 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 	jfSrv := httptest.NewServer(fake)
 	t.Cleanup(jfSrv.Close)
 	jf, _ := jellyfin.New(jfSrv.URL, "test")
-	jfUser, jfToken := userJF, token
 	if o.jellyfin != "" {
 		jf, _ = jellyfin.New(o.jellyfin, "test")
-		jfUser, jfToken = o.jellyfinUser, o.jellyfinToken
 	}
 
 	box, _ := seal.New(bytes.Repeat([]byte{1}, 32))
@@ -387,15 +384,16 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 		t.Fatal(err)
 	}
 
+	// The libraries, Overfin's own: films (0xf1) and series (0xf2).
+	if err := st.SetMediaLibraries(context.Background(), []store.MediaLibrary{
+		{ID: fmt.Sprintf("%032x", 0xf1), Name: "Films", Kind: "films", Folders: []string{"/media/films"}},
+		{ID: fmt.Sprintf("%032x", 0xf2), Name: "Series", Kind: "series", Folders: []string{"/media/series"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	logger := slog.New(slog.NewTextHandler(cmp.Or[io.Writer](o.log, debugLog()), nil))
 	prov := &provision.Provisioner{Store: st, Jellyfin: jf, AdminKey: cmp.Or(o.adminKey, "admin"), LogKey: []byte("k"), Logger: logger,
 		AdminGroup: o.adminGroup}
-	// Overfin's one Jellyfin account, which serves everyone: the fake's
-	// user, with its token.
-	if err := st.SetService(context.Background(), store.ServiceAccount{UserID: jfUser, Username: "overfin-service-test", Token: jfToken}); err != nil {
-		t.Fatal(err)
-	}
-	service := &provision.Service{Provisioner: func() *provision.Provisioner { return prov }}
 	sessions := &api.Sessions{Provisioner: prov, Store: st, Logger: logger, Lifetime: time.Hour}
 	extra := []plugin.Plugin{}
 	identify := identitytest.Middleware
@@ -427,7 +425,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 			*o.signIn = managed
 		}
 	}
-	lib := api.Library{Sessions: sessions, Provisioner: prov, Jellyfin: jf, CursorKey: []byte("cursor-key"), Service: service, Logger: logger,
+	lib := api.Library{Sessions: sessions, Provisioner: prov, Jellyfin: jf, CursorKey: []byte("cursor-key"), Logger: logger,
 		Delivery: o.delivery, MaxBitrateKbps: o.maxBitrateKbps, CopyKey: []byte("copy-key")}
 	if o.tmdb != nil {
 		src := o.tmdb
@@ -530,7 +528,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 	}
 	plugins := append([]plugin.Plugin{lib, pb, api.Stream{Playback: pb},
 		api.Account{Sessions: sessions, Provisioner: prov, Logger: logger, PINs: checker, Mounts: mounts},
-		api.Profiles{Sessions: sessions, Provisioner: prov, Store: st, Service: service, LogoutURL: "/sign-out", Logger: logger,
+		api.Profiles{Sessions: sessions, Provisioner: prov, Store: st, LogoutURL: "/sign-out", Logger: logger,
 			PINs: checker, EndPlaybacks: pb.EndWhere},
 		api.Branding{Store: st},
 		api.Info{Store: st},

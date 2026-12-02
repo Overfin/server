@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -27,7 +26,6 @@ import (
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/store"
-	"github.com/overfin/server/internal/upstream"
 )
 
 // Library serves browsing: libraries, item queries, details and the home
@@ -44,8 +42,6 @@ type Library struct {
 	Previews  *previews.Keeper
 	CursorKey []byte
 	Logger    *slog.Logger
-	// Service is Overfin's one Jellyfin account, which serves everyone.
-	Service *provision.Service
 	// Titles, when set, fetches from TMDB what a title's page needs and
 	// the catalog doesn't have yet, and searches it.
 	Titles *catalog.Titles
@@ -127,53 +123,6 @@ func (l Library) active(w http.ResponseWriter, r *http.Request) *store.Profile {
 	return nil
 }
 
-// account returns Overfin's Jellyfin account (its credentials, on its own
-// device, and its user ID), or writes the problem and returns false.
-func (l Library) account(w http.ResponseWriter, r *http.Request) (jellyfin.Auth, string, bool) {
-	a, uid, err := l.jf(r.Context())
-	if err != nil {
-		l.upstreamError(w, err)
-		return jellyfin.Auth{}, "", false
-	}
-	return a, uid, true
-}
-
-// jf returns Overfin's Jellyfin account.
-func (l Library) jf(ctx context.Context) (jellyfin.Auth, string, error) {
-	if l.Service == nil {
-		return jellyfin.Auth{}, "", errors.New("api: no Jellyfin account")
-	}
-	return l.Service.Auth(ctx)
-}
-
-// upstreamError answers for a failed Jellyfin call: "not found" when Jellyfin
-// says so (which also covers items the profile may not see), a bare internal
-// error otherwise. Jellyfin's own message never reaches the client.
-func (l Library) upstreamError(w http.ResponseWriter, err error) {
-	if jellyfin.IsStatus(err, http.StatusNotFound) {
-		problem.Send(w, problem.NotFound, "")
-		return
-	}
-	// Jellyfin refused the account's token: a new one, for what follows.
-	if jellyfin.IsStatus(err, http.StatusUnauthorized) && l.Service != nil {
-		go func() {
-			if err := l.Service.Refused(context.Background()); err != nil {
-				l.Logger.Error("renewing the Jellyfin account's token failed", "err", err)
-			}
-		}()
-	}
-	switch {
-	case errors.Is(err, context.Canceled):
-		// The client left: nobody to answer, nothing wrong.
-	case upstream.Unreachable(err):
-		l.Logger.Warn("Jellyfin can't be reached", "err", err)
-		problem.Send(w, problem.ServerBusy, "")
-	default:
-		l.Logger.Error("jellyfin call failed", "err", err)
-		problem.Send(w, problem.Internal, "")
-	}
-}
-
 // ---- Endpoints --------------------------------------------------------------
 
 func (l Library) libraries(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +135,7 @@ func (l Library) libraries(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := l.libraryItems(r.Context())
 	if err != nil {
-		l.upstreamError(w, err)
+		l.storeError(w, err)
 		return
 	}
 	if raw, err = l.allowedLibraries(r.Context(), p, raw); err != nil {
@@ -224,20 +173,13 @@ func (l Library) libraries(w http.ResponseWriter, r *http.Request) {
 // libraryItems are the libraries, as the index last read them; from
 // Jellyfin itself only before the index's first read.
 func (l Library) libraryItems(ctx context.Context) ([]jellyfin.RawItem, error) {
-	return libraryItems(ctx, l.Provisioner.Store, l.Service, l.Jellyfin)
+	return libraryItems(ctx, l.Provisioner.Store)
 }
 
-func libraryItems(ctx context.Context, st *store.Store, service *provision.Service, jf *jellyfin.Client) ([]jellyfin.RawItem, error) {
+func libraryItems(ctx context.Context, st *store.Store) ([]jellyfin.RawItem, error) {
 	kept, err := st.Libraries(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if len(kept) == 0 {
-		a, uid, err := service.Auth(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return jf.Libraries(ctx, a, uid)
 	}
 	out := make([]jellyfin.RawItem, 0, len(kept))
 	for _, k := range kept {

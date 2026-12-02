@@ -43,8 +43,6 @@ type Profiles struct {
 	// EndPlaybacks, when set, stops the playbacks match keeps: a session's
 	// when it ends, a profile's when its access changes.
 	EndPlaybacks func(match func(*playback.Stream) bool)
-	// Service is Overfin's one Jellyfin account, which lists the libraries.
-	Service *provision.Service
 	// LogoutURL is where the site sends a user to also leave the identity
 	// provider; empty when there is none.
 	LogoutURL string
@@ -202,7 +200,7 @@ func (p Profiles) accessFrom(ctx context.Context, c *Caller, pr *store.Profile, 
 			if len(req.Libraries.Value) > 100 {
 				return nil, nil, false, nil
 			}
-			raw, err := libraryItems(ctx, p.Store, p.Service, p.Provisioner.Jellyfin)
+			raw, err := libraryItems(ctx, p.Store)
 			if err != nil {
 				return nil, nil, false, err
 			}

@@ -77,8 +77,8 @@ func TestProfilesAndSwitching(t *testing.T) {
 		}
 	}
 
-	// Switch: the library still runs as Overfin's one Jellyfin account; the
-	// partner has no Jellyfin user of its own.
+	// Switch: the partner has no Jellyfin user of its own, and the
+	// libraries are Overfin's (Jellyfin isn't asked).
 	if code, body := post(t, srv, "/api/v1/profiles/"+partner.ID+"/activate", `{}`); code != 200 {
 		t.Fatalf("activate: %d %s", code, body)
 	}
@@ -86,9 +86,8 @@ func TestProfilesAndSwitching(t *testing.T) {
 	if !strings.Contains(me, partner.ID) {
 		t.Errorf("active profile after switching: %s", me)
 	}
-	getAs(t, srv, subject, "/api/v1/libraries")
-	if fake.lastToken != token || len(fake.users) != 0 {
-		t.Errorf("library call used %q (want the account's), users made %v", fake.lastToken, fake.users)
+	if code, _ := getAs(t, srv, subject, "/api/v1/libraries"); code != 200 || fake.lastToken != "" || len(fake.users) != 0 {
+		t.Errorf("libraries: %d, Jellyfin asked with %q, users made %v", code, fake.lastToken, fake.users)
 	}
 
 	// The partner profile isn't the owner: no managing profiles or sessions.

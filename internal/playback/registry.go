@@ -17,7 +17,6 @@ import (
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/delivery"
 	"github.com/overfin/server/internal/ids"
-	"github.com/overfin/server/internal/jellyfin"
 )
 
 // Stream is one active playback, as Overfin keeps it. Playback state is
@@ -38,7 +37,6 @@ type Stream struct {
 	// MediaPlaylist is a delivery's media playlist as served (its
 	// segments' names neutral, their URLs in files).
 	MediaPlaylist []byte
-	Auth          jellyfin.Auth // to report to Jellyfin after the request is gone
 	AudioIndex    *int
 	SubtitleIndex *int
 	View          any // the session as last sent to the client, for restoring
@@ -176,9 +174,6 @@ type Tickets struct {
 	byTicket map[[32]byte]*Stream
 	byID     map[string]*Stream
 	ended    map[string]Ended
-	// devices are the Jellyfin device IDs in use, by live playbacks or by
-	// ones starting.
-	devices map[string]bool
 	// MaxAge is a hard limit on any playback, however active.
 	MaxAge time.Duration
 	// IdleLimit ends this server's own playbacks with no activity for
@@ -201,7 +196,7 @@ const endedFor = time.Hour
 // NewTickets returns an empty registry.
 func NewTickets(maxAge time.Duration) *Tickets {
 	return &Tickets{byTicket: map[[32]byte]*Stream{}, byID: map[string]*Stream{}, ended: map[string]Ended{},
-		devices: map[string]bool{}, MaxAge: maxAge, IdleLimit: DefaultIdleLimit, PauseLimit: DefaultPauseLimit}
+		MaxAge: maxAge, IdleLimit: DefaultIdleLimit, PauseLimit: DefaultPauseLimit}
 }
 
 // DefaultPauseLimit is how long this server's own players may stay paused
@@ -606,7 +601,6 @@ func (t *Tickets) remove(s *Stream, reason, by string, now time.Time) bool {
 	if h := ticketHash(s.Ticket); t.byTicket[h] == s {
 		delete(t.byTicket, h)
 	}
-	delete(t.devices, s.Auth.DeviceID)
 	close(s.over)
 	// What it was taking the place of, if it never began, counts as
 	// itself again.
@@ -780,28 +774,4 @@ func random(n int) string {
 	b := make([]byte, n)
 	rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)
-}
-
-// ReserveDevice returns a Jellyfin device ID no live playback uses:
-// prefix-1, prefix-2… Overfin's one Jellyfin account plays everything,
-// and Jellyfin keeps one session per device, so each playback gets a
-// device of its own. It's freed with its playback (Remove), or by
-// ReleaseDevice when the playback doesn't start.
-func (t *Tickets) ReserveDevice(prefix string) string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for n := 1; ; n++ {
-		id := prefix + "-" + strconv.Itoa(n)
-		if !t.devices[id] {
-			t.devices[id] = true
-			return id
-		}
-	}
-}
-
-// ReleaseDevice frees a device reserved for a playback that didn't start.
-func (t *Tickets) ReleaseDevice(id string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	delete(t.devices, id)
 }

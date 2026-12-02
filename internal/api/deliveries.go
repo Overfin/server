@@ -12,7 +12,6 @@ import (
 	"github.com/msfp-io/msfp-go"
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/delivery"
-	"github.com/overfin/server/internal/jellyfin"
 	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/store"
@@ -30,9 +29,7 @@ type deliveryArgs struct {
 	device string
 	// accountID, profileID and sessionID are those it counts for.
 	accountID, profileID, sessionID string
-	// auth is the Jellyfin account its segments are fetched as; origin,
-	// for a paired server's viewer, its site.
-	auth   jellyfin.Auth
+	// origin, for a paired server's viewer, is its site.
 	origin string
 	// reason is why the player chose the delivery (playback.Reasons);
 	// trickplay and previews, the copy's seek-bar previews Overfin made
@@ -97,10 +94,8 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 	if err != nil {
 		return nil, err
 	}
-	play := a.auth
-	play.DeviceID = pb.Tickets.ReserveDevice("overfin-play")
 	s := &playback.Stream{AccountID: a.accountID, ProfileID: a.profileID, SessionID: a.sessionID, Device: a.device,
-		ItemID: c.ItemID, SourceID: c.SourceID, Auth: play, Origin: a.origin,
+		ItemID: c.ItemID, SourceID: c.SourceID, Origin: a.origin,
 		Reason: a.reason, Trickplay: a.trickplay, Previews: a.previews, CreditsMs: a.creditsMs,
 		// Counted by what it will make, before anything starts.
 		Delivery: &delivery.Started{Plan: plan}}
@@ -111,7 +106,6 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 	if a.admit != nil {
 		slot, err := a.admit(plan.Method())
 		if err != nil {
-			pb.Tickets.ReleaseDevice(play.DeviceID)
 			return nil, err
 		}
 		release = slot.Release
@@ -123,7 +117,6 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 	ended, err := pb.Tickets.Admit(s, plan.StartMs*10_000, time.Now(), lim, a.device)
 	if err != nil {
 		release()
-		pb.Tickets.ReleaseDevice(play.DeviceID)
 		return nil, err
 	}
 	for _, old := range ended {

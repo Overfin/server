@@ -187,10 +187,6 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	}
 	old := pb.replaced(caller, ask.req.Replaces)
 	c := copies[i]
-	ja, _, ok := l.account(w, r)
-	if !ok {
-		return
-	}
 	titles, err := l.titlesOfItems(ctx, p, []string{c.ItemID})
 	if err != nil {
 		l.storeError(w, err)
@@ -208,7 +204,7 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	}
 	kbps := ask.req.BitrateCap(pb.MaxBitrateKbps, 0)
 	a := deliveryArgs{lim: lim, device: device, accountID: p.AccountID, profileID: p.ID, sessionID: caller.Session.ID,
-		auth: ja, reason: ask.reason, replaces: old}
+		reason: ask.reason, replaces: old}
 	// Seek-bar previews, Overfin's own (a bonus), under the playback's
 	// ticket; the final credits, for when it's watched.
 	a.trickplay, a.previews = pb.ownPreviews(ctx, c)

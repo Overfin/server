@@ -233,7 +233,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		exec = &e
 	}
 	lib := api.Library{Delivery: exec, MaxBitrateKbps: cfg.Limits.MaxBitrateKbps, Sessions: sessions, Provisioner: prov, Jellyfin: sh.jf, Images: sh.images, Previews: sh.previews, CursorKey: k.Cursor, CopyKey: k.CopyID,
-		Service: sh.service, Titles: sh.titles, Texts: sh.texts, Searches: sh.searches, Lookups: sh.lookups, Logger: logger,
+		Titles: sh.titles, Texts: sh.texts, Searches: sh.searches, Lookups: sh.lookups, Logger: logger,
 		Interests: func(ctx context.Context) ([]store.ProfileTitle, error) { return interests(ctx, on, sh) }}
 	// The gateway's prefetch of new titles' artwork (backend only).
 	prefetch := http.HandlerFunc(lib.PrefetchArtwork)
@@ -284,7 +284,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 			Images: sh.images, PINs: checker,
 			// With Overfin's own sign-in, newcomers name their profile first.
 			AskFirst: managed != nil, EndPlaybacks: pb.EndWhere},
-		api.Profiles{Sessions: sessions, Provisioner: prov, Store: db, Service: sh.service,
+		api.Profiles{Sessions: sessions, Provisioner: prov, Store: db,
 			PINs: checker, Images: sh.images, LogoutURL: cfg.Identity.LogoutURL, Logger: logger,
 			EndPlaybacks: pb.EndWhere},
 		api.Branding{Store: db},
