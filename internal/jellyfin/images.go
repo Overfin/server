@@ -1,8 +1,6 @@
 package jellyfin
 
-import (
-
-)
+import ()
 
 // MaxImageBytes bounds an image read from Jellyfin.
 const MaxImageBytes = 15 << 20 // 15 MiB
