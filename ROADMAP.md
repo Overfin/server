@@ -1076,6 +1076,11 @@ nothing beyond what that needs.
     `?width=`; the panel's thumbnails; uploads; `srcset` on the site.
 - **Watch parties**: watching a title together, in sync. They behave the
   same on a single server and across paired servers (decided 2026-12-01).
+- **Images made at the width they're shown.** Today each type has a
+  fixed ladder of widths (posters 200, 400, 600, 800, 1200, 2000), and a
+  slot gets the next one up: a poster shown 420 pixels wide took the 800
+  one until 600 was added (2026-12-03), which slowed entry-level laptops.
+  A poster shown 420 wide should get one made at 420.
 - **A series fetched again when a new episode arrives.** Today a series'
   TMDB data is fetched again only after `TitlesFresh` (120 days), so an
   episode that arrives with a placeholder name ("Episode 1") keeps it
