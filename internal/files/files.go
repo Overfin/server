@@ -24,10 +24,11 @@ import (
 	"syscall"
 )
 
-// Own are the folders of Overfin's container that are never a library's,
-// whatever a library's folders say: its database, secrets, settings, caches, local
-// socket, pairing, and temporary files.
-var Own = []string{"/data", "/secrets", "/config", "/cache", "/local", "/pairing", "/tmp"}
+// Own are Overfin's own folders and files, never a library's nor under
+// one: its data, secret key, cache, local socket, pairing, temporary files
+// and configuration, each as its real path. Overfin sets them at start from
+// its settings; until then, the backend image's.
+var Own = []string{"/data", "/secrets", "/cache", "/local", "/pairing", "/tmp", "/config", "/etc/overfin"}
 
 // Errors of Open and Resolve. None carries the path.
 var (

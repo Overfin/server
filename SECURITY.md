@@ -489,8 +489,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     seek-bar previews, its copy index and deliveries (rule 142). A path is
     first resolved to its real path, which must be under one of the folders of
     Overfin's libraries (kept by Overfin, edited in the control panel
-    only), and under none of Overfin's own
-    (/data, /secrets, /config, /cache, /local, /pairing, /tmp); the file
+    only), and under none of Overfin's own folders, as its settings place
+    them (its data, secret key, cache, local socket, pairing, temporary
+    files and configuration file; in the image /data, /secrets, /cache,
+    /local, /pairing, /tmp, /etc/overfin); the file
     is opened read-only, without following a last link, and checked once
     open to be the regular file that path names. Anything else (a link out
     of the libraries, a folder, a FIFO, a device) is never read. The file

@@ -216,6 +216,9 @@ func run(logger *slog.Logger) error {
 	flag.Parse()
 
 	getenv := os.Getenv
+	if path := getenv("OVERFIN_KEY_FILE"); path != "" {
+		config.KeyFile = path
+	}
 
 	// Without a file at the default place, the defaults: a start needs no
 	// configuration at all. A file named on purpose must exist.
@@ -229,6 +232,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	files.Own = ownFolders(cfg, *configPath, getenv)
 	// Addresses paired servers give: this machine's own only when the
 	// operator allows it (SECURITY.md rule 136). On a gateway, its egress
 	// for the backend follows the same.
@@ -612,11 +616,7 @@ func run(logger *slog.Logger) error {
 			f, err := indexedVersion(ctx, db, item, source)
 			return f.Path, err
 		}
-		cacheRoot := os.Getenv("OVERFIN_CACHE_DIR")
-		if cacheRoot == "" {
-			cacheRoot = filepath.Join(os.TempDir(), "overfin")
-		}
-		sh.maker = &delivery.FFmpegMaker{FFmpeg: ffmpegPath(), Dir: filepath.Join(cacheRoot, "deliveries"),
+		sh.maker = &delivery.FFmpegMaker{FFmpeg: ffmpegPath(), Dir: filepath.Join(cacheRoot(getenv), "deliveries"),
 			Path: versionPath, Libraries: libraryFolders, Hardware: hardware(db), Keyframes: db.Keyframes,
 			ReadKeyframes: subtitles.Keyframes,
 			AudioFrom:     subtitles.AudioFrom,
@@ -1118,6 +1118,43 @@ func clearDeliveries(ctx context.Context, e *delivery.Executor, logger *slog.Log
 	if err := e.Clear(ctx); err != nil {
 		logger.Warn("could not clear the deliveries left from before", "err", err)
 	}
+}
+
+// cacheRoot is Overfin's cache folder (OVERFIN_CACHE_DIR), else one in the
+// temporary folder.
+func cacheRoot(getenv func(string) string) string {
+	if dir := getenv("OVERFIN_CACHE_DIR"); dir != "" {
+		return dir
+	}
+	return filepath.Join(os.TempDir(), "overfin")
+}
+
+// ownFolders are where Overfin keeps its own files, as its settings place
+// them: its data, secret key, cache, local socket and pairing, the
+// temporary folder, and its configuration file. None is ever a library's
+// (files.Own), and the folder chooser leaves them out.
+func ownFolders(cfg *config.Config, configPath string, getenv func(string) string) []string {
+	paths := []string{filepath.Dir(cfg.Storage.Path), filepath.Dir(config.KeyFile), cacheRoot(getenv), os.TempDir()}
+	for _, env := range []string{"OVERFIN_LOCAL_SOCKET", "OVERFIN_PAIRING_FILE"} {
+		if path := getenv(env); path != "" {
+			paths = append(paths, filepath.Dir(path))
+		}
+	}
+	if configPath != "" {
+		paths = append(paths, configPath)
+	}
+	own := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+		// Compared with libraries' real paths.
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			path = real
+		}
+		own = append(own, path)
+	}
+	return own
 }
 
 // ffmpegPath is the image's ffmpeg (OVERFIN_FFMPEG), ffprobe beside it;

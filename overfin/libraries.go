@@ -13,6 +13,7 @@ import (
 
 	"github.com/msfp-io/msfp-go"
 	"github.com/overfin/server/internal/admin"
+	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -25,10 +26,6 @@ type libraries struct {
 	// stat is os.Stat; tests give their own.
 	stat func(string) (fs.FileInfo, error)
 }
-
-// backendFolders are the backend image's own folders (backend/Dockerfile):
-// Overfin's data, secrets and pairing, its cache.
-var backendFolders = map[string]bool{"/data": true, "/secrets": true, "/pairing": true, "/config": true, "/cache": true}
 
 // List is Overfin's libraries.
 func (l libraries) List(ctx context.Context) ([]admin.MediaLibrary, error) {
@@ -222,5 +219,9 @@ func (l libraries) Browse(ctx context.Context, dir string) ([]string, error) {
 }
 
 func newLibraries(g *gateway) libraries {
-	return libraries{g: g, own: backendFolders}
+	own := map[string]bool{}
+	for _, path := range files.Own {
+		own[path] = true
+	}
+	return libraries{g: g, own: own}
 }

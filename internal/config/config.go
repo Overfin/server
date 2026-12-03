@@ -592,6 +592,7 @@ func loadSecrets(s *Secrets, getenv func(string) string) error {
 // KeyFile is where Overfin keeps the secret key it generated itself, when
 // none is given: its own folder (a volume of its own in Docker), apart from
 // the database it protects, so a copy of the data never carries its key.
+// OVERFIN_KEY_FILE places it elsewhere.
 var KeyFile = "/secrets/overfin.key"
 
 func decodeKey(encoded string) ([]byte, error) {
