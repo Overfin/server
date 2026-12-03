@@ -3,6 +3,7 @@ package subtitles
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 )
@@ -30,13 +31,24 @@ var ErrNoKeyframes = errors.New("subtitles: no keyframes from the Matroska index
 // on real files, 2026-12-02: HDTV, Blu-ray, web, 4K, each the
 // same). Reading them costs the file's header and its index, about
 // 150 KB, never its clusters.
+//
+// A read the file itself fails (an I/O error, a share gone for a moment)
+// is that error, never ErrNoKeyframes: the file may have them.
 func Keyframes(ctx context.Context, file io.ReaderAt, size int64) ([]int64, error) {
+	var magic [4]byte
+	if _, err := file.ReadAt(magic[:], 0); err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("subtitles: reading a file's keyframes: %w", err)
+	}
 	if !isMatroska(file) {
 		return nil, ErrNoKeyframes
 	}
-	times, err := keyframes(&fileReader{ra: file, size: size})
+	r := &fileReader{ra: file, size: size}
+	times, err := keyframes(r)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if r.failed != nil {
+		return nil, fmt.Errorf("subtitles: reading a file's keyframes: %w", r.failed)
 	}
 	if err != nil || len(times) == 0 {
 		return nil, ErrNoKeyframes

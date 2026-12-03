@@ -22,6 +22,7 @@ import (
 	"github.com/msfp-io/msfp-go/describe"
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/subtitles"
 )
 
 // OwnMaker is the Maker of Overfin's own ffmpeg (the transcoder plan's
@@ -250,6 +251,9 @@ func (m *OwnMaker) keyframesOf(ctx context.Context, fingerprint string, file *fi
 		case r := <-done:
 			if readCtx.Err() != nil {
 				break // out of time: not kept, the keeper reads it later
+			}
+			if r.err != nil && !errors.Is(r.err, subtitles.ErrNoKeyframes) {
+				break // the file couldn't be read now: not kept, read again later
 			}
 			if r.err != nil {
 				r.times = nil // kept as read, with none

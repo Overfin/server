@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -131,5 +132,61 @@ func TestOutSize(t *testing.T) {
 		if w := outWidth(v, h); w != c.w || h != c.h {
 			t.Errorf("cap %d: %dx%d, want %dx%d", c.max, w, h, c.w, c.h)
 		}
+	}
+}
+
+// A converted picture is labelled with the colours it has: HDR's own
+// transfer for the GPU's tone mapping (HLG isn't PQ), BT.601 for SD (by
+// its matrix, or untagged), BT.709 for the rest.
+func TestArgsColours(t *testing.T) {
+	hlg := &wire.VideoStream{Codec: "hevc", Width: 3840, Height: 2160, BitDepth: 10,
+		Colour: &wire.VideoColour{Primaries: intp(9), Transfer: intp(wire.TransferHLG), Matrix: intp(9)}}
+	tm := Order{Segments: SegmentsTS, Video: &VideoOrder{Codec: "h264", MaxHeight: 1080, MaxBitrate: 8_000_000, ToneMap: true}}
+	has(t, argsOf(t, job{Demuxer: "matroska", Order: tm, Video: hlg, Dir: "/d"}, nvidia),
+		"setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc,tonemap_cuda")
+	has(t, argsOf(t, job{Demuxer: "matroska", Order: tm, Video: hdr2160, Dir: "/d"}, nvidia),
+		"setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,tonemap_cuda")
+	o := Order{Segments: SegmentsTS, Video: &VideoOrder{Codec: "h264", MaxHeight: 1080, MaxBitrate: 4_000_000}}
+	pal := &wire.VideoStream{Codec: "mpeg2video", Width: 720, Height: 576,
+		Colour: &wire.VideoColour{Primaries: intp(5), Matrix: intp(5)}}
+	untagged := &wire.VideoStream{Codec: "h264", Width: 720, Height: 480}
+	for _, c := range []struct {
+		v    *wire.VideoStream
+		want string
+	}{
+		{pal, "setparams=color_primaries=bt470bg:color_trc=smpte170m:colorspace=bt470bg"},
+		{untagged, "setparams=color_primaries=smpte170m:color_trc=smpte170m:colorspace=smpte170m"},
+		{sdr1080, "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"},
+	} {
+		for _, hw := range []Hardware{{}, nvidia} {
+			has(t, argsOf(t, job{Demuxer: "matroska", Order: o, Video: c.v, Dir: "/d"}, hw), c.want)
+		}
+	}
+}
+
+// Converted audio is counted at the rate it's made at: in the cap's
+// share and the master playlist's BANDWIDTH as in ffmpeg's -ab (5.1 AC-3
+// at 640 kb/s, not 384).
+func TestAudioRateCounted(t *testing.T) {
+	for _, c := range []struct {
+		codec    string
+		channels int
+		want     int
+	}{{"aac", 2, 192_000}, {"aac", 6, 384_000}, {"ac3", 6, 640_000}, {"eac3", 6, 640_000}, {"ac3", 2, 192_000}} {
+		a := &AudioOrder{Index: 1, Codec: c.codec, Channels: c.channels}
+		args, err := audioArgs(a, 6)
+		if err != nil || !strings.Contains(strings.Join(args, " "), "-ab "+strconv.Itoa(c.want)) {
+			t.Errorf("%s %d: %v %v", c.codec, c.channels, args, err)
+		}
+		if got := audioKbps(a); got != c.want/1000 {
+			t.Errorf("%s %d: the cap leaves %d kb/s", c.codec, c.channels, got)
+		}
+		o := Order{Segments: SegmentsTS, Video: &VideoOrder{Codec: "h264", MaxHeight: 1080, MaxBitrate: 4_000_000}, Audio: a}
+		if got := bandwidth(wire.Copy{}, "", o, nil); got != int64(4_000_000+c.want) {
+			t.Errorf("%s %d: BANDWIDTH %d", c.codec, c.channels, got)
+		}
+	}
+	if audioKbps(nil) != 0 || audioKbps(&AudioOrder{Copy: true}) != 640 {
+		t.Error("no audio, or copied")
 	}
 }

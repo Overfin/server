@@ -139,10 +139,7 @@ func bandwidth(c wire.Copy, audio string, o Order, m *Made) int64 {
 		total = int64(rate)
 	}
 	if a := o.Audio; a != nil && !a.Copy {
-		total += 192_000
-		if a.Channels > 2 {
-			total += 192_000
-		}
+		total += int64(audioBitrate(a.Codec, a.Channels))
 	} else if a != nil && !videoCopied && o.Video != nil {
 		total += 640_000 // a copied track beside a converted picture
 	}

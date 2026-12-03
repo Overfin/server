@@ -17,6 +17,7 @@ import (
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/subtitles"
 )
 
 // retryAfter is how long a file whose probe failed waits to be tried
@@ -275,8 +276,11 @@ func (k *Keeper) keyframes(ctx context.Context, libs files.Libraries, listed []v
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err != nil {
+		switch {
+		case errors.Is(err, subtitles.ErrNoKeyframes):
 			times = nil // kept as read, with none
+		case err != nil:
+			continue // the file couldn't be read now: the next pass
 		}
 		if err := k.DB.SetKeyframes(ctx, v.fingerprint, times, k.clock()); err != nil {
 			return err

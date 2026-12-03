@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"math"
@@ -19,6 +18,7 @@ import (
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/subtitles"
 )
 
 // A playlist lists every segment, from its start to the next's, the MP4
@@ -306,7 +306,8 @@ func TestOwnMakerRemuxMP4KeepsTimes(t *testing.T) {
 
 // A remux of a file whose keyframes weren't read yet reads them from the
 // file first and keeps them; a file without any is kept as read, with
-// none, and refused; a read past KeyframesWait is refused, nothing kept.
+// none, and refused; a read that fails, or past KeyframesWait, is refused,
+// nothing kept.
 func TestOwnMakerReadsKeyframesAtStart(t *testing.T) {
 	m, o := ownSetup(t)
 	o.Video = &VideoOrder{Copy: true}
@@ -335,9 +336,15 @@ func TestOwnMakerReadsKeyframesAtStart(t *testing.T) {
 	}
 
 	kept = nil
-	m.ReadKeyframes = func(context.Context, io.ReaderAt, int64) ([]int64, error) { return nil, errors.New("no index") }
+	m.ReadKeyframes = func(context.Context, io.ReaderAt, int64) ([]int64, error) { return nil, subtitles.ErrNoKeyframes }
 	if _, err := m.Start(context.Background(), o); AsRefusal(err) == nil || len(kept) != 1 || kept[0] != nil {
 		t.Errorf("without keyframes: %v, kept %v", err, kept)
+	}
+
+	kept = nil
+	m.ReadKeyframes = func(context.Context, io.ReaderAt, int64) ([]int64, error) { return nil, syscall.EIO }
+	if _, err := m.Start(context.Background(), o); AsRefusal(err) == nil || len(kept) != 0 {
+		t.Errorf("a read failing: %v, kept %v", err, kept)
 	}
 
 	kept = nil

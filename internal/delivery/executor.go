@@ -181,15 +181,6 @@ func (e *Executor) Plan(ctx context.Context, c store.IndexedCopy, r Request) (*P
 	}
 
 	o := &Order{ItemID: c.ItemID, SourceID: c.SourceID, StartMs: p.StartMs}
-	if picture {
-		v := &VideoOrder{Copy: !p.VideoConverted}
-		if p.VideoConverted {
-			if err := e.convertVideo(v, videoOut, facts, served, req, r.CapKbps, enc); err != nil {
-				return nil, err
-			}
-		}
-		o.Video = v
-	}
 	if audio != "" {
 		index, ok := c.Streams[audio]
 		if !ok {
@@ -207,6 +198,15 @@ func (e *Executor) Plan(ctx context.Context, c store.IndexedCopy, r Request) (*P
 		}
 		o.Audio = a
 	}
+	if picture {
+		v := &VideoOrder{Copy: !p.VideoConverted}
+		if p.VideoConverted {
+			if err := e.convertVideo(v, videoOut, facts, served, o.Audio, req, r.CapKbps, enc); err != nil {
+				return nil, err
+			}
+		}
+		o.Video = v
+	}
 	segments, err := segmentsFor(p, o, facts, audio, req)
 	if err != nil {
 		return nil, err
@@ -220,7 +220,7 @@ func (e *Executor) Plan(ctx context.Context, c store.IndexedCopy, r Request) (*P
 // (the one asked, else the copy's; never above the copy's), a bitrate
 // (the one asked, else one for the height; never above the cap, the
 // audio's share left), tone mapped when an HDR picture is made SDR.
-func (e *Executor) convertVideo(v *VideoOrder, codec string, facts wire.Copy, served wire.Served, req wire.PlayRequest, capKbps int, enc Encoders) error {
+func (e *Executor) convertVideo(v *VideoOrder, codec string, facts wire.Copy, served wire.Served, audio *AudioOrder, req wire.PlayRequest, capKbps int, enc Encoders) error {
 	v.Codec = codec
 	var t wire.TranscodeTargets
 	if served.Transcode != nil {
@@ -240,7 +240,7 @@ func (e *Executor) convertVideo(v *VideoOrder, codec string, facts wire.Copy, se
 		kbps = defaultKbps(height)
 	}
 	if limit := lowestPositive(capKbps, req.MaxBitrateKbps); limit > 0 {
-		kbps = min(kbps, max(limit-audioKbps(served), 100))
+		kbps = min(kbps, max(limit-audioKbps(audio), 100))
 	}
 	v.MaxBitrate = kbps * 1000
 	hdr := facts.Video != nil && facts.Video.HighDynamicRange()
@@ -272,15 +272,15 @@ func defaultKbps(height int) int {
 }
 
 // audioKbps is the share of a cap the audio takes: converted, what the
-// Maker gives it; copied, a generous guess.
-func audioKbps(s wire.Served) int {
-	if s.Audio == wire.CodecCopy || s.Audio == "" {
+// Maker makes it at (audioBitrate); copied, a generous guess; none, none.
+func audioKbps(a *AudioOrder) int {
+	switch {
+	case a == nil:
+		return 0
+	case a.Copy:
 		return 640
 	}
-	if s.Transcode != nil && s.Transcode.AudioChannels > 2 {
-		return 384
-	}
-	return 192
+	return audioBitrate(a.Codec, a.Channels) / 1000
 }
 
 func lowestPositive(values ...int) int {

@@ -724,6 +724,18 @@ type fileReader struct {
 	pos   int64
 	buf   []byte
 	bufAt int64
+	// failed is the first read the file itself failed (an I/O error, not
+	// its end): what was read then says nothing of the file.
+	failed error
+}
+
+// readAt reads at off, noting a failed read (see failed).
+func (r *fileReader) readAt(b []byte, off int64) (int, error) {
+	n, err := r.ra.ReadAt(b, off)
+	if err != nil && !errors.Is(err, io.EOF) && r.failed == nil {
+		r.failed = err
+	}
+	return n, err
 }
 
 // peek gives up to n bytes at the position, fewer only at the file's end,
@@ -743,7 +755,7 @@ func (r *fileReader) peek(n int) ([]byte, error) {
 		want = left
 	}
 	r.buf = r.buf[:want]
-	got, err := r.ra.ReadAt(r.buf, r.pos)
+	got, err := r.readAt(r.buf, r.pos)
 	if got < int(want) && err != nil {
 		r.buf = r.buf[:0]
 		return nil, errNotRead
@@ -779,7 +791,7 @@ func (r *fileReader) bytes(n, max int64) ([]byte, error) {
 			return nil, errNotRead
 		}
 		copy(b, p)
-	} else if _, err := r.ra.ReadAt(b, r.pos); err != nil {
+	} else if _, err := r.readAt(b, r.pos); err != nil {
 		return nil, errNotRead
 	}
 	r.pos += n

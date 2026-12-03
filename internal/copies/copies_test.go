@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -22,6 +22,7 @@ import (
 	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/subtitles"
 )
 
 func fixture(t *testing.T, name string) (*describe.Probe, []byte) {
@@ -715,26 +716,32 @@ func TestMinimalRange(t *testing.T) {
 }
 
 // After its probes, a pass reads each file's keyframes once, by
-// fingerprint: none kept for a file whose index doesn't give them; the
-// next pass reads nothing again.
+// fingerprint: none kept for a file whose index doesn't give them,
+// nothing for one that couldn't be read (read again next pass); the next
+// pass reads nothing else again.
 func TestKeeperKeyframes(t *testing.T) {
 	ctx := context.Background()
 	k, db, mediaDir := keeperSetup(t)
 	write(t, filepath.Join(mediaDir, "a.mkv"), []byte("film a"))
 	write(t, filepath.Join(mediaDir, "b.mkv"), []byte("film b"))
+	write(t, filepath.Join(mediaDir, "c.mkv"), []byte("film c"))
 	k.Files = fakeFiles{
 		{ItemID: id(0), SourceID: id(0), Path: filepath.Join(mediaDir, "a.mkv"), Container: "mkv", Parts: 1},
 		{ItemID: id(1), SourceID: id(1), Path: filepath.Join(mediaDir, "b.mkv"), Container: "mkv", Parts: 1},
+		{ItemID: id(2), SourceID: id(2), Path: filepath.Join(mediaDir, "c.mkv"), Container: "mkv", Parts: 1},
 	}.list
 	asked := 0
 	k.Keyframes = func(_ context.Context, file io.ReaderAt, size int64) ([]int64, error) {
 		asked++
 		b := make([]byte, size)
 		file.ReadAt(b, 0)
-		if string(b) == "film a" {
+		switch string(b) {
+		case "film a":
 			return []int64{0, 4000, 8000}, nil
+		case "film c":
+			return nil, syscall.EIO
 		}
-		return nil, errors.New("no index")
+		return nil, subtitles.ErrNoKeyframes
 	}
 	if err := k.pass(ctx); err != nil {
 		t.Fatal(err)
@@ -752,10 +759,13 @@ func TestKeeperKeyframes(t *testing.T) {
 	if got, ok, _ := db.Keyframes(ctx, fpOf("b.mkv")); !ok || len(got) != 0 {
 		t.Errorf("b: %v %v", got, ok)
 	}
+	if got, ok, _ := db.Keyframes(ctx, fpOf("c.mkv")); ok {
+		t.Errorf("c, unreadable, kept: %v", got)
+	}
 	if err := k.pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if asked != 2 {
-		t.Errorf("read %d times, want 2", asked)
+	if asked != 4 {
+		t.Errorf("read %d times, want 4 (c again)", asked)
 	}
 }

@@ -267,10 +267,10 @@ func videoArgs(j job, hw Hardware, gpuDecode bool) ([]string, error) {
 	switch {
 	case gpuDecode:
 		if toneMap {
-			f = append(f, "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc",
+			f = append(f, hdrParams(j.Video),
 				"tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=bt2390:peak=100:desat=0")
 		} else {
-			f = append(f, "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709")
+			f = append(f, sdrParams(j.Video))
 		}
 		if scaled {
 			f = append(f, "scale_cuda=w=-2:h="+strconv.Itoa(h)+":format=yuv420p")
@@ -281,7 +281,7 @@ func videoArgs(j job, hw Hardware, gpuDecode bool) ([]string, error) {
 		if toneMap {
 			f = append(f, "tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format=yuv420p")
 		} else {
-			f = append(f, "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709")
+			f = append(f, sdrParams(j.Video))
 		}
 		if scaled {
 			f = append(f, "scale=w=-2:h="+strconv.Itoa(h))
@@ -291,9 +291,65 @@ func videoArgs(j job, hw Hardware, gpuDecode bool) ([]string, error) {
 	return append(a, "-vf", strings.Join(f, ",")), nil
 }
 
+// hdrParams labels an HDR picture for the GPU's tone mapping: BT.2020,
+// with its own transfer, PQ or HLG (HLG read as PQ came out too dark or
+// too bright).
+func hdrParams(v *wire.VideoStream) string {
+	trc := "smpte2084"
+	if v != nil && v.Colour != nil && v.Colour.Transfer != nil && *v.Colour.Transfer == wire.TransferHLG {
+		trc = "arib-std-b67"
+	}
+	return "setparams=color_primaries=bt2020:color_trc=" + trc + ":colorspace=bt2020nc"
+}
+
+// sdrParams labels a converted SDR picture with the colours it has, as
+// it's not converted to others: BT.601 (PAL's or NTSC's) when the copy's
+// matrix says so, or, untagged, when it's SD (as players take an untagged
+// SD picture); else BT.709. Labelled BT.709, a BT.601 picture's reds and
+// greens came out a little off.
+func sdrParams(v *wire.VideoStream) string {
+	const bt470bg, smpte170m = 5, 6 // H.273's matrix and primaries code points
+	var matrix, primaries int
+	if v != nil && v.Colour != nil {
+		if v.Colour.Matrix != nil {
+			matrix = *v.Colour.Matrix
+		}
+		if v.Colour.Primaries != nil {
+			primaries = *v.Colour.Primaries
+		}
+	}
+	sd := matrix == bt470bg || matrix == smpte170m || matrix == 0 && v != nil && v.Height > 0 && v.Height < 720
+	if !sd {
+		return "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+	}
+	prim, space := "smpte170m", "smpte170m"
+	if primaries == bt470bg {
+		prim = "bt470bg"
+	}
+	if matrix == bt470bg {
+		space = "bt470bg"
+	}
+	return "setparams=color_primaries=" + prim + ":color_trc=smpte170m:colorspace=" + space
+}
+
 // audioEncoders are the encoders of the audio codecs Overfin's ffmpeg
 // converts to (registry tokens).
 var audioEncoders = map[string]string{"aac": "libfdk_aac", "ac3": "ac3", "eac3": "eac3", "mp3": "libmp3lame", "opus": "libopus", "flac": "flac"}
+
+// audioBitrate is a converted audio stream's rate, bits a second: the
+// one audioArgs asks; FLAC, lossless, is asked none, and takes at most
+// what uncompressed 16-bit 48 kHz sound does.
+func audioBitrate(codec string, channels int) int {
+	switch {
+	case codec == "flac":
+		return channels * 768_000
+	case channels <= 2:
+		return 192_000
+	case codec == "ac3" || codec == "eac3":
+		return 640_000
+	}
+	return 384_000
+}
 
 // audioArgs are a converted audio stream's arguments: the encoder, its
 // channels and rate; a stream of more channels brought down to stereo is
@@ -304,14 +360,8 @@ func audioArgs(au *AudioOrder, from int) ([]string, error) {
 		return nil, errArgs
 	}
 	a := []string{"-codec:a:0", enc, "-ac", strconv.Itoa(au.Channels)}
-	switch {
-	case au.Codec == "flac":
-	case au.Channels <= 2:
-		a = append(a, "-ab", "192000")
-	case au.Codec == "ac3" || au.Codec == "eac3":
-		a = append(a, "-ab", "640000")
-	default:
-		a = append(a, "-ab", "384000")
+	if au.Codec != "flac" {
+		a = append(a, "-ab", strconv.Itoa(audioBitrate(au.Codec, au.Channels)))
 	}
 	if au.Channels <= 2 && from > 2 {
 		a = append(a, "-af", "volume=2")
