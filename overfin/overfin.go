@@ -1095,8 +1095,10 @@ func setUpPocketID(ctx context.Context, cfg *config.Config, logger *slog.Logger)
 }
 
 // listenSocket listens on a unix socket at path, for the gateway beside the
-// backend: one left by a former run goes first. Only this user (the
-// gateway's too, in the official images) may connect.
+// backend: one left by a former run goes first. Only this user and its
+// group may connect: in the official images both run as the same user;
+// installed natively, the gateway's own user is in the backend's group,
+// which nothing else of the backend's is open to (umask 077).
 func listenSocket(path string) (net.Listener, error) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
@@ -1105,7 +1107,7 @@ func listenSocket(path string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err := os.Chmod(path, 0o660); err != nil {
 		ln.Close()
 		return nil, err
 	}

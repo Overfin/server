@@ -1,0 +1,52 @@
+# Overfin's gateway beside its backend, installed natively (install.sh):
+# plain http on port 80 (and HTTPS on 443 with OVERFIN_DOMAIN), its folder
+# /var/lib/overfin-gateway, its settings in /etc/overfin/gateway.env. Its
+# own user, in the backend's group for the socket only: it can't read the
+# backend's data.
+[Unit]
+Description=Overfin gateway
+Documentation=https://github.com/Overfin/server/blob/main/docs/install.md
+Wants=network-online.target overfin-backend.service
+After=network-online.target overfin-backend.service
+
+[Service]
+User=overfin-gateway
+Group=overfin-gateway
+ExecStart=/opt/overfin/bin/overfin-gateway
+Restart=on-failure
+RestartSec=5s
+
+Environment=OVERFIN_LOCAL_SOCKET=/run/overfin/backend.sock
+Environment=OVERFIN_GATEWAY_DATA=/var/lib/overfin-gateway
+Environment=OVERFIN_HTTP_LISTEN=:80
+Environment=OVERFIN_HTTPS_LISTEN=:443
+EnvironmentFile=-/etc/overfin/gateway.env
+
+StateDirectory=overfin-gateway
+StateDirectoryMode=0700
+
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

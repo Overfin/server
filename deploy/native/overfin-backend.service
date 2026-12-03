@@ -1,0 +1,61 @@
+# Overfin's backend, installed natively (install.sh): its data in
+# /var/lib/overfin, its cache in /var/cache/overfin, its settings in
+# /etc/overfin (overfin.toml; secrets in backend.env), the socket for the
+# gateway beside it in /run/overfin.
+[Unit]
+Description=Overfin backend
+Documentation=https://github.com/Overfin/server/blob/main/docs/install.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=overfin
+Group=overfin
+ExecStart=/opt/overfin/bin/overfin-backend
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+
+Environment=OVERFIN_CONFIG=/etc/overfin/overfin.toml
+Environment=OVERFIN_KEY_FILE=/var/lib/overfin/secrets/overfin.key
+Environment=OVERFIN_CACHE_DIR=/var/cache/overfin
+Environment=OVERFIN_LOCAL_SOCKET=/run/overfin/backend.sock
+Environment=OVERFIN_FFMPEG=/opt/overfin/ffmpeg/ffmpeg
+EnvironmentFile=-/etc/overfin/backend.env
+
+StateDirectory=overfin overfin/data overfin/secrets
+StateDirectoryMode=0700
+CacheDirectory=overfin
+CacheDirectoryMode=0700
+RuntimeDirectory=overfin
+RuntimeDirectoryMode=0750
+
+# Reads the libraries anywhere, writes only its own folders.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# The GPUs ffmpeg converts on: Intel and AMD (/dev/dri), NVIDIA.
+DevicePolicy=closed
+DeviceAllow=char-drm rw
+DeviceAllow=char-nvidia-frontend rw
+DeviceAllow=char-nvidia-uvm rw
+DeviceAllow=char-nvidia-caps rw
+
+[Install]
+WantedBy=multi-user.target

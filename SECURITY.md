@@ -790,7 +790,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      backend, with Overfin's data and secrets, its control panel and its
      own ffmpeg. Every backend has a gateway beside it, on its machine,
      which reaches it through a unix socket in a volume only the two
-     share, open to their user only. A backend may also have one remote
+     share, open to the backend's user and group only (in the images, the
+     one user both run as; installed natively, the gateway has a user of
+     its own in the backend's group, and nothing else of the backend's is
+     open to that group: its files are its user's only). A backend may also have one remote
      gateway, on another machine: it connects out to it, and that
      connection, the link, is the only way in from another machine. The
      backend opens no port for either.

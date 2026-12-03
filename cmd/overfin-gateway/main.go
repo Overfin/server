@@ -26,6 +26,10 @@
 //	                             (on :8443, the link shares it; :8080 then
 //	                             answers Let's Encrypt and sends visitors to
 //	                             HTTPS). Without it, plain http on :8080.
+//	OVERFIN_HTTP_LISTEN          the plain-http listener (:8080; the native
+//	                             install's is :80)
+//	OVERFIN_HTTPS_LISTEN         the HTTPS listener (:8443; the native
+//	                             install's is :443)
 //	OVERFIN_EMAIL                for Let's Encrypt (optional)
 //	OVERFIN_LINK_LISTEN          a listener of the link's own (default :8444
 //	                             without a domain; none with one)
@@ -125,6 +129,8 @@ func run(logger *slog.Logger) error {
 	var servers []*http.Server
 	plain := &http.Server{Handler: site, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	linkAddr := os.Getenv("OVERFIN_LINK_LISTEN")
+	httpAddr := cmp.Or(os.Getenv("OVERFIN_HTTP_LISTEN"), ":8080")
+	httpsAddr := cmp.Or(os.Getenv("OVERFIN_HTTPS_LISTEN"), ":8443")
 	// Beside the backend, online (a domain, or a proxy in front): the LAN
 	// keeps a plain-http site of its own; local, :8080 is that site.
 	online := domain != "" || len(proxyFrom) > 0 || len(gateway.HTTPProxies) > 0
@@ -162,12 +168,12 @@ func run(logger *slog.Logger) error {
 		if g != nil {
 			g.Share(secure) // the backend's connection on the same port, by ALPN
 		}
-		ln, err := listen(":8443")
+		ln, err := listen(httpsAddr)
 		if err != nil {
 			return err
 		}
 		go func() {
-			logger.Info("listening, HTTPS", "addr", ":8443", "domain", domain)
+			logger.Info("listening, HTTPS", "addr", httpsAddr, "domain", domain)
 			errc <- secure.ServeTLS(ln, "", "")
 		}()
 		servers = append(servers, secure)
@@ -176,12 +182,12 @@ func run(logger *slog.Logger) error {
 	} else if g != nil {
 		linkAddr = cmp.Or(linkAddr, ":8444")
 	}
-	ln, err := listen(":8080")
+	ln, err := listen(httpAddr)
 	if err != nil {
 		return err
 	}
 	go func() {
-		logger.Info("listening", "addr", ":8080", "https", domain != "", "lanOnly", socket != "" && !online)
+		logger.Info("listening", "addr", httpAddr, "https", domain != "", "lanOnly", socket != "" && !online)
 		errc <- plain.Serve(ln)
 	}()
 	servers = append(servers, plain)
