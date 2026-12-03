@@ -27,7 +27,7 @@ var ErrNoKeyframes = errors.New("subtitles: no keyframes from the Matroska index
 // Keyframes are a Matroska file's video keyframes, in milliseconds from
 // its start, sorted: the cue points its index (Cues) lists for its first
 // video track. Muxers list every keyframe there (checked against ffprobe
-// on zecopter's files, 2026-12-02: HDTV, Blu-ray, web, 4K, each the
+// on real files, 2026-12-02: HDTV, Blu-ray, web, 4K, each the
 // same). Reading them costs the file's header and its index, about
 // 150 KB, never its clusters.
 func Keyframes(ctx context.Context, file io.ReaderAt, size int64) ([]int64, error) {

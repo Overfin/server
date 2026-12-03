@@ -139,8 +139,8 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 			}
 			a = append(a, va...)
 			if o.Segments == SegmentsMP4 && v.Codec == "hevc" {
-				// As Apple's players read HEVC in MP4 (checked on
-				// zecopter's P40: NVENC writes hev1 otherwise).
+				// As Apple's players read HEVC in MP4 (checked on a
+				// Tesla P40: NVENC writes hev1 otherwise).
 				a = append(a, "-tag:v:0", "hvc1")
 			}
 		}
