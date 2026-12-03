@@ -55,7 +55,11 @@ type job struct {
 	AudioChannels int
 	Dir           string
 	StartSegment  int
-	StartSeconds  float64
+	// StartSeconds is where the run's segment starts; SeekSeconds, where
+	// ffmpeg is asked to seek, when that's elsewhere (a copied picture:
+	// past the keyframe, which ffmpeg's seek would land before).
+	StartSeconds float64
+	SeekSeconds  float64
 }
 
 // errArgs is an order Overfin's ffmpeg doesn't make.
@@ -111,8 +115,8 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	}
 	gpuDecode := convert && hw.decodes(j.Video)
 	a := []string{"-hide_banner", "-nostdin", "-loglevel", "warning", "-analyzeduration", "200M", "-probesize", "1G"}
-	if j.StartSeconds > 0 {
-		a = append(a, "-ss", strconv.FormatFloat(j.StartSeconds, 'f', 3, 64))
+	if seek := max(j.SeekSeconds, j.StartSeconds); seek > 0 {
+		a = append(a, "-ss", strconv.FormatFloat(seek, 'f', 3, 64))
 	}
 	if gpuDecode {
 		a = append(a, "-init_hw_device", "cuda=cu:"+strconv.Itoa(hw.Device), "-filter_hw_device", "cu",

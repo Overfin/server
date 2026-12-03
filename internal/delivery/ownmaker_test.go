@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +136,60 @@ func TestOwnMakerRemux(t *testing.T) {
 	m.Keyframes = func(context.Context, string) ([]int64, bool, error) { return nil, false, nil }
 	if _, err := m.Start(context.Background(), o); AsRefusal(err) == nil {
 		t.Errorf("without keyframes: %v", err)
+	}
+}
+
+// A remux run started further on begins at its segment's own keyframe,
+// not the one before (ffmpeg's seek steps back a little in a file with
+// B-frames): its segment starts where a run from the beginning's does.
+func TestOwnMakerRemuxStartsAtItsKeyframe(t *testing.T) {
+	probe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("no ffprobe")
+	}
+	m, o := ownSetup(t)
+	o.Video = &VideoOrder{Copy: true}
+	firstPicture := func(startMs int64) float64 {
+		o.StartMs = startMs
+		made, err := m.Start(context.Background(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer m.Stop(context.Background(), made.ID)
+		// From the start, asked in order, as a player does: no restart.
+		from := 4
+		if startMs == 0 {
+			from = 0
+		}
+		var f *os.File
+		for n := from; n <= 4; n++ {
+			if f != nil {
+				f.Close()
+			}
+			if f, err = m.Segment(context.Background(), made.ID, strconv.Itoa(n)+".ts"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		name := f.Name()
+		f.Close()
+		out, err := exec.Command(probe, "-v", "error", "-select_streams", "v", "-show_entries", "packet=pts_time",
+			"-of", "csv=p=0", name).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := math.Inf(1)
+		for _, s := range strings.Fields(string(out)) {
+			if f, err := strconv.ParseFloat(strings.TrimSuffix(s, ","), 64); err == nil {
+				first = min(first, f)
+			}
+		}
+		return first
+	}
+	whole, restarted := firstPicture(0), firstPicture(9000)
+	// Within a frame or two (ffmpeg's guessed timestamps in the run from
+	// the start), far less than the 2 s to the keyframe before.
+	if math.IsInf(whole, 1) || math.Abs(restarted-whole) > 0.1 {
+		t.Fatalf("segment 4 starts at %.3f in a run from the start, %.3f in a run started there", whole, restarted)
 	}
 }
 

@@ -93,6 +93,7 @@ type ownDelivery struct {
 	hw     Hardware
 	tmpl   job
 	starts []float64
+	end    float64 // the copy's duration (s)
 	copied bool
 	logger *slog.Logger
 
@@ -170,7 +171,7 @@ func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	if o.Segments == SegmentsMP4 {
 		ext = ".mp4"
 	}
-	d := &ownDelivery{id: id, dir: dir, ext: ext, ffmpeg: m.FFmpeg, file: file, hw: hw, tmpl: j, starts: starts, copied: copied,
+	d := &ownDelivery{id: id, dir: dir, ext: ext, ffmpeg: m.FFmpeg, file: file, hw: hw, tmpl: j, starts: starts, end: float64(c.Facts.DurationMs) / 1000, copied: copied,
 		logger: m.Logger, done: map[int]bool{}, lastRead: time.Now()}
 	first := 0
 	for i, s := range starts {
@@ -428,8 +429,15 @@ func (d *ownDelivery) run(n int) error {
 	if n > 0 {
 		j.StartSeconds = d.starts[n]
 		if d.copied {
-			// Just past the keyframe: the seek lands on it.
-			j.StartSeconds += 0.001
+			// Halfway to the next keyframe: ffmpeg's seek in a file with
+			// B-frames steps back a little (about 0.13 s in Matroska), and
+			// just past the keyframe it landed on the one before. It
+			// starts at the keyframe before the time asked: this one.
+			next := d.end
+			if n+1 < len(d.starts) {
+				next = d.starts[n+1]
+			}
+			j.SeekSeconds = (d.starts[n] + next) / 2
 		}
 	}
 	args, err := ffmpegArgs(j, d.hw)
