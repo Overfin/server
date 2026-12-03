@@ -195,6 +195,115 @@ func TestOwnMakerRemuxStartsAtItsKeyframe(t *testing.T) {
 	}
 }
 
+// mp4Times are an MP4 file's tracks' timescales (init segment) or the
+// base decode times of its fragments' tracks (a segment), in seconds once
+// both are read: box by box, as a player reads them.
+func mp4Box(b []byte, typ string, each func(body []byte)) {
+	for len(b) >= 8 {
+		size := int(b[0])<<24 | int(b[1])<<16 | int(b[2])<<8 | int(b[3])
+		if size < 8 || size > len(b) {
+			return
+		}
+		if string(b[4:8]) == typ {
+			each(b[8:size])
+		}
+		b = b[size:]
+	}
+}
+
+func be(b []byte) (v uint64) {
+	for _, c := range b {
+		v = v<<8 | uint64(c)
+	}
+	return v
+}
+
+// firstPicture is a segment's first video base decode time, in seconds:
+// track 1's tfdt, by the timescale in init.
+func firstPictureTime(t *testing.T, init, seg string) float64 {
+	t.Helper()
+	ib, err := os.ReadFile(init)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb, err := os.ReadFile(seg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scale := uint64(0)
+	mp4Box(ib, "moov", func(moov []byte) {
+		mp4Box(moov, "trak", func(trak []byte) {
+			mp4Box(trak, "mdia", func(mdia []byte) {
+				mp4Box(mdia, "mdhd", func(h []byte) {
+					if scale == 0 { // the first track: the picture
+						if h[0] == 1 {
+							scale = be(h[20:24])
+						} else {
+							scale = be(h[12:16])
+						}
+					}
+				})
+			})
+		})
+	})
+	base, found := uint64(0), false
+	mp4Box(sb, "moof", func(moof []byte) {
+		mp4Box(moof, "traf", func(traf []byte) {
+			track := uint64(0)
+			mp4Box(traf, "tfhd", func(h []byte) { track = be(h[4:8]) })
+			mp4Box(traf, "tfdt", func(h []byte) {
+				if track == 1 && !found {
+					found = true
+					if h[0] == 1 {
+						base = be(h[4:12])
+					} else {
+						base = be(h[4:8])
+					}
+				}
+			})
+		})
+	})
+	if scale == 0 || !found {
+		t.Fatalf("no picture times in %s", seg)
+	}
+	return float64(base) / float64(scale)
+}
+
+// A remux in MP4 segments restarted by a seek: its segments carry the
+// file's times, as the run from the start's do (the player reads the
+// first run's init segment only, and placed a restarted run's segments,
+// counted from zero, back at the start).
+func TestOwnMakerRemuxMP4KeepsTimes(t *testing.T) {
+	m, o := ownSetup(t)
+	o.Segments = SegmentsMP4
+	o.Video = &VideoOrder{Copy: true}
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+	keep := t.TempDir()
+	save := func(name string) string {
+		f, err := m.Segment(context.Background(), made.ID, name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		defer f.Close()
+		data, _ := io.ReadAll(f)
+		p := filepath.Join(keep, name)
+		os.WriteFile(p, data, 0o600)
+		return p
+	}
+	init := save("-1.mp4")
+	if first := firstPictureTime(t, init, save("0.mp4")); first > 0.2 {
+		t.Errorf("segment 0 at %.3f", first)
+	}
+	// Segment 7 (14 s), far past what's made: a restart there.
+	if at := firstPictureTime(t, init, save("7.mp4")); math.Abs(at-14) > 0.2 {
+		t.Fatalf("segment 7, restarted, at %.3f, want 14", at)
+	}
+}
+
 // A remux of a file whose keyframes weren't read yet reads them from the
 // file first and keeps them; a file without any is kept as read, with
 // none, and refused; a read past KeyframesWait is refused, nothing kept.

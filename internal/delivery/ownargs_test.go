@@ -71,9 +71,27 @@ func TestArgsCPU(t *testing.T) {
 	got := argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, Dir: "/d", StartSegment: 66, StartSeconds: 396}, Hardware{})
 	has(t, got, "-ss 396.000 -protocol_whitelist file -f matroska -i file:/proc/self/fd/3", "-codec:v:0 libx264 -preset veryfast -crf 23 -maxrate 8000000 -bufsize 16000000",
 		"tonemapx=tonemap=bt2390", "scale=w=-2:h=1080,format=yuv420p", "-codec:a:0 copy -bsf:a noise=drop='lt(pts*tb\\,396.000)'",
-		"-hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4 -start_number 66 -hls_segment_filename /d/s%d.mp4")
-	if strings.Contains(got, "hwaccel") || strings.Contains(got, "volume") {
+		"-copyts -avoid_negative_ts make_non_negative",
+		"-hls_segment_type fmp4 -hls_segment_options movflags=+frag_discont -hls_fmp4_init_filename init.mp4 -start_number 66 -hls_segment_filename /d/s%d.mp4")
+	if strings.Contains(got, "hwaccel") || strings.Contains(got, "volume") || strings.Contains(got, "noaccurate_seek") {
 		t.Errorf("CPU: %s", got)
+	}
+}
+
+// A copied picture restarted after a seek: its audio, converted, from the
+// keyframe the picture starts at (not the time asked, past it), what's
+// before the start dropped, louder if made stereo.
+func TestArgsCopyRestart(t *testing.T) {
+	o := Order{Segments: SegmentsMP4, Video: &VideoOrder{Copy: true}, Audio: &AudioOrder{Index: 1, Codec: "aac", Channels: 2}}
+	got := argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, AudioChannels: 6, Dir: "/d",
+		StartSegment: 154, StartSeconds: 308.308, SeekSeconds: 309.309}, nvidia)
+	has(t, got, "-ss 309.309 -noaccurate_seek ", "-codec:a:0 libfdk_aac -ac 2 -ab 192000 -af atrim=start=308.308,volume=2",
+		"movflags=+frag_discont")
+	o.Segments = SegmentsTS
+	if got := argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, AudioChannels: 2, Dir: "/d",
+		StartSegment: 154, StartSeconds: 308.308, SeekSeconds: 309.309}, nvidia); !strings.Contains(got, "-af atrim=start=308.308 ") ||
+		!strings.Contains(got, "-avoid_negative_ts disabled") || strings.Contains(got, "frag_discont") {
+		t.Errorf("TS restart: %s", got)
 	}
 }
 

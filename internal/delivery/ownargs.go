@@ -117,6 +117,12 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	a := []string{"-hide_banner", "-nostdin", "-loglevel", "warning", "-analyzeduration", "200M", "-probesize", "1G"}
 	if seek := max(j.SeekSeconds, j.StartSeconds); seek > 0 {
 		a = append(a, "-ss", strconv.FormatFloat(seek, 'f', 3, 64))
+		if o.Video != nil && o.Video.Copy {
+			// From the keyframe the copied picture starts at, audio too:
+			// a converted one began at the time asked, past it (half a
+			// keyframe gap, a second of no sound after each seek).
+			a = append(a, "-noaccurate_seek")
+		}
 	}
 	if gpuDecode {
 		a = append(a, "-init_hw_device", "cuda=cu:"+strconv.Itoa(hw.Device), "-filter_hw_device", "cu",
@@ -172,6 +178,16 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
+			if o.Video != nil && o.Video.Copy && j.StartSeconds > 0 {
+				// The audio before the start, which the picture's keyframe
+				// brought in, is dropped.
+				trim := fmt.Sprintf("atrim=start=%.3f", j.StartSeconds)
+				if i := slices.Index(aa, "-af"); i >= 0 {
+					aa[i+1] = trim + "," + aa[i+1]
+				} else {
+					aa = append(aa, "-af", trim)
+				}
+			}
 			a = append(a, aa...)
 		}
 	}
@@ -182,14 +198,27 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	if o.Video != nil && o.Video.Copy {
 		step = "0.1"
 	}
-	a = append(a, "-copyts", "-avoid_negative_ts", "disabled", "-max_muxing_queue_size", "2048",
+	// MP4 segments carry the run's own times (frag_discont below), which
+	// an MP4 fragment can't have below zero: a run from the start, its
+	// audio encoder's priming and its first B-frames just under, is moved
+	// up that little (the picture and the sound alike).
+	avoid := "disabled"
+	if o.Segments == SegmentsMP4 {
+		avoid = "make_non_negative"
+	}
+	a = append(a, "-copyts", "-avoid_negative_ts", avoid, "-max_muxing_queue_size", "2048",
 		"-f", "hls", "-max_delay", "5000000", "-hls_time", step)
 	switch o.Segments {
 	case SegmentsTS:
 		a = append(a, "-hls_segment_type", "mpegts", "-start_number", strconv.Itoa(j.StartSegment),
 			"-hls_segment_filename", j.Dir+"/s%d.ts")
 	case SegmentsMP4:
-		a = append(a, "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init.mp4",
+		// Each segment's times are the file's (frag_discont): without it,
+		// a run restarted by a seek counted from zero again, and the
+		// player, which reads the first run's init segment only, put its
+		// segments back at the start (picture stalled, position jumping,
+		// sound repeated).
+		a = append(a, "-hls_segment_type", "fmp4", "-hls_segment_options", "movflags=+frag_discont", "-hls_fmp4_init_filename", "init.mp4",
 			"-start_number", strconv.Itoa(j.StartSegment), "-hls_segment_filename", j.Dir+"/s%d.mp4")
 	default:
 		return nil, errArgs
