@@ -3,11 +3,13 @@ package index
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,11 +26,14 @@ import (
 // of three episodes, IDs 5001 to 5003).
 type fakeTMDB struct {
 	english int
-	merged  bool // TMDB merged Heat (949) into 950
+	merged  bool   // TMDB merged Heat (949) into 950
+	failing string // a search whose query holds it fails (TMDB out of reach)
 }
 
-func (f fakeTMDB) Search(_ context.Context, kind rtmdb.Kind, query string, _ int) ([]rtmdb.Found, error) {
+func (f *fakeTMDB) Search(_ context.Context, kind rtmdb.Kind, query string, _ int) ([]rtmdb.Found, error) {
 	switch {
+	case f.failing != "" && strings.Contains(query, f.failing):
+		return nil, errors.New("tmdb: 503")
 	case kind == rtmdb.Movie && strings.Contains(query, "heat") && f.merged:
 		return []rtmdb.Found{{ID: 950, Kind: rtmdb.Movie, Name: "Heat", OriginalName: "Heat", Year: 1995}}, nil
 	case kind == rtmdb.Movie && strings.Contains(query, "heat"):
@@ -305,6 +310,40 @@ func TestMoved(t *testing.T) {
 	rows, _ = st.IndexFiles(ctx, "", "")
 	if r := rows[other.Path()]; r.ItemID == before.ItemID {
 		t.Error("another file took the moved one's item")
+	}
+}
+
+// A title TMDB can't be asked about is left as it was, the rest of the
+// change indexed; it's tried again with the library's next change, or
+// told again by the walker (Again).
+func TestMatchFailedKept(t *testing.T) {
+	ctx := context.Background()
+	b, st := setup(t)
+	b.Changed(ctx, change(file("Dark (2017)/Season 1/Dark - S01E01 - Secrets.mkv")))
+	before, _ := st.IndexFiles(ctx, "lib", "Dark (2017)")
+	b.Source.(*fakeTMDB).failing = "dark"
+	b.Changed(ctx, change(file("Heat (1995)/Heat (1995) Bluray-1080p.mkv"),
+		file("Dark (2017)/Season 1/Dark - S01E01 - Secrets.mkv"), file("Dark (2017)/Season 1/Dark - S01E02 - Lies.mkv")))
+	if heat, _ := st.IndexFiles(ctx, "lib", "Heat (1995)"); len(heat) != 1 {
+		t.Fatalf("the rest of the change wasn't indexed: %v", heat)
+	}
+	if dark, _ := st.IndexFiles(ctx, "lib", "Dark (2017)"); len(dark) != 1 || len(before) != 1 {
+		t.Fatalf("the failed title wasn't left as it was: %v", dark)
+	}
+	if got := b.Again("lib"); !slices.Equal(got, []string{"Dark (2017)"}) {
+		t.Fatalf("left for another try: %v", got)
+	}
+	// TMDB back: the next change (the walker's, telling Again) indexes it.
+	b.Source.(*fakeTMDB).failing = ""
+	c := change(file("Heat (1995)/Heat (1995) Bluray-1080p.mkv"),
+		file("Dark (2017)/Season 1/Dark - S01E01 - Secrets.mkv"), file("Dark (2017)/Season 1/Dark - S01E02 - Lies.mkv"))
+	c.Titles = nil
+	b.Changed(ctx, c)
+	if dark, _ := st.IndexFiles(ctx, "lib", "Dark (2017)"); len(dark) != 2 {
+		t.Errorf("tried again: %v", dark)
+	}
+	if got := b.Again("lib"); len(got) != 0 {
+		t.Errorf("still left: %v", got)
 	}
 }
 

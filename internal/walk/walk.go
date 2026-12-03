@@ -74,6 +74,9 @@ type Walker struct {
 	// Walked is told once, when the first walk is over: every library's
 	// files then told to Changed (nil: not told).
 	Walked func()
+	// Again are a library's titles to tell Changed of at each whole walk,
+	// changed or not: those the index left for another try (nil: none).
+	Again func(library string) []string
 	// Every is how often the folders are walked (the events' safety net);
 	// Settle, how long a file must stay unchanged to be counted.
 	Every, Settle time.Duration
@@ -85,12 +88,9 @@ type Walker struct {
 	files map[string]File // by full path: the files counted
 	// seen are the files found but still changing, by full path, with
 	// when they were last seen to change.
-	seen map[string]seenFile
-	// missing are the files a walk didn't find, once: removed if the next
-	// walk doesn't either.
-	missing map[string]bool
-	events  *events
-	wake    chan struct{}
+	seen   map[string]seenFile
+	events *events
+	wake   chan struct{}
 	// unread are the titles, by library, the last walk couldn't read all
 	// of.
 	unread map[string]map[string]bool
@@ -128,7 +128,7 @@ func (w *Walker) Files(library string) []File {
 // count), then events as they come, and a walk every Every.
 func (w *Walker) Run(ctx context.Context) {
 	w.mu.Lock()
-	w.files, w.seen, w.missing = map[string]File{}, map[string]seenFile{}, map[string]bool{}
+	w.files, w.seen = map[string]File{}, map[string]seenFile{}
 	w.wake = make(chan struct{}, 1)
 	w.mu.Unlock()
 	ev, err := newEvents()
@@ -230,10 +230,13 @@ func (w *Walker) walk(ctx context.Context) error {
 	found := map[string]File{}
 	var dirs []string
 	// unread are the titles a folder of couldn't be read this walk: not
-	// taken for gone (Change.Waiting).
+	// taken for gone (Change.Waiting); unreadable, the folders and files
+	// themselves, whose files stay as they were.
 	unread := map[string]map[string]bool{}
+	var unreadable []string
 	for _, lib := range libs {
 		for _, root := range lib.Folders {
+			before := len(found)
 			err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 				if ctx.Err() != nil {
 					return ctx.Err()
@@ -249,6 +252,7 @@ func (w *Walker) walk(ctx context.Context) error {
 						title, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
 						unread[lib.ID][title] = true
 					}
+					unreadable = append(unreadable, path)
 					return nil // unreadable now: the next walk
 				}
 				if path != root && skip(d.Name()) {
@@ -277,16 +281,41 @@ func (w *Walker) walk(ctx context.Context) error {
 				// A library folder that can't be read now (a share down):
 				// its files stay as they were.
 				w.Logger.Warn("a library folder can't be read now", "library", lib.ID, "err", err)
+				unreadable = append(unreadable, root)
+				continue
+			}
+			// A library folder that reads as empty while it had files (a
+			// share not mounted): its files stay as they were (decided
+			// 2026-12-03; a library emptied on purpose is removed in the
+			// control panel).
+			if len(found) == before {
+				had := false
 				w.mu.Lock()
-				for p, f := range w.files {
+				for _, f := range w.files {
 					if f.Root == root {
-						found[p] = f
+						had = true
+						break
 					}
 				}
 				w.mu.Unlock()
+				if had {
+					w.Logger.Warn("a library folder reads as empty: its files are kept until it holds some again", "library", lib.ID)
+					unreadable = append(unreadable, root)
+				}
 			}
 		}
 	}
+	// What couldn't be read stays as it was.
+	w.mu.Lock()
+	for p, f := range w.files {
+		for _, u := range unreadable {
+			if p == u || strings.HasPrefix(p, u+string(filepath.Separator)) {
+				found[p] = f
+				break
+			}
+		}
+	}
+	w.mu.Unlock()
 	if w.events != nil {
 		w.events.watch(dirs)
 	}
@@ -299,6 +328,17 @@ func (w *Walker) walk(ctx context.Context) error {
 	w.mu.Unlock()
 	w.tell(ctx, changed, true)
 	return nil
+}
+
+// holds says whether a library folder can be read and holds something.
+func holds(root string) bool {
+	f, err := os.Open(root)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	names, _ := f.Readdirnames(1)
+	return len(names) > 0
 }
 
 // dirty looks again at the folders events named: their files counted
@@ -319,11 +359,17 @@ func (w *Walker) dirty(ctx context.Context) error {
 		if !ok {
 			continue
 		}
-		looked[dir] = true
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			continue // gone, or unreadable: its parent says which
+			// Gone, its files with it; but not when its library folder
+			// is gone or empty too (a share not mounted): as it was, as
+			// a folder that can't be read, until a walk reads it.
+			if errors.Is(err, fs.ErrNotExist) && holds(root) {
+				looked[dir] = true
+			}
+			continue
 		}
+		looked[dir] = true
 		// A folder in it that's gone (deleted, or renamed: a move) takes
 		// its files with it now, not at the next walk, so a file moved
 		// within the libraries leaves in the same pass it arrives.
@@ -443,7 +489,6 @@ func (w *Walker) apply(found map[string]File, looked map[string]bool, full bool)
 		changed[f.Library][f.Title()] = true
 	}
 	for p, f := range found {
-		delete(w.missing, p)
 		old, counted := w.files[p]
 		if counted && old.Size == f.Size && old.Mod.Equal(f.Mod) {
 			delete(w.seen, p)
@@ -468,18 +513,11 @@ func (w *Walker) apply(found map[string]File, looked map[string]bool, full bool)
 		if _, ok := found[p]; ok {
 			continue
 		}
-		gone := false
-		switch {
-		case full && w.missing[p]:
-			gone = true
-		case full:
-			w.missing[p] = true
-		case looked[filepath.Dir(p)]:
-			gone = true
-		}
-		if gone {
+		// Not found where it was read: gone (moved or deleted), at once,
+		// so a move seen by a walk alone is one change, the file found
+		// again (by fingerprint) in the same pass it left.
+		if full || looked[filepath.Dir(p)] {
 			delete(w.files, p)
-			delete(w.missing, p)
 			mark(f)
 		}
 	}
@@ -516,6 +554,14 @@ func (w *Walker) tell(ctx context.Context, changed map[string]map[string]bool, f
 	w.mu.Unlock()
 	for _, lib := range libs {
 		titles := changed[lib.ID]
+		if full && w.Again != nil {
+			for _, t := range w.Again(lib.ID) {
+				if titles == nil {
+					titles = map[string]bool{}
+				}
+				titles[t] = true
+			}
+		}
 		if len(titles) == 0 {
 			continue
 		}

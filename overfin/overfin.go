@@ -734,7 +734,7 @@ func run(logger *slog.Logger) error {
 	// Titles TMDB removed are matched again by the index.
 	sh.titles.Rematch = cat.Rematch
 	sh.pruneIndex = cat.Prune
-	sh.walker = &walk.Walker{Every: 20 * time.Minute, Settle: time.Minute, Logger: logger, Changed: cat.Changed,
+	sh.walker = &walk.Walker{Every: 20 * time.Minute, Settle: time.Minute, Logger: logger, Changed: cat.Changed, Again: cat.Again,
 		Walked: func() {
 			indexReady.Store(true)
 			// What a library removed left in the index (before this

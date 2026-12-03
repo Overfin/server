@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"path"
 	"slices"
@@ -48,6 +49,33 @@ type Builder struct {
 	Logger *slog.Logger
 
 	mu sync.Mutex
+	// again are the titles, by library, a change left as they were
+	// because TMDB couldn't be asked about them: indexed again with the
+	// library's next change, or at the next whole walk (Again).
+	again map[string]map[string]bool
+}
+
+// matchFailed is a title TMDB couldn't be asked about (out of reach, an
+// error): the title is left as it was, the rest of its change indexed.
+type matchFailed struct{ err error }
+
+func (e matchFailed) Error() string { return "index: matching a title: " + e.err.Error() }
+
+// passes bounds how many times a change is indexed again without the
+// titles that failed: TMDB failing for every title gives up after it.
+const passes = 3
+
+// Again are the titles of a library left for another try: the walker
+// tells them again at each whole walk.
+func (b *Builder) Again(library string) []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []string
+	for t := range b.again[library] {
+		out = append(out, t)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // newID is a new item's or version's ID: 32 lowercase hexadecimal digits,
@@ -63,7 +91,7 @@ func (b *Builder) Changed(ctx context.Context, c walk.Change) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err := b.changed(ctx, c); err != nil && ctx.Err() == nil {
-		b.Logger.Warn("index: a library's changes couldn't be indexed; tried again at the next walk", "library", c.Library.ID, "err", err)
+		b.Logger.Warn("index: a library's changes couldn't be indexed", "library", c.Library.ID, "err", err)
 	}
 }
 
@@ -185,6 +213,47 @@ type work struct {
 }
 
 func (b *Builder) changed(ctx context.Context, c walk.Change) error {
+	// The titles left for another try come with this change.
+	for t := range b.again[c.Library.ID] {
+		if !slices.Contains(c.Titles, t) {
+			c.Titles = append(c.Titles, t)
+		}
+	}
+	delete(b.again, c.Library.ID)
+	// A title TMDB couldn't be asked about is left as it was, kept for
+	// another try, and the change indexed again without it.
+	skip := map[string]bool{}
+	defer func() {
+		if len(skip) == 0 {
+			return
+		}
+		if b.again == nil {
+			b.again = map[string]map[string]bool{}
+		}
+		if b.again[c.Library.ID] == nil {
+			b.again[c.Library.ID] = map[string]bool{}
+		}
+		for t := range skip {
+			b.again[c.Library.ID][t] = true
+		}
+		b.Logger.Warn("index: titles TMDB couldn't be asked about are left as they were, tried again at the next walk",
+			"library", c.Library.ID, "titles", len(skip))
+	}()
+	for range passes {
+		failed, err := b.index(ctx, c, skip)
+		if err != nil || len(failed) == 0 {
+			return err
+		}
+		for _, t := range failed {
+			skip[t] = true
+		}
+	}
+	return errors.New("index: TMDB failed for titles in every pass")
+}
+
+// index indexes a change, but the titles of skip (left as they were). It
+// writes nothing and says which titles TMDB failed for, if any did.
+func (b *Builder) index(ctx context.Context, c walk.Change, skip map[string]bool) ([]string, error) {
 	byTitle := map[string][]walk.File{}
 	for _, f := range c.Files {
 		byTitle[f.Title()] = append(byTitle[f.Title()], f)
@@ -194,7 +263,7 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 	if c.Complete {
 		had, err := b.DB.IndexTitles(ctx, c.Library.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, t := range had {
 			if _, there := byTitle[t]; !there && !slices.Contains(c.Waiting, t) && !slices.Contains(c.Titles, t) {
@@ -205,9 +274,12 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 	var works []*work
 	oldItems := map[string]bool{}
 	for _, t := range c.Titles {
+		if skip[t] {
+			continue
+		}
 		old, err := b.DB.IndexFiles(ctx, c.Library.ID, t)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		w := &work{title: t, files: byTitle[t], old: old}
 		for _, f := range old {
@@ -217,13 +289,20 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 	}
 	found, left, err := b.moves(ctx, c, works)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	used := map[string]bool{}
+	var failed []string
 	for _, w := range works {
-		if err := b.title(ctx, c.Library.ID, w, used); err != nil {
-			return err
+		var mf matchFailed
+		if err := b.title(ctx, c.Library.ID, w, used); errors.As(err, &mf) {
+			failed = append(failed, w.title)
+		} else if err != nil {
+			return nil, err
 		}
+	}
+	if len(failed) > 0 {
+		return failed, nil
 	}
 	// The files' fingerprints, where known: kept from before while a file
 	// is unchanged, else taken now.
@@ -242,7 +321,7 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 	}
 	st, err := b.DB.CatalogState(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	pass := st.Pass
 	if pass == 0 {
@@ -250,19 +329,19 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 	}
 	if len(items) > 0 {
 		if err := b.DB.PutCatalog(ctx, items, pass); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for _, w := range works {
 		if err := b.DB.SetTitleFiles(ctx, c.Library.ID, w.title, w.rows); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	// reelid's matches, kept as the items' matches: what they're taken for
 	// (an admin's choice first), and the doubts and other candidates the
 	// control panel's Identification shows.
 	if err := b.DB.SetDeparted(ctx, left, found, time.Now()); err != nil {
-		return err
+		return nil, err
 	}
 	var ms []store.ItemMatch
 	for _, w := range works {
@@ -273,7 +352,7 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 		}
 	}
 	if err := b.DB.SetMatches(ctx, ms, time.Now()); err != nil {
-		return err
+		return nil, err
 	}
 	// Items no file holds any more go, with a series or a season left
 	// with nothing.
@@ -285,7 +364,7 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 		}
 		known, err := b.DB.IndexedItems(ctx, ids)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		parents := map[string]bool{}
 		for id, it := range known {
@@ -307,21 +386,21 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 	}
 	if len(gone) > 0 {
 		if err := b.DB.DeleteCatalog(ctx, gone); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := b.DB.RefreshTitleKeys(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	st.Pass, st.FullAt, st.ChangesAt = pass, time.Now(), time.Now()
 	if err := b.DB.SetCatalogState(ctx, st); err != nil {
-		return err
+		return nil, err
 	}
 	b.Logger.Info("index: titles indexed", "library", c.Library.ID, "titles", len(works), "items", len(items), "removed", len(gone))
 	if b.Built != nil {
 		b.Built()
 	}
-	return nil
+	return nil, nil
 }
 
 // title indexes one title folder: what reelid finds there, matched, its
@@ -423,7 +502,10 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 	}
 	r, err := match.Match(ctx, b.Source, q)
 	if err != nil {
-		return err
+		if ctx.Err() != nil {
+			return err
+		}
+		return matchFailed{err}
 	}
 	tmdbID := ""
 	if r.Best != nil && r.Best.Kind == kind {

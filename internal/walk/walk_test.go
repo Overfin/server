@@ -110,15 +110,21 @@ func TestWalkAndEvents(t *testing.T) {
 	}
 }
 
-// A walk that no longer finds a file keeps it; a second walk that still
-// doesn't removes it (a share's hiccup isn't a removal).
-func TestRemovedOnSecondWalk(t *testing.T) {
+// A walk that no longer finds a file where it read removes it at once (a
+// move seen by a walk alone is then one change); what couldn't be read
+// keeps its files: a title's folder, a library folder, one that reads as
+// empty (a share not mounted). A whole walk tells the titles the index
+// left for another try (Again).
+func TestRemovedOnWalk(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "Heat (1995)", "Heat.mkv"), true)
 	write(t, filepath.Join(root, "Up (2009)", "Up.mkv"), true)
+	write(t, filepath.Join(root, "Alien (1979)", "Alien.mkv"), true)
 	changes := make(chan Change, 10)
 	w := newWalker(root, changes)
-	w.files, w.seen, w.missing = map[string]File{}, map[string]seenFile{}, map[string]bool{}
+	again := []string{}
+	w.Again = func(library string) []string { return again }
+	w.files, w.seen = map[string]File{}, map[string]seenFile{}
 	ctx := context.Background()
 	if err := w.walk(ctx); err != nil {
 		t.Fatal(err)
@@ -126,15 +132,41 @@ func TestRemovedOnSecondWalk(t *testing.T) {
 	next(t, changes)
 	os.RemoveAll(filepath.Join(root, "Up (2009)"))
 	w.walk(ctx)
-	if got := rels(w.Files("films")); len(got) != 2 {
+	if got := rels(w.Files("films")); !slices.Equal(got, []string{"Alien (1979)/Alien.mkv", "Heat (1995)/Heat.mkv"}) {
 		t.Fatalf("after one walk: %v", got)
-	}
-	w.walk(ctx)
-	if got := rels(w.Files("films")); !slices.Equal(got, []string{"Heat (1995)/Heat.mkv"}) {
-		t.Fatalf("after two walks: %v", got)
 	}
 	if c := next(t, changes); !slices.Equal(c.Titles, []string{"Up (2009)"}) {
 		t.Errorf("told: %v", c.Titles)
+	}
+	// A title's folder that can't be read keeps its files.
+	alien := filepath.Join(root, "Alien (1979)")
+	os.Chmod(alien, 0)
+	w.walk(ctx)
+	w.walk(ctx)
+	os.Chmod(alien, 0o700)
+	if got := rels(w.Files("films")); len(got) != 2 {
+		t.Errorf("an unreadable title folder: %v", got)
+	}
+	// Titles left for another try are told at a whole walk, nothing else
+	// having changed.
+	again = []string{"Heat (1995)"}
+	w.walk(ctx)
+	if c := next(t, changes); !slices.Equal(c.Titles, []string{"Heat (1995)"}) || !c.Complete {
+		t.Errorf("told again: %v", c.Titles)
+	}
+	again = nil
+	// A library folder that reads as empty keeps its files, then counts
+	// what it holds again.
+	os.RemoveAll(filepath.Join(root, "Heat (1995)"))
+	os.RemoveAll(alien)
+	w.walk(ctx)
+	if got := rels(w.Files("films")); len(got) != 2 {
+		t.Errorf("an empty library folder: %v", got)
+	}
+	write(t, filepath.Join(root, "Heat (1995)", "Heat.mkv"), true)
+	w.walk(ctx)
+	if got := rels(w.Files("films")); !slices.Equal(got, []string{"Heat (1995)/Heat.mkv"}) {
+		t.Errorf("the library folder back: %v", got)
 	}
 	// A library folder that can't be read keeps its files.
 	os.RemoveAll(root)
@@ -150,7 +182,7 @@ func TestStillFirst(t *testing.T) {
 	root := t.TempDir()
 	changes := make(chan Change, 10)
 	w := newWalker(root, changes)
-	w.files, w.seen, w.missing = map[string]File{}, map[string]seenFile{}, map[string]bool{}
+	w.files, w.seen = map[string]File{}, map[string]seenFile{}
 	ctx := context.Background()
 	write(t, filepath.Join(root, "Heat.mkv"), false)
 	w.walk(ctx)
@@ -187,5 +219,59 @@ func TestWalked(t *testing.T) {
 	time.Sleep(time.Second)
 	if len(walked) != 0 {
 		t.Error("walked told again")
+	}
+}
+
+// A folder renamed where no event tells it (a share's own side): one walk
+// tells both titles at once, the old one gone and the new one there, so
+// the index finds the file again by its fingerprint in that pass.
+func TestRenameOneWalk(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "Heat (1995)", "Heat.mkv"), true)
+	changes := make(chan Change, 10)
+	w := newWalker(root, changes)
+	w.files, w.seen = map[string]File{}, map[string]seenFile{}
+	ctx := context.Background()
+	w.walk(ctx)
+	next(t, changes)
+	if err := os.Rename(filepath.Join(root, "Heat (1995)"), filepath.Join(root, "Heat 1995")); err != nil {
+		t.Fatal(err)
+	}
+	w.walk(ctx)
+	c := next(t, changes)
+	if !slices.Equal(c.Titles, []string{"Heat (1995)", "Heat 1995"}) || !slices.Equal(rels(c.Files), []string{"Heat 1995/Heat.mkv"}) {
+		t.Errorf("told: %v, files %v", c.Titles, rels(c.Files))
+	}
+}
+
+// A folder an event names that's gone counts as deleted, its files with
+// it; not when its library folder is gone or empty too (a share not
+// mounted): its files stay as they were.
+func TestEventFolderGone(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "Heat (1995)", "Heat.mkv"), true)
+	write(t, filepath.Join(root, "Up (2009)", "Up.mkv"), true)
+	changes := make(chan Change, 10)
+	w := newWalker(root, changes)
+	w.files, w.seen = map[string]File{}, map[string]seenFile{}
+	ctx := context.Background()
+	w.walk(ctx)
+	next(t, changes)
+	away := t.TempDir()
+	for _, title := range []string{"Heat (1995)", "Up (2009)"} {
+		os.Rename(filepath.Join(root, title), filepath.Join(away, title))
+	}
+	w.events = &events{fd: -1, byWatch: map[int]string{}, byFolder: map[string]int{},
+		changed: map[string]bool{filepath.Join(root, "Heat (1995)"): true}}
+	w.dirty(ctx)
+	if got := rels(w.Files("films")); len(got) != 2 {
+		t.Fatalf("the library folder empty: %v", got)
+	}
+	// The library folder holds something again: a folder gone is gone.
+	os.Rename(filepath.Join(away, "Up (2009)"), filepath.Join(root, "Up (2009)"))
+	w.events.changed = map[string]bool{filepath.Join(root, "Heat (1995)"): true}
+	w.dirty(ctx)
+	if got := rels(w.Files("films")); !slices.Equal(got, []string{"Up (2009)/Up.mkv"}) {
+		t.Errorf("a folder gone: %v", got)
 	}
 }
