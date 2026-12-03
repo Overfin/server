@@ -118,6 +118,12 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 		a = append(a, "-init_hw_device", "cuda=cu:"+strconv.Itoa(hw.Device), "-filter_hw_device", "cu",
 			"-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-noautorotate", "-hwaccel_flags", "+unsafe_output", "-threads", "1")
 	}
+	if o.Video != nil && o.Video.Copy && o.Segments == SegmentsMP4 {
+		// Timestamps a file leaves out are left out, not guessed: in some
+		// Matroska files ffmpeg's guesses for the first B-frames put every
+		// frame 0.16 s early, off the keyframes the cuts are made at.
+		a = append(a, "-fflags", "+nofillin")
+	}
 	a = append(a, "-protocol_whitelist", "file", "-f", j.Demuxer, "-i", "file:/proc/self/fd/3", "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "0")
 	if o.Video != nil {
 		a = append(a, "-map", "0:"+strconv.Itoa(j.VideoIndex))
@@ -130,7 +136,11 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 		if v.Copy {
 			a = append(a, "-codec:v:0", "copy")
 			if o.Segments == SegmentsMP4 && j.Video != nil && j.Video.Codec == "hevc" {
-				a = append(a, "-tag:v:0", "hvc1")
+				// hvc1 needs the parameter sets in the MP4 header; some
+				// Matroska files keep them only in the stream, and without
+				// this filter the header has none and no player decodes it.
+				// A file that has them comes out the same.
+				a = append(a, "-tag:v:0", "hvc1", "-bsf:v:0", "hevc_metadata")
 			}
 		} else {
 			va, err := videoArgs(j, hw, gpuDecode)

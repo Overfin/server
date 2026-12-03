@@ -82,7 +82,12 @@ func TestArgsCPU(t *testing.T) {
 func TestArgsCopyAndRefusals(t *testing.T) {
 	o := Order{Segments: SegmentsMP4, Video: &VideoOrder{Copy: true}, Audio: &AudioOrder{Index: 1, Codec: "aac", Channels: 2}}
 	got := argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, AudioChannels: 2, Dir: "/d"}, nvidia)
-	has(t, got, "-codec:v:0 copy -tag:v:0 hvc1", "-hls_time 0.1 ")
+	has(t, got, "-fflags +nofillin -protocol_whitelist", "-codec:v:0 copy -tag:v:0 hvc1 -bsf:v:0 hevc_metadata", "-hls_time 0.1 ")
+	ts := o
+	ts.Segments = SegmentsTS
+	if got := argsOf(t, job{Demuxer: "matroska", Order: ts, Video: hdr2160, AudioChannels: 2, Dir: "/d"}, nvidia); strings.Contains(got, "hevc_metadata") || strings.Contains(got, "nofillin") {
+		t.Errorf("TS copy: %s", got)
+	}
 	if strings.Contains(got, "volume") || strings.Contains(got, "hwaccel") {
 		t.Errorf("copy: %s", got)
 	}
