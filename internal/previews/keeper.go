@@ -209,7 +209,19 @@ func (k *Keeper) pass(ctx context.Context) error {
 		if on, err := k.On(ctx); err != nil || !on {
 			break
 		}
-		if _, err := k.Maker.Make(ctx, k.Store, t.fp, t.path, k.Format); err != nil {
+		// Opened again through the libraries' checks, and still the file
+		// fingerprinted (a swap since): ffmpeg reads that one.
+		file, err := libs.Open(t.path)
+		if err != nil {
+			continue // unreadable now: next pass
+		}
+		if fp, err := files.Fingerprint(file); err != nil || fp != t.fp {
+			file.Close()
+			continue
+		}
+		_, err = k.Maker.Make(ctx, k.Store, t.fp, file.File, k.Format)
+		file.Close()
+		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}

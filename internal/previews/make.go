@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/msfp-io/msfp-go/describe"
 )
 
 // Format is how previews are made: as Jellyfin makes them by default.
@@ -59,10 +61,10 @@ func HardwareFor(mode, device string) []string {
 	return nil
 }
 
-// Make makes the previews of the file at path into the store, as fp's. It
-// reads keyframes only (as Jellyfin does with "key frames only"), at a low
-// priority, stopped while Busy.
-func (m Maker) Make(ctx context.Context, s *Store, fp, path string, f Format) (Set, error) {
+// Make makes the previews of a library's file (open, checked to be fp's:
+// files.Libraries.Open) into the store, as fp's. It reads keyframes only,
+// at a low priority, stopped while Busy.
+func (m Maker) Make(ctx context.Context, s *Store, fp string, file *os.File, f Format) (Set, error) {
 	made, err := s.making()
 	if err != nil {
 		return Set{}, err
@@ -72,12 +74,12 @@ func (m Maker) Make(ctx context.Context, s *Store, fp, path string, f Format) (S
 		os.RemoveAll(made)
 		return Set{}, err
 	}
-	err = m.frames(ctx, path, frames, f, m.Hardware)
+	err = m.frames(ctx, file, frames, f, m.Hardware)
 	if err != nil && len(m.Hardware) > 0 && ctx.Err() == nil {
 		// The GPU couldn't: the processor, then.
 		os.RemoveAll(frames)
 		os.Mkdir(frames, 0o700)
-		err = m.frames(ctx, path, frames, f, nil)
+		err = m.frames(ctx, file, frames, f, nil)
 	}
 	if err != nil {
 		os.RemoveAll(made)
@@ -95,13 +97,28 @@ func (m Maker) Make(ctx context.Context, s *Store, fp, path string, f Format) (S
 	return set, nil
 }
 
-// frames has ffmpeg write one thumbnail every f.IntervalMs into dir.
-func (m Maker) frames(ctx context.Context, path, dir string, f Format, hw []string) error {
+// errNotMedia is a file whose first bytes aren't a container ffmpeg is
+// let read (a playlist, a concat list, text).
+var errNotMedia = errors.New("previews: not a video file")
+
+// frames has ffmpeg write one thumbnail every f.IntervalMs into dir. It
+// reads the file Overfin opened (descriptor 3), as its sniffed type only,
+// with the file protocol only: a file that's really a concat list or a
+// playlist can't make ffmpeg read another (rules 78, 141).
+func (m Maker) frames(ctx context.Context, file *os.File, dir string, f Format, hw []string) error {
+	head := make([]byte, describe.SniffSize)
+	n, _ := file.ReadAt(head, 0)
+	demuxer := describe.Demuxer(describe.Sniff(head[:n]))
+	if demuxer == "" {
+		return errNotMedia
+	}
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1"}
 	args = append(args, hw...)
-	args = append(args, "-skip_frame", "nokey", "-i", path, "-an", "-sn", "-dn", "-map", "0:v:0",
+	args = append(args, "-skip_frame", "nokey", "-protocol_whitelist", "file", "-f", demuxer, "-i", "file:/proc/self/fd/3",
+		"-an", "-sn", "-dn", "-map", "0:v:0",
 		"-vf", fmt.Sprintf("fps=1000/%d,scale=%d:-2", f.IntervalMs, f.Width), "-q:v", "4", filepath.Join(dir, "%06d.jpg"))
 	cmd := exec.CommandContext(ctx, m.FFmpeg, args...)
+	cmd.ExtraFiles = []*os.File{file}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
@@ -126,7 +143,7 @@ func (m Maker) frames(ctx context.Context, path, dir string, f Format, hw []stri
 				if len(msg) > 300 {
 					msg = msg[:300]
 				}
-				return fmt.Errorf("ffmpeg: %w: %s", err, strings.ReplaceAll(msg, path, "the file"))
+				return fmt.Errorf("ffmpeg: %w: %s", err, msg)
 			}
 			return nil
 		case <-tick.C:

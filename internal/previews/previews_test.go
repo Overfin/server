@@ -134,7 +134,7 @@ func TestMake(t *testing.T) {
 	s, _ := NewStore(filepath.Join(dir, "store"))
 	m := Maker{FFmpeg: ff, Hardware: []string{"-hwaccel", "no-such-accel"}, Busy: func() bool { return false }, Every: 50 * time.Millisecond}
 	f := Format{Width: 160, Columns: 2, Rows: 2, IntervalMs: 5000, Quality: 80}
-	set, err := m.Make(context.Background(), s, "1a-0123456789abcdef0123456789abcdef", video, f)
+	set, err := m.Make(context.Background(), s, "1a-0123456789abcdef0123456789abcdef", open(t, video), f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,12 +142,33 @@ func TestMake(t *testing.T) {
 		t.Errorf("set: %+v", set)
 	}
 	writeFile(t, filepath.Join(dir, "text.mkv"), []byte("not a video"))
-	if _, err := m.Make(context.Background(), s, "1b-0123456789abcdef0123456789abcdef", filepath.Join(dir, "text.mkv"), f); err == nil {
+	if _, err := m.Make(context.Background(), s, "1b-0123456789abcdef0123456789abcdef", open(t, filepath.Join(dir, "text.mkv")), f); err == nil {
 		t.Error("made previews of a text")
+	}
+	// A "film" that's a concat list naming a link, next to it, to a video
+	// outside the library: ffmpeg isn't let follow it.
+	lib := filepath.Join(dir, "lib")
+	writeFile(t, filepath.Join(lib, "list.mkv"), []byte("ffconcat version 1.0\nfile link.mkv\n"))
+	if err := os.Symlink(video, filepath.Join(lib, "link.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Make(context.Background(), s, "1c-0123456789abcdef0123456789abcdef", open(t, filepath.Join(lib, "list.mkv")), f); err == nil {
+		t.Error("made previews of the file a concat list names")
 	}
 	if left, _ := os.ReadDir(filepath.Join(dir, "store", ".making")); len(left) != 0 {
 		t.Errorf("left half made: %v", left)
 	}
+}
+
+// open opens a test file, closed at the test's end.
+func open(t *testing.T, path string) *os.File {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	return f
 }
 
 // fakeFiles is the libraries as Jellyfin lists them.
