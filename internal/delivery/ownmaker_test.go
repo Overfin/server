@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/files"
@@ -132,6 +134,57 @@ func TestOwnMakerRemux(t *testing.T) {
 	m.Keyframes = func(context.Context, string) ([]int64, bool, error) { return nil, false, nil }
 	if _, err := m.Start(context.Background(), o); AsRefusal(err) == nil {
 		t.Errorf("without keyframes: %v", err)
+	}
+}
+
+// A remux of a file whose keyframes weren't read yet reads them from the
+// file first and keeps them; a file without any is kept as read, with
+// none, and refused; a read past KeyframesWait is refused, nothing kept.
+func TestOwnMakerReadsKeyframesAtStart(t *testing.T) {
+	m, o := ownSetup(t)
+	o.Video = &VideoOrder{Copy: true}
+	m.Keyframes = func(context.Context, string) ([]int64, bool, error) { return nil, false, nil }
+	var kept [][]int64
+	m.SaveKeyframes = func(_ context.Context, fp string, times []int64) error {
+		if fp != o.Copy.Fingerprint {
+			t.Errorf("kept as %s", fp)
+		}
+		kept = append(kept, times)
+		return nil
+	}
+	m.ReadKeyframes = func(_ context.Context, f io.ReaderAt, size int64) ([]int64, error) {
+		if size <= 0 {
+			t.Errorf("size %d", size)
+		}
+		return []int64{0, 2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000, 18000}, nil
+	}
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Stop(context.Background(), made.ID)
+	if n := strings.Count(string(made.Playlist), "#EXTINF"); n != 10 || len(kept) != 1 || len(kept[0]) != 10 {
+		t.Fatalf("read at start: %d segments, kept %v", n, kept)
+	}
+
+	kept = nil
+	m.ReadKeyframes = func(context.Context, io.ReaderAt, int64) ([]int64, error) { return nil, errors.New("no index") }
+	if _, err := m.Start(context.Background(), o); AsRefusal(err) == nil || len(kept) != 1 || kept[0] != nil {
+		t.Errorf("without keyframes: %v, kept %v", err, kept)
+	}
+
+	kept = nil
+	saved := KeyframesWait
+	KeyframesWait = 50 * time.Millisecond
+	defer func() { KeyframesWait = saved }()
+	release := make(chan struct{})
+	defer close(release)
+	m.ReadKeyframes = func(context.Context, io.ReaderAt, int64) ([]int64, error) {
+		<-release // a stalled mount: the context is ignored
+		return []int64{0}, nil
+	}
+	if _, err := m.Start(context.Background(), o); AsRefusal(err) == nil || len(kept) != 0 {
+		t.Errorf("too slow: %v, kept %v", err, kept)
 	}
 }
 

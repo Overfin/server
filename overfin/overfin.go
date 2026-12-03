@@ -617,7 +617,12 @@ func run(logger *slog.Logger) error {
 			cacheRoot = filepath.Join(os.TempDir(), "overfin")
 		}
 		sh.maker = &delivery.OwnMaker{FFmpeg: ffmpegPath(), Dir: filepath.Join(cacheRoot, "deliveries"),
-			Path: versionPath, Libraries: libraryFolders, Hardware: ownHardware(db), Keyframes: db.Keyframes, Logger: logger}
+			Path: versionPath, Libraries: libraryFolders, Hardware: ownHardware(db), Keyframes: db.Keyframes,
+			ReadKeyframes: subtitles.Keyframes,
+			SaveKeyframes: func(ctx context.Context, fingerprint string, times []int64) error {
+				return db.SetKeyframes(ctx, fingerprint, times, time.Now())
+			},
+			Logger: logger}
 		sh.delivery = &delivery.Executor{
 			Maker:     sh.maker,
 			Path:      versionPath,

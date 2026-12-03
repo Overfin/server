@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -46,12 +47,23 @@ type OwnMaker struct {
 	// Keyframes are a file's keyframes (ms), by fingerprint; ok false
 	// when not read.
 	Keyframes func(ctx context.Context, fingerprint string) ([]int64, bool, error)
-	Logger    *slog.Logger
+	// ReadKeyframes reads a file's keyframes (ms, sorted) from the file
+	// itself, and SaveKeyframes keeps them by fingerprint (none for a
+	// file without): a remux of a file the copies keeper hasn't read yet
+	// reads them first, within KeyframesWait.
+	ReadKeyframes func(ctx context.Context, file io.ReaderAt, size int64) ([]int64, error)
+	SaveKeyframes func(ctx context.Context, fingerprint string, times []int64) error
+	Logger        *slog.Logger
 
 	mu    sync.Mutex
 	runs  map[string]*ownDelivery
 	watch sync.Once
 }
+
+// KeyframesWait bounds reading a file's keyframes when a remux starts:
+// past it (a slow mount), the remux is refused as without keyframes, and
+// the player steps down to a transcode.
+var KeyframesWait = 5 * time.Second
 
 // Idle is how long a delivery lives without a segment read or a ping.
 const Idle = 2 * time.Minute
@@ -117,14 +129,16 @@ func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
 		return nil, refused("no-duration")
 	}
 	copied := o.Video != nil && o.Video.Copy
+	j, file, err := m.jobOf(ctx, o)
+	if err != nil {
+		return nil, err
+	}
 	var starts []float64
 	if copied {
-		kf, ok, err := m.Keyframes(ctx, c.Fingerprint)
+		kf, err := m.keyframesOf(ctx, c.Fingerprint, file)
 		if err != nil {
+			file.Close()
 			return nil, err
-		}
-		if !ok || len(kf) == 0 {
-			return nil, refused("no-keyframes")
 		}
 		for _, k := range kf {
 			if k < c.Facts.DurationMs {
@@ -132,16 +146,13 @@ func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
 			}
 		}
 		if len(starts) == 0 {
+			file.Close()
 			return nil, refused("no-keyframes")
 		}
 	} else {
 		for t := int64(0); t < c.Facts.DurationMs; t += SegmentSeconds * 1000 {
 			starts = append(starts, float64(t)/1000)
 		}
-	}
-	j, file, err := m.jobOf(ctx, o)
-	if err != nil {
-		return nil, err
 	}
 	hw := m.Hardware(ctx)
 	if _, err := ffmpegArgs(j, hw); err != nil {
@@ -208,6 +219,50 @@ func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
 // copy's (its fingerprint), its type sniffed from its first bytes as the
 // probe does; the caller closes it. The file is ffmpeg's input, as its
 // descriptor 3, at every run.
+// keyframesOf are the keyframes of the copy's file (open, its fingerprint
+// checked): those kept, else read from the file now and kept, within
+// KeyframesWait. None: a refusal (no-keyframes).
+func (m *OwnMaker) keyframesOf(ctx context.Context, fingerprint string, file *files.File) ([]int64, error) {
+	kf, ok, err := m.Keyframes(ctx, fingerprint)
+	if err != nil {
+		return nil, err
+	}
+	if !ok && m.ReadKeyframes != nil && m.SaveKeyframes != nil {
+		type read struct {
+			times []int64
+			err   error
+		}
+		// A read on a stalled mount ignores the context: it's left to
+		// end on its own (the file closed under it with the refusal).
+		done := make(chan read, 1)
+		readCtx, cancel := context.WithTimeout(ctx, KeyframesWait)
+		defer cancel()
+		go func() {
+			times, err := m.ReadKeyframes(readCtx, file, file.Info.Size())
+			done <- read{times, err}
+		}()
+		select {
+		case r := <-done:
+			if readCtx.Err() != nil {
+				break // out of time: not kept, the keeper reads it later
+			}
+			if r.err != nil {
+				r.times = nil // kept as read, with none
+			}
+			if err := m.SaveKeyframes(ctx, fingerprint, r.times); err != nil {
+				m.Logger.Warn("keeping a file's keyframes failed", "err", err)
+			}
+			kf = r.times
+		case <-readCtx.Done():
+			m.Logger.Info("a file's keyframes took too long to read", "wait", KeyframesWait)
+		}
+	}
+	if len(kf) == 0 {
+		return nil, refused("no-keyframes")
+	}
+	return kf, nil
+}
+
 func (m *OwnMaker) jobOf(ctx context.Context, o Order) (job, *files.File, error) {
 	c := o.Copy
 	path, err := m.Path(ctx, c.ItemID, c.SourceID)
