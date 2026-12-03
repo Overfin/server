@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -286,5 +288,131 @@ func TestOwnMakerChecksTheFile(t *testing.T) {
 	o.Copy.Fingerprint = fp
 	if _, err := m.Start(context.Background(), o); AsRefusal(err) == nil {
 		t.Errorf("a playlist: %v", err)
+	}
+}
+
+// fakeFFmpeg is a stand-in for ffmpeg that notes its process ID in pids
+// and waits to be killed, making nothing.
+func fakeFFmpeg(t *testing.T) (path, pids string) {
+	t.Helper()
+	dir := t.TempDir()
+	path, pids = filepath.Join(dir, "ffmpeg"), filepath.Join(dir, "pids")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho $$ >> "+pids+"\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path, pids
+}
+
+// alive are the processes of pids still running.
+func alive(t *testing.T, pids string) []string {
+	t.Helper()
+	b, _ := os.ReadFile(pids)
+	var live []string
+	for _, p := range strings.Fields(string(b)) {
+		st, err := os.ReadFile("/proc/" + p + "/stat")
+		if err == nil && !strings.Contains(string(st), ") Z ") {
+			live = append(live, p)
+		}
+	}
+	return live
+}
+
+// Segments a run before left from where a restart begins aren't taken for
+// the new run's: they're gone when it starts.
+func TestOwnMakerRestartForgetsOldSegments(t *testing.T) {
+	m, o := ownSetup(t)
+	ff, _ := fakeFFmpeg(t)
+	m.FFmpeg = ff
+	o.Video = &VideoOrder{Copy: true}
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+	d := m.runs[made.ID]
+	for _, n := range []int{5, 6, 7} {
+		os.WriteFile(d.segmentPath(n), []byte("old"), 0o600)
+	}
+	d.mu.Lock()
+	err = d.run(6)
+	high := d.refresh()
+	d.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(d.segmentPath(5)); err != nil {
+		t.Error("a segment before the restart was deleted")
+	}
+	for _, n := range []int{6, 7} {
+		if _, err := os.Stat(d.segmentPath(n)); err == nil {
+			t.Errorf("segment %d of the run before kept", n)
+		}
+	}
+	if high >= 6 {
+		t.Errorf("segments done before the run made any: up to %d", high)
+	}
+}
+
+// Two segments asked far ahead at once restart ffmpeg one after the
+// other: every run started is stopped with the delivery, none left.
+func TestOwnMakerRestartsAtOnce(t *testing.T) {
+	m, o := ownSetup(t)
+	ff, pids := fakeFFmpeg(t)
+	m.FFmpeg = ff
+	o.Video = &VideoOrder{Copy: true}
+	for round := 0; round < 5; round++ {
+		made, err := m.Start(context.Background(), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for _, n := range []string{"7.ts", "8.ts", "9.ts"} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+				defer cancel()
+				m.Segment(ctx, made.ID, n)
+			}()
+		}
+		wg.Wait()
+		m.Stop(context.Background(), made.ID)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if live := alive(t, pids); len(live) > 0 {
+		for _, p := range live {
+			if n, err := strconv.Atoi(p); err == nil {
+				syscall.Kill(n, syscall.SIGKILL)
+			}
+		}
+		t.Fatalf("%d ffmpeg left running after their delivery stopped", len(live))
+	}
+}
+
+// A paused run whose restart fails leaves no process to resume: the next
+// request is refused, not a crash.
+func TestOwnMakerPausedRestartFails(t *testing.T) {
+	m, o := ownSetup(t)
+	ff, _ := fakeFFmpeg(t)
+	m.FFmpeg = ff
+	o.Video = &VideoOrder{Copy: true}
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+	d := m.runs[made.ID]
+	d.mu.Lock()
+	d.cmd.Process.Signal(syscall.SIGSTOP)
+	d.paused = true
+	d.ffmpeg = filepath.Join(t.TempDir(), "none")
+	d.mu.Unlock()
+	if _, err := m.Segment(context.Background(), made.ID, "9.ts"); err == nil {
+		t.Fatal("a restart that couldn't start served a segment")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := m.Segment(ctx, made.ID, "1.ts"); err == nil {
+		t.Fatal("served without a run")
 	}
 }

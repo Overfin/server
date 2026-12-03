@@ -78,6 +78,10 @@ const (
 	farAhead = 4
 	// segmentWait bounds the wait for one segment.
 	segmentWait = 60 * time.Second
+	// killWait bounds the wait for a stopped run to end (a read stuck on
+	// a stalled mount): past it, the delivery goes on without it; the
+	// kill takes it as soon as the read returns.
+	killWait = 10 * time.Second
 )
 
 // ownDelivery is one delivery: its job (the run's template), its
@@ -100,7 +104,7 @@ type ownDelivery struct {
 	mu       sync.Mutex
 	cmd      *exec.Cmd
 	exited   chan struct{}
-	runErr   error
+	runErr   *error // the run's end, once exited is closed
 	runStart int
 	done     map[int]bool // segments complete on disk
 	paused   bool
@@ -444,6 +448,16 @@ func (d *ownDelivery) run(n int) error {
 	if err != nil {
 		return err
 	}
+	// The segments from n on are made again: files a run before left
+	// there would be taken for this one's.
+	if entries, err := os.ReadDir(d.dir); err == nil {
+		for _, e := range entries {
+			num, ok := strings.CutPrefix(strings.TrimSuffix(e.Name(), d.ext), "s")
+			if k, err := strconv.Atoi(num); ok && err == nil && k >= n && strings.HasSuffix(e.Name(), d.ext) {
+				os.Remove(filepath.Join(d.dir, e.Name()))
+			}
+		}
+	}
 	cmd := exec.Command(d.ffmpeg, args...)
 	cmd.Dir = d.dir
 	cmd.ExtraFiles = []*os.File{d.file.File}
@@ -451,7 +465,8 @@ func (d *ownDelivery) run(n int) error {
 		return err
 	}
 	exited := make(chan struct{})
-	d.cmd, d.exited, d.runErr, d.runStart, d.paused = cmd, exited, nil, n, false
+	var runErr error
+	d.cmd, d.exited, d.runErr, d.runStart, d.paused = cmd, exited, &runErr, n, false
 	// The run writes its segments again from n: those are no longer
 	// complete.
 	for k := range d.done {
@@ -460,18 +475,15 @@ func (d *ownDelivery) run(n int) error {
 		}
 	}
 	go func() {
-		err := cmd.Wait()
-		d.mu.Lock()
-		if d.cmd == cmd {
-			d.runErr = err
-		}
-		d.mu.Unlock()
+		runErr = cmd.Wait()
 		close(exited)
 	}()
 	return nil
 }
 
-// kill stops the run, if any, and waits for it. d.mu is held.
+// kill stops the run, if any, and waits for it (killWait at most), d.mu
+// held all along: a request meanwhile can't start a run of its own, which
+// this one's caller would lose track of.
 func (d *ownDelivery) kill() {
 	if d.cmd == nil {
 		return
@@ -480,11 +492,14 @@ func (d *ownDelivery) kill() {
 	d.cmd = nil
 	if d.paused {
 		cmd.Process.Signal(syscall.SIGCONT)
+		d.paused = false
 	}
 	cmd.Process.Kill()
-	d.mu.Unlock()
-	<-exited
-	d.mu.Lock()
+	select {
+	case <-exited:
+	case <-time.After(killWait):
+		d.logger.Warn("delivery: a stopped ffmpeg hasn't ended yet (a stalled read?)", "delivery", d.id)
+	}
 }
 
 // segmentPath is segment n's file.
@@ -521,7 +536,7 @@ func (d *ownDelivery) refresh() int {
 func (d *ownDelivery) exitedWell() bool {
 	select {
 	case <-d.exited:
-		return d.runErr == nil
+		return *d.runErr == nil
 	default:
 		return false
 	}
@@ -534,7 +549,7 @@ func (d *ownDelivery) failed() bool {
 	}
 	select {
 	case <-d.exited:
-		return d.runErr != nil
+		return *d.runErr != nil
 	default:
 		return false
 	}
@@ -575,7 +590,7 @@ func (m *OwnMaker) Segment(ctx context.Context, id, name string) (*os.File, erro
 			}
 		}
 	}
-	if d.paused {
+	if d.paused && d.cmd != nil {
 		d.cmd.Process.Signal(syscall.SIGCONT)
 		d.paused = false
 	}
