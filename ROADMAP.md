@@ -1059,7 +1059,7 @@ nothing beyond what that needs.
   - Every size made by Overfin from it, in the re-encode step: an area
     average, never enlarged, written for Overfin without a new
     dependency. Uploads too.
-  - Widths: posters 200, 400, 800, 1200, 2000; backdrops 320, 640, 1280,
+  - Widths: posters 200, 400, 600, 800, 1200, 2000; backdrops 320, 640, 1280,
     1920, 3840; logos 250, 500, 1000, 2000; episode stills 320, 640,
     1280, 1920; cast photos 200, 400, 800.
   - The API takes `?width=N`, rounded up to the next of those; `small`,

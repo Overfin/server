@@ -103,7 +103,7 @@ func TestKeep(t *testing.T) {
 	wanted := []TMDBRef{poster, still, poster, {Type: "still", Path: "/missing1234.jpg"}, {Type: "poster", Path: "../../etc"}}
 
 	fetched, made, deleted, err := p.Keep(ctx, wanted, time.Now().Add(-time.Hour))
-	if err != nil || fetched != 2 || made != 6 || deleted != 1 {
+	if err != nil || fetched != 2 || made != 7 || deleted != 1 {
 		t.Fatalf("first pass: %d %d %d %v", fetched, made, deleted, err)
 	}
 	has := func(typ, size, name string) bool {
@@ -164,7 +164,7 @@ func TestKeep(t *testing.T) {
 	// The poster's title left the libraries: its original and its size
 	// go, the still stays; nothing wanted at all deletes nothing.
 	os.WriteFile(filepath.Join(dir, "still", "original", ".new-123"), []byte("half"), 0o600)
-	if _, _, deleted, err := p.Keep(ctx, []TMDBRef{still}, time.Now().Add(-time.Hour)); err != nil || deleted != 5 {
+	if _, _, deleted, err := p.Keep(ctx, []TMDBRef{still}, time.Now().Add(-time.Hour)); err != nil || deleted != 6 {
 		t.Errorf("unwanted: %d %v", deleted, err)
 	}
 	for _, gone := range []string{"poster/original/poster1234.jpg", "poster/400/poster1234.jpg", "still/original/.new-123"} {
