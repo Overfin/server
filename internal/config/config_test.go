@@ -241,29 +241,17 @@ func TestErrorsNeverEchoSecrets(t *testing.T) {
 	}
 }
 
-func TestPlugins(t *testing.T) {
-	cfg, err := Load(writeFile(t, goodFile), env(goodEnv()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Plugins.Enable) != 0 {
-		t.Errorf("plugins on by default: %v", cfg.Plugins.Enable)
-	}
-	// Library, playback and the watchlist are always on; older settings
-	// that list them still load.
-	for _, name := range AlwaysOn {
-		if !cfg.Plugins.Enabled(name) {
-			t.Errorf("%s isn't on", name)
+// A file from when features could be switched off still loads: its
+// [plugins] is passed over, and isn't a feature setting to import.
+func TestOldPluginsSection(t *testing.T) {
+	for _, file := range []string{`enable = ["library", "playback"]`, `enable = ["requests"]`} {
+		cfg, err := Load(writeFile(t, goodFile+"\n[plugins]\n"+file+"\n"), env(goodEnv()))
+		if err != nil {
+			t.Errorf("%s: %v", file, err)
+			continue
 		}
-	}
-	for file, ok := range map[string]bool{
-		`enable = ["library", "playback"]`: true,
-		`enable = ["playback"]`:            true,
-		`enable = ["requests"]`:            false,
-	} {
-		_, err := Load(writeFile(t, goodFile+"\n[plugins]\n"+file+"\n"), env(goodEnv()))
-		if (err == nil) != ok {
-			t.Errorf("%s: err = %v", file, err)
+		if cfg.FeaturesInFile {
+			t.Errorf("%s: taken for feature settings", file)
 		}
 	}
 }
@@ -377,14 +365,12 @@ url = "https://auth.example.org"
 }
 
 func TestModuleSettings(t *testing.T) {
-	RegisterPlugin("settings-test", nil, "", []Setting{
+	RegisterModule("settings-test", []Setting{
 		{Key: "mode", Choices: []Choice{{Value: "a"}, {Value: "b"}}},
 		{Key: "loud"},
 	})
 	t.Cleanup(func() {
-		delete(KnownPlugins, "settings-test")
-		delete(PluginDescriptions, "settings-test")
-		delete(PluginSettings, "settings-test")
+		delete(ModuleSettings, "settings-test")
 	})
 	cfg, err := Load(writeFile(t, goodFile), env(goodEnv()))
 	if err != nil {

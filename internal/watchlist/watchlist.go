@@ -33,7 +33,6 @@ func (Feature) Info() feature.Info {
 	migrations, _ := fs.Sub(files, "migrations")
 	return feature.Info{
 		Name:        "watchlist",
-		Needs:       []string{"library"},
 		Description: "Each profile's own list of movies, shows, seasons and episodes to watch",
 		Migrations:  migrations,
 	}

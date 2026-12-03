@@ -628,29 +628,10 @@ func (p *Panel) whoami(w http.ResponseWriter, r *http.Request, s *session) {
 	writeJSON(w, http.StatusOK, map[string]any{"name": s.name, "languages": lang.List()})
 }
 
-// pluginInfo describes a plugin for the panel.
-type pluginInfo struct {
-	Name        string   `json:"name"`
-	Needs       []string `json:"needs,omitempty"`
-	Description string   `json:"description,omitempty"`
-	// Settings are a module's own, shown with it.
-	Settings []config.Setting `json:"settings,omitempty"`
-}
-
 func (p *Panel) features(w http.ResponseWriter, r *http.Request, s *session) {
-	var plugins []pluginInfo
-	for name, needs := range config.KnownPlugins {
-		if slices.Contains(config.AlwaysOn, name) {
-			continue // nothing to switch
-		}
-		plugins = append(plugins, pluginInfo{Name: name, Needs: needs, Description: config.PluginDescriptions[name],
-			Settings: config.PluginSettings[name]})
-	}
-	slices.SortFunc(plugins, func(a, b pluginInfo) int { return strings.Compare(a.Name, b.Name) })
 	writeJSON(w, http.StatusOK, map[string]any{
 		"features": p.Features.Features(),
 		"defaults": config.DefaultFeatures(),
-		"plugins":  plugins,
 	})
 }
 
@@ -666,7 +647,6 @@ var settingLabels = strings.NewReplacer(
 	"wishes.to", "Wishes go to",
 	"wishes.kept_days", "Kept after arriving (days)",
 	"wishes.per_day", "Wishes a day",
-	"plugins.enable:", "Features:",
 )
 
 // inWords says a configuration error to an admin in the panel's words:

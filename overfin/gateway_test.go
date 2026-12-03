@@ -96,7 +96,7 @@ func TestReload(t *testing.T) {
 	}
 	// Invalid settings change nothing.
 	bad := f
-	bad.Plugins.Enable = []string{"requests"} // no such feature
+	bad.Limits.OnLimit = "explode" // no such choice
 	if err := g.SetFeatures(context.Background(), bad); err == nil {
 		t.Error("invalid features accepted")
 	}
@@ -116,7 +116,7 @@ func TestReload(t *testing.T) {
 
 	// What can't change live, or can't load, is refused as a whole.
 	refused := map[string]func(){
-		"broken file":       func() { write("[plugins\n") },
+		"broken file":       func() { write("[limits\n") },
 		"new panel address": func() { write("[admin]\nlisten = \":9090\"\n") },
 	}
 	for name, change := range refused {
@@ -139,7 +139,7 @@ func TestFeaturesImportedOnce(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "overfin.db")
 	cfgPath := filepath.Join(dir, "overfin.toml")
-	os.WriteFile(cfgPath, []byte(strings.ReplaceAll(baseConfig, "%DB%", dbPath)+"[plugins]\nenable = [\"library\"]\n"), 0o600)
+	os.WriteFile(cfgPath, []byte(strings.ReplaceAll(baseConfig, "%DB%", dbPath)+"[limits]\nmax_transcodes_total = 4\n"), 0o600)
 	cfg, err := config.Load(cfgPath, env("a"))
 	if err != nil {
 		t.Fatal(err)
@@ -150,12 +150,12 @@ func TestFeaturesImportedOnce(t *testing.T) {
 	defer db.Close()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	got, err := effective(context.Background(), cfg, db, logger)
-	if err != nil || !got.Plugins.Enabled("library") {
-		t.Fatalf("import: %v %v", got.Plugins, err)
+	if err != nil || got.Limits.MaxTranscodesTotal != 4 {
+		t.Fatalf("import: %v %v", got.Limits, err)
 	}
 	// Later, the file no longer decides.
-	cfg.Plugins.Enable = nil
-	if got, _ := effective(context.Background(), cfg, db, logger); !got.Plugins.Enabled("library") {
+	cfg.Limits.MaxTranscodesTotal = 0
+	if got, _ := effective(context.Background(), cfg, db, logger); got.Limits.MaxTranscodesTotal != 4 {
 		t.Error("the file overrode the database")
 	}
 }

@@ -141,13 +141,11 @@ func newProvisioner(cfg *config.Config, sh *shared) *provision.Provisioner {
 
 // build makes the request handler for a configuration.
 // built is what build makes from a configuration: the public handler, and
-// the switched-on modules' control panel routes and tabs.
+// the modules' control panel routes and tabs.
 type built struct {
 	handler http.Handler
 	admin   *http.ServeMux
 	tabs    []admin.Tab
-	// on are the modules switched on, by name.
-	on map[string]bool
 	// managed is the managed sign-in, when that's the identity mode.
 	managed *api.Managed
 	// playback serves playbacks; its janitor ends the idle ones.
@@ -214,8 +212,6 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		// end by themselves.
 		checker.UnlockAfter = 15 * time.Minute
 	}
-	// The modules switched on, filled in below; watchlists come from them.
-	on := map[string]bool{}
 	var exec *delivery.Executor
 	if sh.delivery != nil {
 		// The operator's switch "players may get the original file", as
@@ -227,7 +223,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	}
 	lib := api.Library{Delivery: exec, MaxBitrateKbps: cfg.Limits.MaxBitrateKbps, Sessions: sessions, Provisioner: prov, Images: sh.images, Previews: sh.previews, CursorKey: k.Cursor, CopyKey: k.CopyID,
 		Titles: sh.titles, Texts: sh.texts, Searches: sh.searches, Lookups: sh.lookups, Logger: logger,
-		Interests: func(ctx context.Context) ([]store.ProfileTitle, error) { return interests(ctx, on, sh) }}
+		Interests: func(ctx context.Context) ([]store.ProfileTitle, error) { return interests(ctx, sh) }}
 	// The gateway's prefetch of new titles' artwork (backend only).
 	prefetch := http.HandlerFunc(lib.PrefetchArtwork)
 	prefetchArtwork.Store(&prefetch)
@@ -236,7 +232,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	if sh.source() != nil {
 		disc = &api.Discovery{Library: lib, Store: db}
 	}
-	sessions.Offers = api.Offers{Discovery: disc != nil, Wishes: cfg.Plugins.Enabled("library") && cfg.Wishes.To != ""}
+	sessions.Offers = api.Offers{Discovery: disc != nil, Wishes: cfg.Wishes.To != ""}
 	pb := api.Playback{Library: lib, Tickets: sh.tickets,
 		MaxBitrateKbps:  cfg.Limits.MaxBitrateKbps,
 		MaxTranscodes:   cfg.Limits.MaxTranscodesTotal,
@@ -245,18 +241,14 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	pb.Delivery = lib.Delivery
 	// Federation: paired servers' viewers play too.
 	pb.Engine = sh.fed.current
-	// The modules the operator switched on, with their control panel routes
-	// and tabs.
-	b := &built{admin: http.NewServeMux(), playback: pb, on: on, library: lib}
+	// The modules, with their control panel routes and tabs.
+	b := &built{admin: http.NewServeMux(), playback: pb, library: lib}
 	var mounts []api.Mount
 	for _, m := range modules {
 		info := m.Info()
-		if cfg.Plugins.Enabled(info.Name) {
-			b.on[info.Name] = true
-			mounts = append(mounts, api.Mount{Module: m, Library: lib, DB: sh.moduleDBs[info.Name], Logger: logger, Admin: b.admin,
-				Settings: cfg.Modules[info.Name], SiteURL: siteURL(cfg), SignUp: signUp(cfg)})
-			b.tabs = append(b.tabs, admin.Tab{Name: info.Name, Description: info.Description, UI: info.AdminUI})
-		}
+		mounts = append(mounts, api.Mount{Module: m, Library: lib, DB: sh.moduleDBs[info.Name], Logger: logger, Admin: b.admin,
+			Settings: cfg.Modules[info.Name], SiteURL: siteURL(cfg), SignUp: signUp(cfg)})
+		b.tabs = append(b.tabs, admin.Tab{Name: info.Name, Description: info.Description, UI: info.AdminUI})
 	}
 	for i := range mounts {
 		mounts[i].Peers = mounts
@@ -265,8 +257,6 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		managed.Mounts = mounts // newcomers' invitations
 		b.managed = managed
 	}
-	// Accounts and profiles are always on; everything else is a plugin the
-	// operator enables.
 	plugins := []plugin.Plugin{
 		api.Account{Sessions: sessions, Provisioner: prov, Logger: logger, Mounts: mounts,
 			Images: sh.images, PINs: checker,
@@ -288,24 +278,18 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	if eng := sh.federation(cfg); eng != nil {
 		plugins = append(plugins, fedRoutes{engine: eng})
 	}
-	if cfg.Plugins.Enabled("library") {
-		plugins = append(plugins, lib)
-	}
-	if cfg.Plugins.Enabled("playback") {
-		plugins = append(plugins, pb, api.Stream{Playback: pb})
-	}
+	plugins = append(plugins, lib, pb, api.Stream{Playback: pb})
 	if disc != nil {
 		plugins = append(plugins, disc)
 	}
 	// Wishlists, when the operator chose where wishes go.
-	if cfg.Plugins.Enabled("library") && cfg.Wishes.To != "" {
+	if cfg.Wishes.To != "" {
 		plugins = append(plugins, api.Wishes{Library: lib})
 	}
 	// Modules go behind the same guards as the core's own routes.
 	for _, m := range mounts {
 		plugins = append(plugins, m)
 	}
-	logger.Info("plugins", "enabled", cfg.Plugins.Enable)
 	siteHandler, err := newSite(cfg.Site, api.SiteGate(sessions.SignIn, prov))
 	if err != nil {
 		return nil, err
@@ -376,7 +360,7 @@ func effective(ctx context.Context, cfg *config.Config, db *store.Store, logger 
 		}
 		if cfg.FeaturesInFile {
 			logger.Warn("the configuration file's feature settings are ignored: the control panel holds them; " +
-				"remove [limits], [plugins], [wishes] and [modules] from the file")
+				"remove [limits], [wishes] and [modules] from the file")
 		}
 	} else {
 		if raw, err = json.Marshal(f); err != nil {
@@ -506,14 +490,14 @@ func (g *gateway) SetupLink(ctx context.Context, subject string, send bool) (str
 	return m.SetupLink(ctx, subject, send)
 }
 
-// AdminRoutes serves the switched-on modules' control panel routes.
+// AdminRoutes serves the modules' control panel routes.
 func (g *gateway) AdminRoutes() http.Handler { return g.current.Load().admin }
 
-// Tabs lists the switched-on modules, for the control panel.
-// Interests lists what profiles keep for later in the modules switched
-// on (the watchlist), by title key, for the title valuation.
+// Tabs lists the modules, for the control panel.
+// Interests lists what profiles keep for later in the modules (the
+// watchlist), by title key, for the title valuation.
 func (g *gateway) Interests(ctx context.Context) ([]store.ProfileTitle, error) {
-	return interests(ctx, g.current.Load().on, g.sh)
+	return interests(ctx, g.sh)
 }
 
 // VisibleWishes keeps the wishes their profiles may see now, as the
@@ -522,12 +506,12 @@ func (g *gateway) VisibleWishes(ctx context.Context, wishes []store.Wish) ([]sto
 	return g.current.Load().library.VisibleWishes(ctx, wishes)
 }
 
-// interests is gateway.Interests for the modules on.
-func interests(ctx context.Context, on map[string]bool, sh *shared) ([]store.ProfileTitle, error) {
+// interests is gateway.Interests.
+func interests(ctx context.Context, sh *shared) ([]store.ProfileTitle, error) {
 	var out []store.ProfileTitle
 	for _, m := range modules {
 		mi, ok := m.(feature.Interested)
-		if !ok || !on[m.Info().Name] {
+		if !ok {
 			continue
 		}
 		list, err := mi.Interests(ctx, sh.moduleDBs[m.Info().Name])

@@ -26,10 +26,8 @@ type memFeatures struct{ f config.Features }
 
 func (m *memFeatures) Features() config.Features { return m.f }
 func (m *memFeatures) SetFeatures(_ context.Context, f config.Features) error {
-	for _, p := range f.Plugins.Enable {
-		if _, ok := config.KnownPlugins[p]; !ok {
-			return io.ErrUnexpectedEOF
-		}
+	if f.Limits.MaxTranscodesTotal < 0 {
+		return io.ErrUnexpectedEOF
 	}
 	m.f = f
 	return nil
@@ -147,12 +145,12 @@ func TestSignInAndChange(t *testing.T) {
 	}
 
 	f := feats.f
-	f.Plugins.Enable = []string{"library"}
+	f.Limits.MaxTranscodesTotal = 5
 	body, _ := json.Marshal(f)
 	if rec := b.do("PUT", "/admin/api/features", string(body), map[string]string{"Sec-Fetch-Site": "same-origin"}); rec.Code != 200 {
 		t.Fatalf("change: %d %s", rec.Code, rec.Body)
 	}
-	if !feats.f.Plugins.Enabled("library") {
+	if feats.f.Limits.MaxTranscodesTotal != 5 {
 		t.Error("not applied")
 	}
 	// From another site: refused.

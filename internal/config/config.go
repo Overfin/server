@@ -36,7 +36,6 @@ type Config struct {
 	Identity Identity `toml:"identity"`
 	Storage  Storage  `toml:"storage"`
 	Limits   Limits   `toml:"limits"`
-	Plugins  Plugins  `toml:"plugins"`
 	Wishes   Wishes   `toml:"wishes"`
 	// Modules holds the modules' own settings: module name, then setting.
 	Modules   map[string]map[string]string `toml:"modules"`
@@ -137,32 +136,8 @@ const (
 	wishesToOverswell = "overswell"
 )
 
-type Plugins struct {
-	// Enable lists the features switched on besides those always on.
-	Enable []string `toml:"enable" json:"enable"`
-}
-
-// AlwaysOn are the features every Overfin has. They can't be switched off,
-// and listing them in plugins.enable, as older settings do, changes
-// nothing.
-var AlwaysOn = []string{"library", "playback", "watchlist", "invites"}
-
-// KnownPlugins are Overfin's features, and what each one needs on with it.
-// The features built on the feature contract add themselves with
-// RegisterPlugin.
-var KnownPlugins = map[string][]string{
-	"library":  nil,
-	"playback": {"library"},
-}
-
-// PluginDescriptions say what each plugin offers, for the control panel.
-var PluginDescriptions = map[string]string{
-	"library":  "Libraries, items, posters, continue watching",
-	"playback": "Watching, with subtitles",
-}
-
-// PluginSettings are the settings each module declares.
-var PluginSettings = map[string][]Setting{}
+// ModuleSettings are the settings each module declares.
+var ModuleSettings = map[string][]Setting{}
 
 // Setting is one of a module's settings. Without Choices, it's a switch:
 // "on" or "off"; with Text, a line of text, empty by default.
@@ -204,33 +179,23 @@ func (s Setting) allows(v string) bool {
 	return slices.ContainsFunc(s.Choices, func(c Choice) bool { return c.Value == v })
 }
 
-// RegisterPlugin makes a compiled-in module known to the configuration, so
-// operators can switch it on and change its settings. Call it before
-// loading the configuration.
-func RegisterPlugin(name string, needs []string, description string, settings []Setting) {
-	KnownPlugins[name] = needs
-	PluginDescriptions[name] = description
-	PluginSettings[name] = settings
-}
-
-// Enabled reports whether a feature is on: always, or switched on.
-func (p Plugins) Enabled(name string) bool {
-	return slices.Contains(AlwaysOn, name) || slices.Contains(p.Enable, name)
+// RegisterModule makes a compiled-in module's settings known to the
+// configuration. Call it before loading the configuration.
+func RegisterModule(name string, settings []Setting) {
+	ModuleSettings[name] = settings
 }
 
 // Features are the settings the control panel switches on and off. They
 // live in the database and apply at once.
 type Features struct {
 	Limits  Limits                       `json:"limits"`
-	Plugins Plugins                      `json:"plugins"`
 	Wishes  Wishes                       `json:"wishes"`
 	Modules map[string]map[string]string `json:"modules"`
 }
 
 // Features returns the configuration's feature settings.
 func (c *Config) Features() Features {
-	f := Features{Limits: c.Limits, Plugins: c.Plugins, Wishes: c.Wishes, Modules: c.Modules}
-	f.Plugins.Enable = slices.Clone(f.Plugins.Enable)
+	f := Features{Limits: c.Limits, Wishes: c.Wishes, Modules: c.Modules}
 	f.Modules = make(map[string]map[string]string, len(c.Modules))
 	for name, values := range c.Modules {
 		f.Modules[name] = maps.Clone(values)
@@ -249,7 +214,7 @@ func DefaultFeatures() Features {
 // settings, validated together with the rest.
 func (c *Config) WithFeatures(f Features) (*Config, error) {
 	n := *c
-	n.Limits, n.Plugins, n.Wishes, n.Modules = f.Limits, f.Plugins, f.Wishes, f.Modules
+	n.Limits, n.Wishes, n.Modules = f.Limits, f.Wishes, f.Modules
 	if err := n.validate(); err != nil {
 		return nil, err
 	}
@@ -533,11 +498,12 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 		return nil, err
 	}
 	// A misspelled key would otherwise be silently ignored. The
-	// [jellyfin] section of files from before Overfin left Jellyfin is
-	// passed over.
+	// [jellyfin] section of files from before Overfin left Jellyfin, and
+	// the [plugins] of files from when features could be switched off,
+	// are passed over.
 	var unknown []string
 	for _, k := range meta.Undecoded() {
-		if len(k) > 0 && k[0] != "jellyfin" {
+		if len(k) > 0 && k[0] != "jellyfin" && k[0] != "plugins" {
 			unknown = append(unknown, k.String())
 		}
 	}
@@ -545,7 +511,7 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("config: unknown keys: %s", strings.Join(unknown, ", "))
 	}
 
-	for _, section := range []string{"limits", "plugins", "wishes", "modules"} {
+	for _, section := range []string{"limits", "wishes", "modules"} {
 		if meta.IsDefined(section) {
 			cfg.FeaturesInFile = true
 		}
@@ -715,19 +681,6 @@ func (c *Config) validate() error {
 		add("identity.mode must be \"managed\", \"oidc\" or \"anonymous\", got %q", c.Identity.Mode)
 	}
 
-	known := slices.Sorted(maps.Keys(KnownPlugins))
-	for _, name := range c.Plugins.Enable {
-		needs, ok := KnownPlugins[name]
-		if !ok {
-			add("plugins.enable: unknown plugin %q (known: %s)", name, strings.Join(known, ", "))
-		}
-		for _, n := range needs {
-			if !c.Plugins.Enabled(n) {
-				add("plugins.enable: %q needs %q enabled too", name, n)
-			}
-		}
-	}
-
 	if o := c.OIDC; o.Enabled() {
 		if u, err := url.Parse(o.Issuer); err != nil || u.Scheme != "https" || u.Host == "" {
 			add("oidc.issuer must be an https URL")
@@ -873,12 +826,12 @@ func (c *Config) validate() error {
 func (c *Config) settleModules(add func(string, ...any)) {
 	settled := make(map[string]map[string]string, len(c.Modules))
 	for name, values := range c.Modules {
-		if _, known := PluginSettings[name]; !known {
+		if _, known := ModuleSettings[name]; !known {
 			settled[name] = values
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(PluginSettings)) {
-		settings := PluginSettings[name]
+	for _, name := range slices.Sorted(maps.Keys(ModuleSettings)) {
+		settings := ModuleSettings[name]
 		values := c.Modules[name]
 		for _, key := range slices.Sorted(maps.Keys(values)) {
 			if !slices.ContainsFunc(settings, func(s Setting) bool { return s.Key == key }) {

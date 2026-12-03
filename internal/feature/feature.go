@@ -25,19 +25,17 @@ import (
 type Feature interface {
 	// Info describes the module. The core reads it once, at startup.
 	Info() Info
-	// Setup registers the module's routes. It runs each time the module is
-	// switched on or the configuration changes, so it must only register,
-	// never start work of its own.
+	// Setup registers the module's routes. It runs at startup and each
+	// time the configuration changes, so it must only register, never start
+	// work of its own.
 	Setup(h Host) error
 }
 
 // Info describes a module.
 type Info struct {
-	// Name is how operators switch it on, e.g. "watchlist". Lowercase
-	// letters, digits and dashes.
+	// Name names it, e.g. "watchlist": its settings, its database, its
+	// tab. Lowercase letters, digits and dashes.
 	Name string
-	// Needs lists modules that must be switched on with it.
-	Needs []string
 	// Description is shown in the control panel.
 	Description string
 	// AdminUI, when set, is the module's tab in the control panel: a
@@ -127,7 +125,7 @@ type Backend interface {
 
 // Forgetter is implemented by a module that keeps data about profiles or
 // accounts: when the core deletes some, it tells every module that has
-// them, switched on or not, and the module deletes what it holds about
+// them, and the module deletes what it holds about
 // them (or, for what must stay counted, cuts the link). db is the module's
 // own database. An error is logged; the deletion itself goes on.
 type Forgetter interface {

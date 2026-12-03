@@ -33,9 +33,6 @@ export function clock(ms: number): string {
 /** message is an error's text. */
 export const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-const featureNames: Record<string, string> = { library: 'Library', playback: 'Playback', watchlist: 'Watchlist', invites: 'Invitations', migration: 'Migration' };
-export const featureName = (n: string) => featureNames[n] || n.charAt(0).toUpperCase() + n.slice(1);
-
 // Languages' names, Overfin's (as the site and the player name them),
 // given with the session.
 const languageNames = new Map<string, string>();

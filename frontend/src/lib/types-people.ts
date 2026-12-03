@@ -54,25 +54,9 @@ export interface Registration {
   copiedSetup: 'reminder' | 'hold';
 }
 
-export interface PluginSetting {
-  key: string;
-  label: string;
-  hint?: string;
-  text?: boolean;
-  choices?: { value: string; label: string }[];
-}
-
-export interface Plugin {
-  name: string;
-  description?: string;
-  needs?: string[];
-  settings?: PluginSetting[];
-}
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type FeatureSettings = Record<string, any>;
 
 export interface FeaturesState {
   features: FeatureSettings;
-  plugins: Plugin[];
 }

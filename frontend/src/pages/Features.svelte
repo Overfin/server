@@ -5,19 +5,17 @@
 <script lang="ts">
   import { PageHead, Card, Setting, Busy, Notice, Loading, toast } from '@overfin/ui';
   import { api, ApiError } from '../lib/api';
-  import { featureName, message, numberIn } from '../lib/format';
+  import { message, numberIn } from '../lib/format';
   import { leaveFreely, unsaved } from '../lib/router.svelte';
   import type { FeatureSettings, FeaturesState } from '../lib/types-people';
 
   const DRAFT = 'overfin-panel-draft';
 
   // A field of the form: where its value goes in the settings, and how.
-  // A "list" field ticks one value in a list (plugins.enable).
-  type Kind = 'number' | 'choice' | 'list' | 'text' | 'onOff';
+  type Kind = 'number' | 'choice' | 'text' | 'onOff';
   interface Field {
     path: string;
     kind: Kind;
-    value?: string;
     label: string;
     zero?: string;
   }
@@ -31,16 +29,13 @@
   let baseline = $state('');
   let fields: Field[] = [];
 
-  const key = (f: Field) => (f.kind === 'list' ? `${f.path}|${f.value}` : f.path);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const at = (obj: any, path: string) => path.split('.').reduce((o, k) => o?.[k], obj);
 
   function load(f: FeatureSettings) {
     for (const fl of fields) {
       const v = at(f, fl.path);
-      values[key(fl)] = fl.kind === 'list' ? (v || []).includes(fl.value)
-        : fl.kind === 'onOff' ? v === 'on'
-        : fl.kind === 'text' ? v || '' : v;
+      values[fl.path] = fl.kind === 'onOff' ? v === 'on' : fl.kind === 'text' ? v || '' : v;
     }
   }
 
@@ -51,14 +46,8 @@
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const parent = keys.slice(0, -1).reduce((o: any, k) => (o[k] ??= {}), out);
       const last = keys.at(-1)!;
-      const v = values[key(fl)];
-      if (fl.kind === 'list') {
-        const list = new Set<string>(parent[last] || []);
-        if (v) list.add(fl.value!); else list.delete(fl.value!);
-        parent[last] = [...list].sort();
-      } else {
-        parent[last] = fl.kind === 'number' ? Number(v) : fl.kind === 'onOff' ? (v ? 'on' : 'off') : fl.kind === 'text' ? String(v ?? '').trim() : v;
-      }
+      const v = values[fl.path];
+      parent[last] = fl.kind === 'number' ? Number(v) : fl.kind === 'onOff' ? (v ? 'on' : 'off') : fl.kind === 'text' ? String(v ?? '').trim() : v;
     }
     return out;
   }
@@ -79,10 +68,6 @@
       const s = await api<FeaturesState>('GET', '/admin/api/features');
       try { draft = JSON.parse(sessionStorage.getItem(DRAFT) || 'null'); } catch { draft = null; }
       const f: Field[] = [];
-      for (const p of s.plugins) {
-        f.push({ path: 'plugins.enable', kind: 'list', value: p.name, label: featureName(p.name) });
-        for (const st of p.settings || []) f.push({ path: `modules.${p.name}.${st.key}`, kind: st.text ? 'text' : st.choices ? 'choice' : 'onOff', label: st.label });
-      }
       f.push(
         { path: 'limits.onLimit', kind: 'choice', label: 'One stream too many' },
         { path: 'limits.originalFile', kind: 'onOff', label: 'Players may get the original file' },
@@ -113,7 +98,7 @@
 
   async function save() {
     // An empty number field is refused, not saved as 0.
-    for (const fl of fields) if (fl.kind === 'number') numberIn(values[key(fl)], fl.label, fl.zero);
+    for (const fl of fields) if (fl.kind === 'number') numberIn(values[fl.path], fl.label, fl.zero);
     const wanted = collect();
     try {
       const out = await api<{ features: FeatureSettings }>('PUT', '/admin/api/features', wanted);
@@ -133,8 +118,6 @@
     }
   }
 
-  const listKey = (path: string, value: string) => `${path}|${value}`;
-
   start();
 </script>
 
@@ -147,32 +130,6 @@
 {:else}
   {#if draft}<div class="notice warn">Your unsaved changes are back: save them to apply them.</div>{/if}
 
-  <Card title="Features" description="Switched on and off for everyone at once.">
-    {#each data.plugins as p (p.name)}
-      {@const on = values[listKey('plugins.enable', p.name)]}
-      <!-- Each feature: its switch, and under it its own settings, dimmed
-           while it's off. -->
-      <Setting label={featureName(p.name)} hint={[p.description, p.needs && `Needs ${p.needs.map(featureName).join(', ')}.`].filter(Boolean).join(' ')}>
-        {#snippet children(ids)}<input type="checkbox" bind:checked={values[listKey('plugins.enable', p.name)]} aria-labelledby={ids.label} aria-describedby={ids.hint} />{/snippet}
-      </Setting>
-      {#each p.settings || [] as s (s.key)}
-        {@const path = `modules.${p.name}.${s.key}`}
-        <Setting label={s.label} hint={s.hint || ''} sub off={!on}>
-          {#snippet children(ids)}
-            {#if s.text}
-              <input bind:value={values[path]} autocomplete="off" spellcheck="false" aria-labelledby={ids.label} aria-describedby={ids.hint} />
-            {:else if s.choices}
-              <select bind:value={values[path]} aria-labelledby={ids.label} aria-describedby={ids.hint}>
-                {#each s.choices as c (c.value)}<option value={c.value}>{c.label}</option>{/each}
-              </select>
-            {:else}
-              <input type="checkbox" bind:checked={values[path]} aria-labelledby={ids.label} aria-describedby={ids.hint} />
-            {/if}
-          {/snippet}
-        </Setting>
-      {/each}
-    {/each}
-  </Card>
 
   <div class="cards">
     <Card title="Streams">

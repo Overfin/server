@@ -34,15 +34,15 @@ func init() {
 	}
 }
 
-// registerModules makes the features known to the configuration, so
-// operators can switch them on.
+// registerModules makes the features' settings known to the
+// configuration.
 func registerModules() error {
 	for _, m := range modules {
 		info := m.Info()
 		if !moduleName.MatchString(info.Name) {
 			return fmt.Errorf("module name %q: lowercase letters, digits and dashes only", info.Name)
 		}
-		if _, taken := config.KnownPlugins[info.Name]; taken {
+		if _, taken := config.ModuleSettings[info.Name]; taken {
 			return fmt.Errorf("module %q: the name is already taken", info.Name)
 		}
 		var settings []config.Setting
@@ -56,7 +56,7 @@ func registerModules() error {
 			}
 			settings = append(settings, cs)
 		}
-		config.RegisterPlugin(info.Name, info.Needs, info.Description, settings)
+		config.RegisterModule(info.Name, settings)
 	}
 	return nil
 }
