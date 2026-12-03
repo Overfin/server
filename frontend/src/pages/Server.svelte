@@ -4,27 +4,22 @@
 <script lang="ts">
   import { PageHead, Loading } from '@overfin/ui';
   import { api } from '../lib/api';
-  import type { Catalog, Languages, Mail, MailTemplates, Marks, Previews, Ratings, Transcoding } from '../lib/types-server';
+  import type { Catalog, Languages, Marks, Previews, Ratings, Transcoding } from '../lib/types-server';
   import TranscodingCard from '../parts/server/TranscodingCard.svelte';
   import PreviewsCard from '../parts/server/PreviewsCard.svelte';
   import CatalogCard from '../parts/server/CatalogCard.svelte';
-  import MailCard from '../parts/server/MailCard.svelte';
-  import EmailsCard from '../parts/server/EmailsCard.svelte';
   import LanguagesCard from '../parts/server/LanguagesCard.svelte';
   import TmdbCard from '../parts/server/TmdbCard.svelte';
   import GenresCard from '../parts/server/GenresCard.svelte';
   import MarksCard from '../parts/server/MarksCard.svelte';
-  import InFile from '../parts/server/InFile.svelte';
 
   interface Data {
     transcoding: Transcoding | null;
     previews: Previews | null;
-    mail: Mail | null;
     catalog: Catalog | null;
     ratings: Ratings | null;
     languages: Languages | null;
     marks: Marks | null;
-    templates: MailTemplates | null;
   }
 
   let data = $state<Data | null>(null);
@@ -34,17 +29,15 @@
   const get = <T,>(path: string) => api<T>('GET', path).catch(() => null);
 
   async function load() {
-    const [transcoding, previews, marks, mail, catalog, ratings, languages, templates] = await Promise.all([
+    const [transcoding, previews, marks, catalog, ratings, languages] = await Promise.all([
       get<Transcoding>('/admin/api/transcoding'),
       get<Previews>('/admin/api/previews'),
       get<Marks>('/admin/api/marks'),
-      get<Mail>('/admin/api/mail'),
       get<Catalog>('/admin/api/catalog'),
       get<Ratings>('/admin/api/ratings'),
       get<Languages>('/admin/api/languages'),
-      get<MailTemplates>('/admin/api/mail/templates'),
     ]);
-    data = { transcoding, previews, marks, mail, catalog, ratings, languages, templates };
+    data = { transcoding, previews, marks, catalog, ratings, languages };
     version++;
   }
 
@@ -64,14 +57,6 @@
       {#if data.previews}<PreviewsCard pv={data.previews} {reload} />{/if}
       {#if data.marks}<MarksCard mk={data.marks} {reload} />{/if}
       {#if data.catalog}<CatalogCard c={data.catalog} />{/if}
-      {#if data.mail}
-        {#if data.mail.inFile}
-          <InFile title="Email" text={`${data.mail.host}:${data.mail.port}, from ${data.mail.from}`} />
-        {:else}
-          <MailCard m={data.mail} {reload} />
-        {/if}
-      {/if}
-      {#if data.templates}<EmailsCard t={data.templates} m={data.mail} />{/if}
       {#if data.languages}<LanguagesCard l={data.languages} {reload} />{/if}
       {#if data.ratings}<TmdbCard rt={data.ratings} {reload} />{/if}
       {#if data.ratings?.source}<GenresCard />{/if}

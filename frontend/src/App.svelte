@@ -10,6 +10,7 @@
   import { watchNews } from './lib/news.svelte';
   import Server from './pages/Server.svelte';
   import Features from './pages/Features.svelte';
+  import Email from './pages/Email.svelte';
   import Branding from './pages/Branding.svelte';
   import People from './pages/People.svelte';
   import Registration from './pages/Registration.svelte';
@@ -26,6 +27,7 @@
   const pages = {
     server: { label: 'Server', icon: icons.server, page: Server },
     features: { label: 'Features & limits', icon: icons.sliders, page: Features },
+    email: { label: 'Email', icon: icons.mail, page: Email },
     branding: { label: 'Branding', icon: icons.palette, page: Branding },
     people: { label: 'People', icon: icons.people, page: People },
     registration: { label: 'Registration', icon: icons.mail, page: Registration },
@@ -42,7 +44,7 @@
   type Tab = keyof typeof pages;
   const group = (label: string, tabs: Tab[]) => ({ label, items: tabs.map((t) => ({ href: `#/${t}`, label: pages[t].label, icon: pages[t].icon })) });
   const nav: NavGroup[] = [
-    group('Server', ['server', 'features', 'branding', 'federation']),
+    group('Server', ['server', 'features', 'email', 'branding', 'federation']),
     group('People', ['people', 'registration', 'templates', 'notices', 'playing']),
     group('Library', ['libraries', 'categories', 'metadata', 'valuation', 'apps']),
   ];
