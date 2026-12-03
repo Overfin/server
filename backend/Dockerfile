@@ -17,8 +17,8 @@ ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X github.com/overfin/server/overfin.Version=${VERSION}" -o /overfin-backend ./cmd/overfin-backend
 
 # Debian, with jellyfin-ffmpeg (GPL; its source: github.com/jellyfin/jellyfin-ffmpeg):
-# ffmpeg with Jellyfin's patches (tone mapping, hardware filters) and the
-# GPU drivers' libraries it needs, from Jellyfin's Debian repository, at
+# ffmpeg with its makers' patches (tone mapping, hardware filters) and the
+# GPU drivers' libraries it needs, from their Debian repository, at
 # the version Overfin is made with.
 FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG FFMPEG_VERSION=8.1.3-1-trixie

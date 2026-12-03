@@ -1,7 +1,7 @@
 # Publishes a release when a version tag (v0.1.0, v1.2.3…) is pushed: the
 # same checks as CI, then both images for amd64 and arm64 on GitHub's
 # registry, at the same version (the gateway's, and the backend's with
-# Jellyfin and Overfin's plugin), each with a signed attestation of where and how it was
+# jellyfin-ffmpeg), each with a signed attestation of where and how it was
 # built, and a GitHub release with notes from the commits.
 #
 # Verify an image: gh attestation verify oci://ghcr.io/overfin/overfin-gateway:<version> -R overfin/server
@@ -72,10 +72,10 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-          # Overfin's licence and Jellyfin's, not only this repository's.
+          # Overfin's licence and jellyfin-ffmpeg's, not only this repository's.
           labels: |
             org.opencontainers.image.licenses=MIT AND GPL-3.0-only
-            org.opencontainers.image.description=Overfin's backend, with Jellyfin (github.com/jellyfin/jellyfin) and Overfin's plugin for it (github.com/Overfin/jellyfin-plugin)
+            org.opencontainers.image.description=Overfin's backend, with jellyfin-ffmpeg (github.com/jellyfin/jellyfin-ffmpeg)
 
       - id: backend-build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

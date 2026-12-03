@@ -8,7 +8,7 @@
 # the site's address, just below. The gateway has no file: its settings are
 # environment variables (deploy/README.md).
 # Changes apply on restart, or live on SIGHUP (docker kill -s HUP
-# overfin-backend) except storage.path, jellyfin.url, [admin],
+# overfin-backend) except storage.path, [admin],
 # [https], site.url, [connector] and the secret key: changing one of those
 # refuses the reload, and what's running stays. Secrets never go in this
 # file; set them as environment variables (or NAME_FILE pointing to a file,
@@ -32,8 +32,7 @@
 # There's no listen address and no HTTPS here: the gateway serves the site
 # (and gets its certificate, with OVERFIN_DOMAIN). The one beside the backend
 # reaches it through a socket (OVERFIN_LOCAL_SOCKET); a remote one, over the
-# link the backend opens to it. Jellyfin is the one inside the backend's
-# container, which the backend runs and sets up itself: nothing to set.
+# link the backend opens to it.
 
 [site]
 # The site's public address, for the links in emails (confirming an
@@ -210,15 +209,7 @@ burn_in = false
 # limits.
 # original_file = "on"
 
-# Features' own settings, each under its name. Migration lets people bring
-# their watch history from your other Jellyfin server, with their username
-# and password there (switch it on in [plugins]). Nothing changes on that
-# server.
-# [modules.migration]
-# The other server's address, as Overfin reaches it. Nothing is offered
-# without it.
-# from = ""
-
+# Features' own settings, each under its name.
 # [modules.invites]
 # With an identity provider: "on" gives accounts only by invitation
 # (bringing a previous account still works); "off", the default, gives
@@ -233,9 +224,3 @@ burn_in = false
 # How long, in days, an arrived wish weighs in the values while those who
 # wished for it haven't watched it.
 # kept_days = 60
-
-# [plugins]
-# The features switched on, besides those always on (accounts and profiles,
-# the library, playback, the watchlist, invitations). Off by default:
-#   migration  people bring their history from another Jellyfin server
-# enable = []

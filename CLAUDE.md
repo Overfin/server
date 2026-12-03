@@ -8,7 +8,7 @@ limits); apps, official or not, use only its public API. MIT, public.
 ## Non-negotiable
 - Follow every rule in SECURITY.md. Never add a passthrough or catch-all route;
   routes go through `plugin.Registrar`, which enforces this.
-- Never copy or port code from other projects (Streamyfin, jellyfin-web, etc.).
+- Never copy or port code from other projects (other media servers, their clients, etc.).
   Build from the specs (TMDB's API, MSFP, ffmpeg's) and official docs.
 - Standard library first. Any new dependency needs a stated reason.
 - This repo is public. Never commit details of the maintainer's own setup:

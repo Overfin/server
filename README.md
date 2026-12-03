@@ -191,5 +191,5 @@ Unicode, Inc.): its notice is in full in `internal/lang/countries.go`.
 The backend's image ships [jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg),
 unmodified, under the GPL 3.0: a separate program Overfin runs.
 
-Overfin is an independent project, not affiliated with or endorsed by the
-Jellyfin project or TMDB.
+Overfin is an independent project, not affiliated with or endorsed by
+TMDB, nor by jellyfin-ffmpeg's makers.

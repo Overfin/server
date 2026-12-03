@@ -66,8 +66,7 @@ them: what a release's number means in each, for whoever chooses by hand.
 503 when Overfin has no TMDB token.
 
 When each film and season arrived in the libraries and left them, as
-Overfin's index saw it (what the libraries had before this history began
-arrived at the date Jellyfin added it):
+Overfin's index saw it:
 
 ```
 GET /apps/v1/history?since=2026-05-01T00:00:00Z&event=left

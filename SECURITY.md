@@ -64,13 +64,13 @@ Every rule not named here is a hard rule.
 3. Every other client value travels to upstream encoded, in a query or a
    body, checked against a fixed set of values, a range or a pattern;
    free text (a search term) is cut to a fixed length.
-4. (Removed with Jellyfin, 2026-12-02.) What each profile may see is
+4. (Removed, 2026-12-02.) What each profile may see is
    Overfin's decision (rules 41 and 42), and what each profile does is
    Overfin's to keep (rule 58).
 5. Each remux or transcode (a delivery, rule 142) is a run of Overfin's
    ffmpeg of its own, in a folder of its own: playbacks never share one.
-6. (Removed with Jellyfin, 2026-12-02.)
-7. (Removed with Jellyfin, 2026-12-02.)
+6. (Removed, 2026-12-02.)
+7. (Removed, 2026-12-02.)
 8. (Removed with Seerr support, 2026-11-24.) No client ever chooses who
    acts for it upstream.
 9. Upstream tokens never reach a browser or an app, stream addresses and
@@ -442,7 +442,7 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 69. Overfin has no social features: no relations between people, comments,
     likes or messages. Operators who want them build them in their own
     backend, signing people in with the same identity provider.
-70. (Removed with Jellyfin, 2026-12-02.)
+70. (Removed, 2026-12-02.)
 71. Search words and other personal input travel in request bodies, never
     in the API's addresses.
     - Exception: the site's own search page keeps the words in its address,
@@ -560,8 +560,7 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 
 ### Migration
 
-87. (Removed with the history import from another Jellyfin server,
-    2026-12-02.)
+87. (Removed, 2026-12-02.)
 
 ### Features
 
@@ -728,13 +727,13 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 109. A new password ends the person's other logins, and the screen codes
      they confirmed that no screen collected.
 
-### Overfin's Jellyfin
+### What Overfin runs
 
-110. (Removed with Jellyfin, 2026-12-02: Overfin runs no Jellyfin.)
-111. (Removed with Jellyfin, 2026-12-02.)
-112. (Removed with Jellyfin, 2026-12-02.)
-113. (Removed with Jellyfin, 2026-12-02.)
-114. (Removed with Jellyfin, 2026-12-02.) Overfin installs nothing:
+110. (Removed, 2026-12-02.)
+111. (Removed, 2026-12-02.)
+112. (Removed, 2026-12-02.)
+113. (Removed, 2026-12-02.)
+114. (Removed, 2026-12-02.) Overfin installs nothing:
      everything it runs is in its image.
 
 ### Outside data
@@ -848,7 +847,7 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      hashed at the backend, nothing in common with the site's accounts.
      Five wrong tries from an address, or twenty from everyone, within 15
      minutes, and it waits.
-131. (Removed with Jellyfin, 2026-12-02.)
+131. (Removed, 2026-12-02.)
 132. The backend's connections to paired servers (federation's calls,
      their streams) go through its remote gateway when it has one, which
      connects only to an address the backend asked for in the last minute

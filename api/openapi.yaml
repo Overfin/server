@@ -6,9 +6,8 @@ info:
     name: MIT
     identifier: MIT
   description: |
-    Overfin is a secure gateway in front of a Jellyfin server. Websites and
-    apps use this API; they never talk to Jellyfin
-    directly. See SECURITY.md and THREAT_MODEL.md for the rules behind it.
+    Overfin serves your own media library through a secure gateway. Websites
+    and apps use this API; they never reach Overfin's backend directly. See SECURITY.md and THREAT_MODEL.md for the rules behind it.
 
     ## Conventions
 
@@ -583,7 +582,7 @@ paths:
       summary: Forget what the active profile watched
       description: Clears what Overfin keeps about the active profile's
         titles (where it stopped, what it watched, how many times, its
-        favorites). Jellyfin's own record isn't changed. Kids profiles get
+        favorites). Kids profiles get
         `owner-only`.
       tags: [account]
       responses:
@@ -4129,7 +4128,7 @@ paths:
                       properties:
                         id: {type: string}
                         name: {type: string}
-                        kind: {type: string, description: "Jellyfin's kind: movies, tvshows…; empty if other"}
+                        kind: {type: string, description: "The library's kind: movies or tvshows; empty if other"}
                   limits:
                     type: object
                     description: What the caller may use of this server at once, so it never offers what this server would refuse.

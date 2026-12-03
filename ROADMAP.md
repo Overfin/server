@@ -29,7 +29,8 @@ servers. The apps hold the experience, and nothing else.
   until it's used needs no switch, and an outside service is on once it's
   configured.
 - **Overfin on its own.** Overfin owns people and plays the media itself:
-  since 2026-12-02, no Jellyfin runs beside it.
+  it walks the libraries, probes the files and converts them with its own
+  ffmpeg (jellyfin-ffmpeg).
 - **No Seerr (since 2026-11-24).** Seerr lists libraries only through a
   media server, and Overfin used it only to request titles, which the
   wishlists do. TMDB, with the operator's own token, is the only source of
@@ -38,7 +39,7 @@ servers. The apps hold the experience, and nothing else.
 - **TMDB describes titles, everywhere.** Everything people see about a
   title, its text (name, overview, genres, cast, episode names) and its
   images, comes from TMDB, in the language set in the panel. Nothing shown
-  comes from Jellyfin's metadata or images, not even as a fallback.
+  comes from the files' own metadata or images, not even as a fallback.
 - **A title is a title, in the library or not.** A film, a series, a season
   or an episode is the same thing whether a library has it, a peer has it,
   or nobody does: the same page, and the same things to do with it
@@ -613,9 +614,9 @@ Basic federation only, out of scope: swarms of servers or of browsers (as
 PeerTube does) and copying a peer's files to one's own server. Watch
 parties across servers are planned (see "Planned, not designed yet").
 
-## Beyond Jellyfin
+## What people miss elsewhere
 
-Overfin keeps looking for what people miss in Jellyfin's own experience and
+Overfin keeps looking for what people miss in other media servers and
 offers it. What people do is kept by Overfin itself (milestone 4), and
 nothing beyond what that needs.
 
@@ -631,7 +632,7 @@ nothing beyond what that needs.
 - ~~**Titles not in the library yet** on the watchlist~~ Done: a film,
   series, season, episode or video the profile can see, in a library or
   not.
-- From Jellyfin's most voted feature requests, simple once Overfin keeps
+- From other media servers' most voted feature requests, simple once Overfin keeps
   personal data (milestone 4): ~~**removing a title from "Continue
   Watching"**~~ (one of the most voted of all; done:
   `DELETE /titles/{id}/progress`) and **hiding a title**, per

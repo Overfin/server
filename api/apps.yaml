@@ -357,9 +357,7 @@ paths:
       description: |
         Each film and season arriving in the libraries or leaving them, as
         Overfin's index saw it, in the order recorded; a season carries its
-        series' IDs, kept after it left. What the libraries had before
-        Overfin kept this history arrived at the date Jellyfin added it.
-        Nothing about people. Needs the `history` scope; a key without it
+        series' IDs, kept after it left. Nothing about people. Needs the `history` scope; a key without it
         answers `not-authenticated`. Reached like `/apps/v1/titles`, with
         the same plain-JSON errors.
       tags: [apps]
