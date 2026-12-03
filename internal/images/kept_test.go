@@ -75,18 +75,22 @@ func width(t *testing.T, data []byte) int {
 	return cfg.Width
 }
 
-// Library artwork: its original kept on disk (TMDB's, no wider than the
-// largest size served), and every size narrower made from it, kept beside
+// Library artwork: its original kept on disk (TMDB's, at its full size),
+// and every size narrower made from it, kept beside
 // it; the original itself the sizes it's no wider than (copies of it
 // deleted); served from disk after; a size gone
 // made again when asked for; fetched again when old;
 // deleted with what was made of it once unwanted, and an older layout's
 // files too.
 func TestKeep(t *testing.T) {
-	big := sizedJPEG(t, 2600, 3900) // a poster larger than any size served
+	big := sizedJPEG(t, 2600, 3900)   // a poster larger than any size served
+	narrow := sizedJPEG(t, 1000, 563) // a still narrower than its largest
 	f := &fakeImages{serve: func(size, path string) []byte {
-		if path == "/missing1234.jpg" {
+		switch path {
+		case "/missing1234.jpg":
 			return nil
+		case "/still12345.jpg":
+			return narrow
 		}
 		return big
 	}}
@@ -103,21 +107,22 @@ func TestKeep(t *testing.T) {
 	wanted := []TMDBRef{poster, still, poster, {Type: "still", Path: "/missing1234.jpg"}, {Type: "poster", Path: "../../etc"}}
 
 	fetched, made, deleted, err := p.Keep(ctx, wanted, time.Now().Add(-time.Hour))
-	if err != nil || fetched != 2 || made != 7 || deleted != 1 {
+	if err != nil || fetched != 2 || made != 14 || deleted != 1 {
 		t.Fatalf("first pass: %d %d %d %v", fetched, made, deleted, err)
 	}
 	has := func(typ, size, name string) bool {
 		_, err := os.Stat(filepath.Join(dir, typ, size, name))
 		return err == nil
 	}
-	if has("poster", "2000", "poster1234.jpg") || has("still", "1280", "still12345.jpg") || !has("poster", "1200", "poster1234.jpg") {
+	if has("still", "1280", "still12345.jpg") || !has("still", "640", "still12345.jpg") || !has("poster", "800", "poster1234.jpg") {
 		t.Error("a size the original is kept apart, or one narrower isn't")
 	}
 	original, err := os.ReadFile(filepath.Join(dir, "poster", "original", "poster1234.jpg"))
-	if err != nil || width(t, original) != 2000 {
-		t.Fatalf("poster's original: %v", err)
+	if err != nil || width(t, original) != 2600 {
+		t.Fatalf("poster's original, at its full size: %v", err)
 	}
-	if s, err := os.ReadFile(filepath.Join(dir, "still", "original", "still12345.jpg")); err != nil || width(t, s) != 1280 {
+	stillOriginal, err := os.ReadFile(filepath.Join(dir, "still", "original", "still12345.jpg"))
+	if err != nil || width(t, stillOriginal) != 1000 {
 		t.Errorf("still's original: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "poster", "w185")); err == nil {
@@ -129,8 +134,8 @@ func TestKeep(t *testing.T) {
 	n := f.count()
 	ok := func(context.Context) error { return nil }
 	os.Remove(filepath.Join(dir, "poster", "400", "poster1234.jpg"))
-	if data, _, err := p.TMDB(ctx, poster, 2000, ok); err != nil || !bytes.Equal(data, original) || has("poster", "2000", "poster1234.jpg") {
-		t.Errorf("2000 isn't the original: %v", err)
+	if data, _, err := p.TMDB(ctx, still, 1280, ok); err != nil || !bytes.Equal(data, stillOriginal) || has("still", "1280", "still12345.jpg") {
+		t.Errorf("1280 isn't the still's original: %v", err)
 	}
 	data, ct, err := p.TMDB(ctx, poster, 400, ok)
 	if err != nil || ct != "image/jpeg" || width(t, data) != 400 {
@@ -164,7 +169,7 @@ func TestKeep(t *testing.T) {
 	// The poster's title left the libraries: its original and its size
 	// go, the still stays; nothing wanted at all deletes nothing.
 	os.WriteFile(filepath.Join(dir, "still", "original", ".new-123"), []byte("half"), 0o600)
-	if _, _, deleted, err := p.Keep(ctx, []TMDBRef{still}, time.Now().Add(-time.Hour)); err != nil || deleted != 6 {
+	if _, _, deleted, err := p.Keep(ctx, []TMDBRef{still}, time.Now().Add(-time.Hour)); err != nil || deleted != 13 {
 		t.Errorf("unwanted: %d %v", deleted, err)
 	}
 	for _, gone := range []string{"poster/original/poster1234.jpg", "poster/400/poster1234.jpg", "still/original/.new-123"} {
@@ -247,7 +252,7 @@ func TestWidths(t *testing.T) {
 		asked, want int
 		ok          bool
 	}{
-		{"poster", 1, 200, true}, {"poster", 200, 200, true}, {"poster", 201, 400, true}, {"poster", 5000, 2000, true},
+		{"poster", 1, 210, true}, {"poster", 210, 210, true}, {"poster", 211, 280, true}, {"poster", 5000, 800, true},
 		{"backdrop", 700, 1280, true}, {"still", 4000, 1280, true}, {"poster", 0, 0, false}, {"trailer", 100, 0, false},
 	} {
 		if got, ok := Width(tc.typ, tc.asked); got != tc.want || ok != tc.ok {

@@ -49,9 +49,8 @@ func TestUploadedArtwork(t *testing.T) {
 	if code := get(t, srv, it.Images.Primary.URL, nil); code != 200 {
 		t.Errorf("owner: %d", code)
 	}
-	// At the width asked, made from the upload; the width it's kept at
-	// beyond.
-	for query, want := range map[string]int{"?width=300": 400, "?size=small": 200, "?width=1900": 1000, "?width=x": 0, "?size=big": 0} {
+	// At the width asked, made from the upload.
+	for query, want := range map[string]int{"?width=300": 302, "?size=small": 210, "?width=1900": 800, "?width=x": 0, "?size=big": 0} {
 		req, _ := http.NewRequest("GET", srv.URL+it.Images.Primary.URL+query, nil)
 		req.Header.Set("Remote-User", subject)
 		res, err := srv.Client().Do(req)

@@ -338,9 +338,8 @@ func (p *Panel) uploadMetadataImage(w http.ResponseWriter, r *http.Request, s *s
 	if typ == "logo" {
 		contentType = "image/png"
 	}
-	// No wider than the largest size served of its kind: sizes are made
-	// from it.
-	data, err := images.Prepare(raw, images.Largest(typ), contentType)
+	// At its full size: sizes are made from it.
+	data, err := images.Prepare(raw, 0, contentType)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request",
 			"detail": fmt.Sprintf("That isn't a JPEG or a PNG image, or it's larger than %d pixels a side.", images.MaxDimension)})

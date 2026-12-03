@@ -82,7 +82,7 @@ func Reencode(raw []byte, contentType string) ([]byte, error) {
 var prepareSlots = make(chan struct{}, 2)
 
 // Prepare makes an uploaded image Overfin's: checked and decoded as
-// Reencode does, no wider than maxWidth (Shrink), encoded again as
+// Reencode does, no wider than maxWidth (Shrink; 0: as wide as it is), encoded again as
 // contentType. Every image Overfin keeps goes through it or Reencode.
 //
 // Uploads decode two at a time: a decoded picture may take up to 64 MiB

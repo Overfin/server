@@ -60,14 +60,16 @@ func ArtworkID(typ, path string) string {
 var tmdbPath = regexp.MustCompile(`^/([A-Za-z0-9]{8,64})\.(jpg|png)$`)
 
 // Overfin makes TMDB's images the sizes it wants itself (Shrink), from one
-// original each: TMDB's original, made smaller on arrival when it's
-// larger than any size Overfin serves. Sizes are widths, each type's
-// from a few (ladders), so only those are ever made and kept.
+// original each: TMDB's original, at its full size. Sizes are widths, each
+// type's from a few (ladders), so only those are ever made and kept.
 
 // ladders are the widths Overfin serves of each type of TMDB image, from
-// the smallest.
+// the smallest. A poster's are the real pixels the site draws it at on a
+// phone (1080, 1179 and 1290 wide), 1080p, 1440p and 4K: a card 302,
+// 330, 361, 210, 280, 420; the title page's 594, 648, 710, 400, 534, 800
+// (decided 2026-12-03).
 var ladders = map[string][]int{
-	"poster":   {200, 400, 600, 800, 1200, 2000},
+	"poster":   {210, 280, 302, 330, 361, 400, 420, 534, 594, 648, 710, 800},
 	"backdrop": {320, 640, 1280, 1920, 3840},
 	"logo":     {250, 500, 1000, 2000},
 	"still":    {320, 640, 1280},
@@ -76,7 +78,7 @@ var ladders = map[string][]int{
 
 // named are the widths the size names small, medium and large stand for.
 var named = map[string]map[string]int{
-	"poster":   {"small": 200, "medium": 400, "large": 800},
+	"poster":   {"small": 210, "medium": 400, "large": 800},
 	"backdrop": {"small": 640, "medium": 1280, "large": 1920},
 	"logo":     {"small": 250, "medium": 500, "large": 1000},
 	"still":    {"small": 320, "medium": 640, "large": 1280},
@@ -84,8 +86,7 @@ var named = map[string]map[string]int{
 }
 
 // originals are what Overfin keeps of each type as its original: TMDB's
-// original, at most the largest width it serves (an episode's still, a
-// thumbnail, 1280); the fallback, TMDB's largest ready-made size, for an
+// original, at its full size; the fallback, TMDB's largest ready-made size, for an
 // original Overfin doesn't take (over MaxDimension, or WebP).
 var originals = map[string]struct{ fallback string }{
 	"poster": {"w780"}, "backdrop": {"w1280"}, "logo": {"w500"}, "still": {"w300"}, "profile": {"h632"},
@@ -114,8 +115,7 @@ func NamedWidth(typ, size string) (int, bool) {
 	return w, ok
 }
 
-// Largest is the largest width served of a type: an original is kept no
-// wider.
+// Largest is the largest width served of a type.
 func Largest(typ string) int {
 	if l := ladders[typ]; len(l) > 0 {
 		return l[len(l)-1]
@@ -245,8 +245,7 @@ func contentTypeOf(typ string) string {
 }
 
 // fetchOriginal fetches a TMDB image's original and makes it Overfin's:
-// checked, no wider than the largest width served of its type, encoded
-// again. TMDB's largest ready-made size stands in for an original Overfin
+// checked and encoded again, at its full size. TMDB's largest ready-made size stands in for an original Overfin
 // doesn't take (over MaxDimension, or WebP whatever its name says).
 //
 // An image TMDB has none of, or only a bad one of (one no worker could
@@ -262,7 +261,7 @@ func (p *Pipeline) fetchOriginal(ctx context.Context, ref TMDBRef, slots chan st
 	if err := p.refused.lately(key); err != nil {
 		return nil, err
 	}
-	data, err := p.makeOriginal(ctx, ref, ladder, slots)
+	data, err := p.makeOriginal(ctx, ref, slots)
 	if errors.Is(err, ErrHidden) || errors.Is(err, ErrUnsafe) {
 		p.refused.add(key, err)
 	}
@@ -270,7 +269,7 @@ func (p *Pipeline) fetchOriginal(ctx context.Context, ref TMDBRef, slots chan st
 }
 
 // makeOriginal is fetchOriginal's work, its refusals not remembered.
-func (p *Pipeline) makeOriginal(ctx context.Context, ref TMDBRef, ladder []int, slots chan struct{}) ([]byte, error) {
+func (p *Pipeline) makeOriginal(ctx context.Context, ref TMDBRef, slots chan struct{}) ([]byte, error) {
 	raw, err := p.download(ctx, ref, "original")
 	if err != nil {
 		return nil, err
@@ -281,13 +280,12 @@ func (p *Pipeline) makeOriginal(ctx context.Context, ref TMDBRef, ladder []int, 
 		return nil, ctx.Err()
 	}
 	defer func() { <-slots }()
-	largest := ladder[len(ladder)-1]
-	outs, _, err := transform(raw, []int{largest}, contentTypeOf(ref.Type))
+	outs, _, err := transform(raw, []int{0}, contentTypeOf(ref.Type))
 	if errors.Is(err, ErrUnsafe) {
 		if raw, err = p.download(ctx, ref, originals[ref.Type].fallback); err != nil {
 			return nil, err
 		}
-		outs, _, err = transform(raw, []int{largest}, contentTypeOf(ref.Type))
+		outs, _, err = transform(raw, []int{0}, contentTypeOf(ref.Type))
 	}
 	if err != nil {
 		return nil, err
