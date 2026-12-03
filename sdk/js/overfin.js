@@ -1204,31 +1204,34 @@ export function subtitlesFor(copy, language, served) {
 
 const FALLBACKS = 'overfin-fallbacks';
 const MAX_FALLBACKS = 300;
+// How long a fallback is remembered (decided 2026-12-03): a fix on the
+// server reaches the device the next day.
+const FALLBACK_KEEP = 24 * 3600_000;
 
 /**
- * What this device remembers of plays that failed (D12): by the copy's
- * facts and its audio track (never its ID), the level of LEVELS to start
- * from. Kept in localStorage; a browser that keeps nothing remembers
- * nothing.
+ * What this device remembers of plays that failed (D12): by the copy (its
+ * ID) and its audio track, the level of LEVELS to start from, for a day
+ * (FALLBACK_KEEP). A failure of one copy never lowers another (decided
+ * 2026-12-03). Kept in localStorage; a browser that keeps nothing
+ * remembers nothing.
  */
 export const fallbacks = {
-  /** The key of a copy's facts and an audio track. */
+  /** The key of a copy and an audio track. */
   key(copy, audioTrack) {
-    const v = copy.video || {};
-    const a = (copy.audioTracks || []).find((t) => t.id === audioTrack) || {};
-    const facts = [copy.mediaType, v.codec, v.codecs, v.bitDepth, v.colour?.transfer, v.dv?.profile, v.dv?.compatibility,
-      (v.hdr || []).join('+'), v.width, v.height, v.fps, a.codec, a.codecs, a.channels, a.objects,
-      a.id === defaultAudio(copy)?.id];
-    return hash(JSON.stringify(facts));
+    return hash(JSON.stringify([copy.id, audioTrack]));
   },
-  /** The level to start from (0: none remembered). */
+  /** The level to start from (0: none remembered, or forgotten). */
   level(copy, audioTrack) {
     const e = readFallbacks()[this.key(copy, audioTrack)];
-    return e && Number.isInteger(e.level) ? Math.min(Math.max(e.level, 0), LEVELS.length - 1) : 0;
+    if (!e || !Number.isInteger(e.level) || !(Date.now() - e.at < FALLBACK_KEEP)) return 0;
+    return Math.min(Math.max(e.level, 0), LEVELS.length - 1);
   },
   /** Remembers that plays of this copy start from level at least. */
   remember(copy, audioTrack, level) {
     const all = readFallbacks();
+    for (const k of Object.keys(all)) {
+      if (!(Date.now() - all[k]?.at < FALLBACK_KEEP)) delete all[k];
+    }
     all[this.key(copy, audioTrack)] = { level, at: Date.now() };
     const keys = Object.keys(all);
     if (keys.length > MAX_FALLBACKS) {
@@ -1237,7 +1240,7 @@ export const fallbacks = {
     writeFallbacks(all);
   },
   /** How many copies' fallbacks are remembered. */
-  count() { return Object.keys(readFallbacks()).length; },
+  count() { return Object.values(readFallbacks()).filter((e) => Date.now() - e?.at < FALLBACK_KEEP).length; },
   /** Forgets them all (the player's settings). */
   reset() { writeFallbacks(null); },
 };
@@ -1530,14 +1533,17 @@ export class Player {
       // The data stopped coming (a direct file, the browser's own HLS):
       // the same watch, as no error may ever come.
       stalled: () => this.watchStuck(),
-      seeking: () => { this.fillSubtitles(); this.jumpHole(); },
+      seeking: () => { this.fillSubtitles(); this.jumpHole(); this.trialFrom(); },
       seeked: () => { this.settled(); this.report(); },
       // A direct stream cut short: the browser says error, or ends the
       // video where its data stopped. Not the end of the title.
       error: () => {
         if (this.hls) return;
         const code = this.video.error?.code;
-        this.mediaFailed(code === 3 || code === 4, { details: 'media error' });
+        // 4 (not supported) is also what a request the server refused
+        // gives: the device's only if the address answers.
+        if (code === 4) this.sourceAnswers().then((ok) => this.mediaFailed(ok, { details: 'media error' }));
+        else this.mediaFailed(code === 3, { details: 'media error' });
       },
       ended: () => {
         if (this.cutShort()) { this.fatal({ details: 'cut short' }); return; }
@@ -1669,12 +1675,8 @@ export class Player {
     }
     // A play that never gets going (no time played while it should
     // play): a step down too. Conversions get longer to start.
-    const run = this.starts;
-    this.stall = setTimeout(() => {
-      const tr = this.trial;
-      if (run !== this.starts || !tr || tr.done || !this.shouldPlay()) return;
-      if (this.video.currentTime * 1000 - tr.fromMs < 500) this.stepDown('stalled');
-    }, decision.level <= 1 ? TRIAL_STALL : TRIAL_STALL * 3);
+    this.trialStall = decision.level <= 1 ? TRIAL_STALL : TRIAL_STALL * 3;
+    this.watchStall();
     this.options.onStart?.(pb);
     return pb;
   }
@@ -1731,6 +1733,47 @@ export class Player {
     tr.done = true;
     if (pb.copy.video && this.video.videoWidth === 0) this.stepDown('no-picture');
     else if ((pb.copy.audioTracks || []).length && silent(this.video)) this.stepDown('no-audio');
+  }
+
+  // watchStall steps down a play that, in its first seconds, hasn't played
+  // half a second from its start (or the place it was moved to) within
+  // trialStall: unless the page is hidden or the server lost its playback
+  // (out of reach, ended), which isn't the device's failure.
+  watchStall() {
+    clearTimeout(this.stall);
+    const run = this.starts;
+    const pb = this.playback;
+    this.stall = setTimeout(async () => {
+      const tr = this.trial;
+      if (run !== this.starts || !tr || tr.done || !this.shouldPlay() || globalThis.document?.hidden) return;
+      if (this.video.currentTime * 1000 - tr.fromMs >= 500) return;
+      try { await this.client.playback(pb.id); } catch { return; }
+      if (pb === this.playback && tr === this.trial) this.stepDown('stalled');
+    }, this.trialStall);
+  }
+
+  // trialFrom: a place moved to in a play's first seconds is where the
+  // watches count from, the stall's time counted again from now.
+  trialFrom() {
+    const tr = this.trial;
+    if (!tr || tr.done) return;
+    tr.fromMs = this.video.currentTime * 1000;
+    this.watchStall();
+  }
+
+  // sourceAnswers says whether the direct stream's address answers (its
+  // first byte): a file the server can't open answers 404, which the
+  // browser reports as a format it doesn't play.
+  async sourceAnswers() {
+    const url = this.video.currentSrc || this.video.src;
+    if (!url) return false;
+    try {
+      const res = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0' }, credentials: 'same-origin' });
+      res.body?.cancel?.();
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 
   // mediaFailed handles a stream that failed: one the device couldn't

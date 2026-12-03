@@ -1345,16 +1345,27 @@ function memoryStorage() {
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
 }
 
-test('the fallback ladder\'s memory: by the copy\'s facts, per device, with a reset; nothing breaks without storage', async () => {
+test('the fallback ladder\'s memory: by the copy, for a day, per device, with a reset; nothing breaks without storage', async (t) => {
   globalThis.localStorage = memoryStorage();
   const c = copy({ mediaType: 'video/mp4' });
   assert.equal((await chooseDelivery([c], chrome())).delivery, 'file');
   fallbacks.remember(c, 'a1', 2);
-  // Another copy with the same facts: the same memory (never by ID).
-  const twin = { ...c, id: 'twin', etag: 'other' };
-  const d = await chooseDelivery([twin], chrome(), { encoders });
+  const d = await chooseDelivery([c], chrome(), { encoders });
   assert.deepEqual([d.delivery, d.transcode, d.reason, d.level], ['transcode', { videoCodec: 'copy', audioCodec: 'aac' }, 'fallback', 2]);
+  // Another copy with the same facts: not lowered.
+  const twin = { ...c, id: 'twin', etag: 'other' };
+  assert.equal((await chooseDelivery([twin], chrome(), { encoders })).delivery, 'file');
   assert.equal(fallbacks.count(), 1);
+  // A day later: forgotten, and dropped at the next one remembered.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 24 * 3600_000 + 1 });
+  assert.equal(fallbacks.level(c, 'a1'), 0);
+  assert.equal(fallbacks.count(), 0);
+  assert.equal((await chooseDelivery([c], chrome())).delivery, 'file');
+  fallbacks.remember(twin, 'a1', 1);
+  assert.equal(Object.keys(JSON.parse(globalThis.localStorage.getItem('overfin-fallbacks'))).length, 1);
+  t.mock.timers.reset();
+  fallbacks.remember(c, 'a1', 2);
+  assert.equal(fallbacks.count(), 2);
   fallbacks.reset();
   assert.equal(fallbacks.count(), 0);
   assert.equal((await chooseDelivery([c], chrome())).delivery, 'file');
@@ -1437,6 +1448,7 @@ function copyServer(page, { refuse = () => null } = {}) {
   let n = 0;
   const calls = fakeServer({
     'GET /api/v1/playback/pb1': () => [200, {}],
+    'GET /api/v1/playback/pb2': () => [200, {}],
     [`GET /api/v1/titles/${page.id}`]: () => [200, page],
     'POST /api/v1/playback': (_, body) => refuse(body) || [201, {
       id: `pb${++n}`, ticket: `tk${n}`, protocol: body.delivery === 'file' ? 'file' : 'hls', method: 'direct', etag: 'e',
@@ -1555,6 +1567,58 @@ test('the ladder: a play that never gets going steps down; a file\'s chosen audi
   assert.deepEqual(asked.slice(-2), ['file', 'remux']);
   assert.equal(p2.playback.delivery.fallback, 'stalled');
   await p2.close();
+});
+
+test('the ladder leaves alone a play stuck by the server or a seek: the playback gone, a seek back in the first seconds', async (t) => {
+  const c = copy({ mediaType: 'video/mp4' });
+  const page = { id: 'title_movie_tmdb_6', copies: [c], encoders };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // The server lost the playback (GET answers 404): no step down.
+  let calls = copyServer(page);
+  const gone = Object.assign(fakeVideo(), { paused: true, autoplay: true, readyState: 1 });
+  const p1 = await new Overfin().play(gone, page.id, { env: chrome(), startMs: 0, fallbacks: null, Hls: fakeHls(gone, []) });
+  globalThis.fetch = ((base) => async (url, init = {}) => (url === '/api/v1/playback/pb1' ? { status: 404, ok: false, json: async () => ({}) } : base(url, init)))(globalThis.fetch);
+  t.mock.timers.tick(15_000);
+  t.mock.timers.reset();
+  await settle();
+  assert.deepEqual(calls.filter((x) => x.url === '/api/v1/playback').map((x) => x.body.delivery), ['file']);
+  await p1.close();
+  // A resume at 60 s, then a seek back to 10 s: it plays from there, no
+  // stall counted from the resume point.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  calls = copyServer(page);
+  const video = fakeVideo();
+  const p2 = await new Overfin().play(video, page.id, { env: chrome(), startMs: 60_000, fallbacks: null, Hls: fakeHls(video, []) });
+  video.currentTime = 60;
+  t.mock.timers.tick(5_000);
+  video.currentTime = 10;
+  video.emit('seeking');
+  video.currentTime = 13;
+  t.mock.timers.tick(15_000);
+  t.mock.timers.reset();
+  await settle();
+  assert.deepEqual(calls.filter((x) => x.url === '/api/v1/playback').map((x) => x.body.delivery), ['file']);
+  await p2.close();
+});
+
+test('the ladder: a file the browser says it doesn\'t play steps down only when its address answers', async () => {
+  const c = copy({ mediaType: 'video/mp4' });
+  const page = { id: 'title_movie_tmdb_7', copies: [c], encoders };
+  // Refused (404): not the device's; tried again as it was, never lower.
+  for (const [status, lower] of [[404, false], [206, true]]) {
+    const calls = copyServer(page);
+    const video = fakeVideo();
+    const player = await new Overfin().play(video, page.id, { env: chrome(), startMs: 0, fallbacks: null, Hls: fakeHls(video, []), onError: () => {} });
+    const src = video.src;
+    assert.ok(src, 'a file plays from its address');
+    globalThis.fetch = ((base) => async (url, init = {}) => (url === src ? { status, ok: status < 300, json: async () => ({}) } : base(url, init)))(globalThis.fetch);
+    video.error = { code: 4 };
+    video.emit('error');
+    await settle();
+    await settle();
+    assert.equal(calls.filter((x) => x.url === '/api/v1/playback').some((x) => x.body.delivery === 'remux'), lower, `the address answers ${status}`);
+    await player.close();
+  }
 });
 
 test('the ladder leaves alone what isn\'t the device\'s failure: a network error, a playback taken over', async () => {
