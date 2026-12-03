@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/files"
@@ -425,8 +424,7 @@ func (s *Started) Subtitle(id string) (wire.CopySubtitle, bool) {
 
 // Start makes what p planned. The caller has counted the playback
 // first. A file is checked to be the copy (its fingerprint, its size); a
-// remux or a transcode is made by the Maker, and what it made checked
-// against the order: any difference stops it and refuses the play.
+// remux or a transcode is made by the Maker.
 func (e *Executor) Start(ctx context.Context, p *Plan) (*Started, error) {
 	if p.Kind == KindFile {
 		f, err := e.openCopy(ctx, p.Copy)
@@ -445,12 +443,6 @@ func (e *Executor) Start(ctx context.Context, p *Plan) (*Started, error) {
 	m, err := e.Maker.Start(ctx, o)
 	if err != nil {
 		return nil, err
-	}
-	if diff := Differences(o, p.Copy.Facts, m); len(diff) > 0 {
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTime)
-		defer cancel()
-		_ = e.Maker.Stop(stopCtx, m.ID)
-		return nil, refused("made-differs:" + strings.Join(diff, ","))
 	}
 	return &Started{Plan: p, Protocol: wire.ProtocolHLS, ID: m.ID, Made: m, Master: Master(p.Copy.Facts, p.Audio, o, m)}, nil
 }
@@ -553,73 +545,5 @@ func (e *Executor) Clear(ctx context.Context) error {
 	return e.Maker.Clear(ctx)
 }
 
-// Differences are what a Maker made otherwise than ordered, as closed
-// codes: a stream copied or not, another codec, a picture lower than
-// asked (Jellyfin's sizes by bitrate; only when a height was asked) or higher, a bitrate above the one
-// asked (below is fine: Jellyfin caps it near the copy's own), tone
-// mapped or not, another audio stream, more channels, other segments.
-func Differences(o Order, c wire.Copy, m *Made) []string {
-	var d []string
-	if m == nil {
-		return []string{"nothing-made"}
-	}
-	if v := o.Video; v != nil {
-		switch {
-		case v.Copy && !m.VideoCopied:
-			d = append(d, "video-converted")
-		case !v.Copy && m.VideoCopied:
-			d = append(d, "video-copied")
-		case !v.Copy:
-			if m.VideoCodec != v.Codec {
-				d = append(d, "video-codec")
-			}
-			want := v.MaxHeight
-			if c.Video != nil && c.Video.Height > 0 {
-				want = min(want, c.Video.Height)
-			}
-			switch {
-			case m.Height > want:
-				d = append(d, "height-over")
-			case v.HeightAsked && m.Height > 0 && m.Height < want-2: // even sizes: 1 or 2 lines less
-				d = append(d, "height-cap")
-			}
-			if m.VideoBitrate > v.MaxBitrate {
-				d = append(d, "bitrate-over")
-			}
-			if m.ToneMapped != v.ToneMap {
-				if m.ToneMapped {
-					d = append(d, "tone-mapped")
-				} else {
-					d = append(d, "not-tone-mapped")
-				}
-			}
-		}
-	}
-	if a := o.Audio; a != nil {
-		switch {
-		case m.AudioIndex != a.Index:
-			d = append(d, "audio-stream")
-		case a.Copy && !m.AudioCopied:
-			d = append(d, "audio-converted")
-		case !a.Copy && m.AudioCopied:
-			d = append(d, "audio-copied")
-		case !a.Copy && m.AudioCodec != a.Codec:
-			d = append(d, "audio-codec")
-		case !a.Copy && m.AudioChannels > a.Channels:
-			d = append(d, "audio-channels")
-		}
-	}
-	if m.Segments != o.Segments {
-		d = append(d, "segments")
-	}
-	if !strings.Contains(string(m.Playlist), "#EXT-X-ENDLIST") || !strings.HasPrefix(string(m.Playlist), "#EXTM3U") {
-		d = append(d, "playlist")
-	}
-	return d
-}
-
 // errOver is a file's read once its playback is over.
 var errOver = errors.New("delivery: the playback is over")
-
-// stopTime bounds stopping a delivery made otherwise than ordered.
-const stopTime = 15 * time.Second

@@ -64,22 +64,13 @@ func (m *testMaker) Start(_ context.Context, o delivery.Order) (*delivery.Made, 
 	if m.fail != nil {
 		return nil, m.fail
 	}
-	made := &delivery.Made{ID: fmt.Sprintf("%032x", len(m.orders)), Segments: o.Segments, AudioIndex: -1,
+	made := &delivery.Made{ID: fmt.Sprintf("%032x", len(m.orders)),
 		Playlist: []byte("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6.0,\nhls1/main/0.ts\n#EXT-X-ENDLIST\n")}
 	if m.playlist != nil {
 		made.Playlist = m.playlist
 	}
-	if v := o.Video; v != nil {
-		made.VideoCopied = v.Copy
-		if !v.Copy {
-			made.VideoCodec, made.Height, made.Width, made.VideoBitrate, made.ToneMapped = v.Codec, v.MaxHeight, v.MaxHeight*16/9, v.MaxBitrate, v.ToneMap
-		}
-	}
-	if a := o.Audio; a != nil {
-		made.AudioIndex, made.AudioCopied = a.Index, a.Copy
-		if !a.Copy {
-			made.AudioCodec, made.AudioChannels = a.Codec, a.Channels
-		}
+	if v := o.Video; v != nil && !v.Copy {
+		made.Height, made.Width, made.VideoBitrate = v.MaxHeight, v.MaxHeight*16/9, v.MaxBitrate
 	}
 	return made, nil
 }

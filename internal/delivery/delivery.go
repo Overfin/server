@@ -124,16 +124,8 @@ type AudioOrder struct {
 // URIs relative to the version's fixed playlist path.
 type Made struct {
 	ID            string
-	VideoCopied   bool
-	VideoCodec    string // h264, hevc, av1; "" when copied
-	Width, Height int    // of a converted picture; 0 when not known
-	VideoBitrate  int    // its cap, bits a second; 0 when not known
-	ToneMapped    bool
-	AudioCopied   bool
-	AudioCodec    string // "" when copied
-	AudioChannels int
-	AudioIndex    int // Jellyfin's index of the stream; -1 for none
-	Segments      string
+	Width, Height int // of a converted picture; 0 when not known
+	VideoBitrate  int // its cap, bits a second; 0 when not known
 	Playlist      []byte
 }
 

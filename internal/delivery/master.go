@@ -30,7 +30,7 @@ func Master(c wire.Copy, audio string, o Order, m *Made) []byte {
 		attrs = append(attrs, fmt.Sprintf("RESOLUTION=%dx%d", w, h))
 	}
 	if o.Video != nil {
-		attrs = append(attrs, "VIDEO-RANGE="+videoRange(c, o, m))
+		attrs = append(attrs, "VIDEO-RANGE="+videoRange(c, o))
 	}
 	if supplemental != "" {
 		attrs = append(attrs, "SUPPLEMENTAL-CODECS="+strconv.Quote(supplemental))
@@ -175,9 +175,9 @@ func resolution(c wire.Copy, o Order, m *Made) (int, int) {
 // videoRange is the served picture's VIDEO-RANGE: the copy's own when its
 // range is kept (wire.KeptVideoRange, Dolby Vision kept only when
 // copied), else SDR.
-func videoRange(c wire.Copy, o Order, m *Made) string {
+func videoRange(c wire.Copy, o Order) string {
 	v := o.Video
-	kept := v.Copy || !v.ToneMap && (m == nil || !m.ToneMapped)
+	kept := v.Copy || !v.ToneMap
 	if !kept || c.Video == nil {
 		return "SDR"
 	}

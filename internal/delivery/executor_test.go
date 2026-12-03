@@ -60,19 +60,10 @@ func (f *fakeMaker) Clear(context.Context) error {
 // exactly is what a Maker makes of an order when it obeys: the height
 // asked (the fixtures' copies are taller), the bitrate asked.
 func exactly(o Order) *Made {
-	m := &Made{ID: strings.Repeat("a", 32), Segments: o.Segments, AudioIndex: -1,
+	m := &Made{ID: strings.Repeat("a", 32),
 		Playlist: []byte("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6.0,\nhls1/main/0.ts\n#EXT-X-ENDLIST\n")}
-	if v := o.Video; v != nil {
-		m.VideoCopied = v.Copy
-		if !v.Copy {
-			m.VideoCodec, m.Height, m.Width, m.VideoBitrate, m.ToneMapped = v.Codec, v.MaxHeight, v.MaxHeight*16/9, v.MaxBitrate, v.ToneMap
-		}
-	}
-	if a := o.Audio; a != nil {
-		m.AudioIndex, m.AudioCopied = a.Index, a.Copy
-		if !a.Copy {
-			m.AudioCodec, m.AudioChannels = a.Codec, a.Channels
-		}
+	if v := o.Video; v != nil && !v.Copy {
+		m.Height, m.Width, m.VideoBitrate = v.MaxHeight, v.MaxHeight*16/9, v.MaxBitrate
 	}
 	return m
 }
@@ -280,25 +271,14 @@ func TestBitrateOnlyTakesJellyfinsSize(t *testing.T) {
 	}
 }
 
-// What's made is checked: a difference stops the delivery and refuses
-// the play; a bitrate below the one asked is fine.
-func TestStartChecksWhatWasMade(t *testing.T) {
+// A transcode started: its master playlist from what was made (a bitrate
+// below the one asked), pinged, stopped; the Maker's refusal passed on.
+func TestStartMakes(t *testing.T) {
 	ctx := context.Background()
 	m := &fakeMaker{enc: allEncoders}
 	e := &Executor{Maker: m}
 	c := sdrCopy()
 	ask := Request{Play: wire.PlayRequest{Delivery: wire.DeliveryTranscode, Transcode: &wire.TranscodeTargets{MaxHeight: 1080, MaxBitrateKbps: 1000}}}
-
-	m.made = func(o Order) *Made {
-		made := exactly(o)
-		made.Height, made.Width = 540, 960 // Jellyfin's sizes by bitrate
-		return made
-	}
-	_, err := e.Start(ctx, plan(t, e, c, ask))
-	refusedWith(t, err, 409, "made-differs:height-cap")
-	if len(m.stopped) != 1 {
-		t.Errorf("stopped: %v", m.stopped)
-	}
 
 	m.made = func(o Order) *Made {
 		made := exactly(o)
@@ -317,27 +297,8 @@ func TestStartChecksWhatWasMade(t *testing.T) {
 	if err := e.Ping(ctx, s); err != nil || len(m.pinged) != 1 {
 		t.Errorf("ping: %v", err)
 	}
-	if err := e.Stop(ctx, s); err != nil || len(m.stopped) != 2 {
+	if err := e.Stop(ctx, s); err != nil || len(m.stopped) != 1 {
 		t.Errorf("stop: %v", err)
-	}
-
-	for name, change := range map[string]func(*Made){
-		"video-copied":   func(made *Made) { made.VideoCopied = true },
-		"tone-mapped":    func(made *Made) { made.ToneMapped = true },
-		"audio-stream":   func(made *Made) { made.AudioIndex = 2 },
-		"audio-channels": func(made *Made) { made.AudioChannels = 6 },
-		"segments":       func(made *Made) { made.Segments = SegmentsMP4 },
-		"playlist":       func(made *Made) { made.Playlist = []byte("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:EVENT\n") },
-		"bitrate-over":   func(made *Made) { made.VideoBitrate *= 2 },
-		"video-codec":    func(made *Made) { made.VideoCodec = "hevc" },
-	} {
-		m.made = func(o Order) *Made {
-			made := exactly(o)
-			change(made)
-			return made
-		}
-		_, err := e.Start(ctx, plan(t, e, c, ask))
-		refusedWith(t, err, 409, "made-differs:"+name)
 	}
 
 	// The Maker's own refusal passes on as it is.

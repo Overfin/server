@@ -3145,8 +3145,7 @@ paths:
             (`delivery-refused`, its `detail` a closed code saying why, for
             the player's information panel: over the bitrate cap, a copy
             Overfin hasn't read (`not-read`), the original file off
-            (`original-file-off`), what the transcoder made differs from
-            what was asked (`made-differs:…`)); a target it names isn't
+            (`original-file-off`)); a target it names isn't
             made (`target-refused`, with its code too: a codec or a range
             the server doesn't make, a segment format that can't carry the
             streams, burned subtitles (`burned-subtitles`: never for this

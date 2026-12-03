@@ -92,7 +92,7 @@ func TestOwnMakerTranscode(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Stop(context.Background(), made.ID)
-	if n := strings.Count(string(made.Playlist), "#EXTINF"); n != 4 || made.Height != 240 || made.Width != 426 || made.VideoCodec != "h264" {
+	if n := strings.Count(string(made.Playlist), "#EXTINF"); n != 4 || made.Height != 240 || made.Width != 426 {
 		t.Fatalf("made: %d segments, %+v", n, made)
 	}
 	if segment(t, m, made.ID, "0.ts") == 0 {
@@ -125,7 +125,7 @@ func TestOwnMakerRemux(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Stop(context.Background(), made.ID)
-	if n := strings.Count(string(made.Playlist), "#EXTINF"); n != 10 || !made.VideoCopied || !made.AudioCopied {
+	if n := strings.Count(string(made.Playlist), "#EXTINF"); n != 10 || made.Height != 0 {
 		t.Fatalf("made: %d segments, %+v", n, made)
 	}
 	if segment(t, m, made.ID, "4.ts") == 0 {

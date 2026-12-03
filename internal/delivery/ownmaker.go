@@ -200,22 +200,11 @@ func (m *OwnMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	m.mu.Unlock()
 	m.watch.Do(func() { go m.watchdog() })
 
-	made := &Made{ID: id, Segments: o.Segments, Playlist: playlist(starts, float64(c.Facts.DurationMs)/1000, ext), AudioIndex: -1}
-	if v := o.Video; v != nil {
-		made.VideoCopied = v.Copy
-		if !v.Copy {
-			made.VideoCodec = v.Codec
-			made.Height = outHeight(v, c.Facts.Video)
-			made.Width = outWidth(c.Facts.Video, made.Height)
-			made.VideoBitrate = v.MaxBitrate
-			made.ToneMapped = v.ToneMap
-		}
-	}
-	if a := o.Audio; a != nil {
-		made.AudioIndex, made.AudioCopied = a.Index, a.Copy
-		if !a.Copy {
-			made.AudioCodec, made.AudioChannels = a.Codec, a.Channels
-		}
+	made := &Made{ID: id, Playlist: playlist(starts, float64(c.Facts.DurationMs)/1000, ext)}
+	if v := o.Video; v != nil && !v.Copy {
+		made.Height = outHeight(v, c.Facts.Video)
+		made.Width = outWidth(c.Facts.Video, made.Height)
+		made.VideoBitrate = v.MaxBitrate
 	}
 	return made, nil
 }
