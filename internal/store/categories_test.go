@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"slices"
 	"strings"
@@ -177,67 +176,5 @@ func TestCategories(t *testing.T) {
 	s.SetLibrariesShown(ctx, false)
 	if on, _ := s.LibrariesShown(ctx); on {
 		t.Error("libraries still shown")
-	}
-}
-
-// A library given a new ID: profiles' libraries, categories' rules and
-// offers to paired servers follow it.
-func TestReplaceLibraryID(t *testing.T) {
-	s := openTest(t)
-	ctx := context.Background()
-	oldID, newID := strings.Repeat("a", 32), strings.Repeat("b", 32)
-	other := strings.Repeat("c", 32)
-	c := &Category{Names: map[string]string{"en": "Kids"}, Rules: CategoryRules{Kinds: []string{"movie"}, Libraries: []string{other, oldID}}}
-	if err := s.SaveCategory(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	_, p, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
-	s.db.ExecContext(ctx, `UPDATE profiles SET libraries = ? WHERE id = ?`, `["`+oldID+`"]`, p.ID)
-	peer, _ := s.AddPeer(ctx, bytes.Repeat([]byte{3}, 32), "https://a.example.org", "A", nil)
-	s.SetPeerOffers(ctx, peer.ID, []string{oldID})
-	if err := s.ReplaceLibraryID(ctx, oldID, newID); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := s.CategoryByID(ctx, c.ID)
-	if strings.Join(got.Rules.Libraries, ",") != other+","+newID || strings.Join(got.Rules.Kinds, ",") != "movie" {
-		t.Errorf("category: %+v", got.Rules)
-	}
-	var libs string
-	s.db.QueryRowContext(ctx, `SELECT libraries FROM profiles WHERE id = ?`, p.ID).Scan(&libs)
-	if libs != `["`+newID+`"]` {
-		t.Errorf("profile: %s", libs)
-	}
-	if offers, _ := s.PeerOffers(ctx, peer.ID); len(offers) != 1 || offers[0] != newID {
-		t.Errorf("offers: %v", offers)
-	}
-}
-
-// A library given the ID a deleted one had keeps its own public ID and
-// offers, never takes that one's.
-func TestReplaceLibraryIDOverAGoneOne(t *testing.T) {
-	s := openTest(t)
-	ctx := context.Background()
-	renamed, newID := strings.Repeat("b", 32), strings.Repeat("a", 32)
-	peerX, _ := s.AddPeer(ctx, bytes.Repeat([]byte{3}, 32), "https://x.example.org", "X", nil)
-	peerY, _ := s.AddPeer(ctx, bytes.Repeat([]byte{4}, 32), "https://y.example.org", "Y", nil)
-	// "a…" was offered to X, then deleted; "b…" is offered to Y.
-	s.SetPeerOffers(ctx, peerX.ID, []string{newID})
-	s.SetPeerOffers(ctx, peerY.ID, []string{renamed})
-	ids, err := s.PublicLibraryIDs(ctx, []string{newID, renamed})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.ReplaceLibraryID(ctx, renamed, newID); err != nil {
-		t.Fatal(err)
-	}
-	after, _ := s.PublicLibraryIDs(ctx, []string{newID})
-	if after[newID] != ids[renamed] {
-		t.Errorf("public ID %s, want the renamed library's %s (the gone one's: %s)", after[newID], ids[renamed], ids[newID])
-	}
-	if offers, _ := s.PeerOffers(ctx, peerX.ID); len(offers) != 0 {
-		t.Errorf("X offered the renamed library: %v", offers)
-	}
-	if offers, _ := s.PeerOffers(ctx, peerY.ID); len(offers) != 1 || offers[0] != newID {
-		t.Errorf("Y's offers: %v", offers)
 	}
 }

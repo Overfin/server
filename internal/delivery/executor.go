@@ -233,7 +233,6 @@ func (e *Executor) convertVideo(v *VideoOrder, codec string, facts wire.Copy, se
 		height = 1080
 	}
 	v.MaxHeight = height
-	v.HeightAsked = t.MaxHeight > 0
 	kbps := t.MaxBitrateKbps
 	if kbps == 0 {
 		kbps = defaultKbps(height)

@@ -27,8 +27,7 @@ import (
 //   - peers: each peer's record, JSON, with the columns the pages read
 //     beside it (name, state, paired_at, suspended_at) and its current
 //     key, copied from the record at each write;
-//   - peer_offers: the libraries offered to each peer (kept apart: a
-//     library's ID changes with its name, ReplaceLibraryID);
+//   - peer_offers: the libraries offered to each peer;
 //   - peer_wants: the peer's libraries wanted, a copy of the record's,
 //     with what this server adds (its menu entry's ID, the operator's
 //     label);

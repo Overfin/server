@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -419,58 +418,4 @@ func (s *Store) TitleCategories(ctx context.Context, keys []string) (map[string]
 		}
 	}
 	return out, nil
-}
-
-// ReplaceLibraryID gives what names a library by its ID a new one:
-// profiles' libraries, categories' rules, what's offered to paired
-// servers.
-func (s *Store) ReplaceLibraryID(ctx context.Context, old, new string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	swap := `(SELECT json_group_array(CASE j.value WHEN ? THEN ? ELSE j.value END) FROM json_each(%s) j)`
-	// Overfin's library itself.
-	if _, err := tx.ExecContext(ctx, `UPDATE libraries SET id = ?2 WHERE id = ?1`, old, new); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE profiles SET libraries = `+fmt.Sprintf(swap, "profiles.libraries")+`
-		WHERE libraries IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(profiles.libraries) WHERE value = ?)`, old, new, old); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE categories SET rules = json_set(rules, '$.libraries', json(`+fmt.Sprintf(swap, "categories.rules, '$.libraries'")+`))
-		WHERE EXISTS (SELECT 1 FROM json_each(categories.rules, '$.libraries') WHERE value = ?)`, old, new, old); err != nil {
-		return err
-	}
-	// What still names the new ID is a library gone before (once named
-	// so, then deleted): it goes, so the renamed library keeps its own
-	// offers and public ID, never takes that one's.
-	for _, q := range []string{
-		`DELETE FROM peer_offers WHERE library_id = ?2`,
-		`UPDATE peer_offers SET library_id = ?2 WHERE library_id = ?1`,
-		// The same library to paired servers: its public ID follows it.
-		`DELETE FROM federation_libraries WHERE library_id = ?2`,
-		`UPDATE federation_libraries SET library_id = ?2 WHERE library_id = ?1`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, old, new); err != nil {
-			return err
-		}
-	}
-	// What groups are offered (MSFP groups part), in their records and
-	// copied onto the links through them: the same, inside JSON.
-	for _, t := range []struct{ table, path string }{{"msfp_groups", "$.offers"}, {"peers", "$.groupOffers"}} {
-		drop := `UPDATE ` + t.table + ` SET record = json_set(record, '` + t.path + `',
-			json((SELECT json_group_array(j.value) FROM json_each(record, '` + t.path + `') j WHERE j.value != ?2)))
-			WHERE EXISTS (SELECT 1 FROM json_each(record, '` + t.path + `') WHERE value = ?2)`
-		swap := `UPDATE ` + t.table + ` SET record = json_set(record, '` + t.path + `',
-			json((SELECT json_group_array(CASE j.value WHEN ?1 THEN ?2 ELSE j.value END) FROM json_each(record, '` + t.path + `') j)))
-			WHERE EXISTS (SELECT 1 FROM json_each(record, '` + t.path + `') WHERE value = ?1)`
-		for _, q := range []string{drop, swap} {
-			if _, err := tx.ExecContext(ctx, q, old, new); err != nil {
-				return err
-			}
-		}
-	}
-	return tx.Commit()
 }

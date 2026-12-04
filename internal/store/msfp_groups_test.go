@@ -3,8 +3,6 @@ package store
 import (
 	"bytes"
 	"context"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -56,41 +54,6 @@ func TestMSFPGroups(t *testing.T) {
 	_ = s.MSFP().Read(ctx, func(tx msfp.Tx) error {
 		if all, _ := tx.(msfp.GroupsTx).Groups(); len(all) != 0 {
 			t.Errorf("deleted, still: %+v", all)
-		}
-		return nil
-	})
-}
-
-// A renamed library's new ID follows it in what groups are offered, and
-// a gone library that had the new ID is no longer offered.
-func TestReplaceLibraryIDInGroups(t *testing.T) {
-	s := openTest(t)
-	ctx := context.Background()
-	oldID, newID, other := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32)
-	peer, err := s.AddPeer(ctx, bytes.Repeat([]byte{9}, 32), "https://peer.example.org", "Peer", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.changePeer(ctx, peer.ID, func(p *msfp.PeerRecord) { p.GroupOffers = []string{newID, oldID} }); err != nil {
-		t.Fatal(err)
-	}
-	err = s.MSFP().Update(ctx, func(tx msfp.Tx) error {
-		return tx.(msfp.GroupsTx).PutGroup(msfp.GroupRecord{ID: "g1", Offers: []string{oldID, other}})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.ReplaceLibraryID(ctx, oldID, newID); err != nil {
-		t.Fatal(err)
-	}
-	_ = s.MSFP().Read(ctx, func(tx msfp.Tx) error {
-		g, _ := tx.(msfp.GroupsTx).Group("g1")
-		if g == nil || !slices.Equal(g.Offers, []string{newID, other}) {
-			t.Errorf("the group's offers: %+v", g)
-		}
-		p, _ := tx.Peer(peer.ID)
-		if p == nil || !slices.Equal(p.GroupOffers, []string{newID}) {
-			t.Errorf("the link's group offers: %+v", p)
 		}
 		return nil
 	})

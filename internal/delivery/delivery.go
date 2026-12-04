@@ -96,16 +96,12 @@ type Order struct {
 // VideoOrder is an order's picture: Copy, or converted to Codec (h264,
 // hevc, av1), at most MaxHeight lines (the copy's own when lower) and
 // MaxBitrate bits a second, ToneMap mapping an HDR picture to SDR.
-// HeightAsked is whether the player or peer asked that height: when it
-// asked only a bitrate, a picture lower than MaxHeight is what was
-// asked.
 type VideoOrder struct {
-	Copy        bool
-	Codec       string
-	MaxHeight   int
-	MaxBitrate  int
-	ToneMap     bool
-	HeightAsked bool
+	Copy       bool
+	Codec      string
+	MaxHeight  int
+	MaxBitrate int
+	ToneMap    bool
 }
 
 // AudioOrder is an order's audio: the stream's index in the file (the
