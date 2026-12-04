@@ -46,6 +46,7 @@ import (
 	"github.com/overfin/server/internal/server"
 	"github.com/overfin/server/internal/site"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 	"github.com/overfin/server/internal/watchlist"
 	web "github.com/overfin/web"
 )
@@ -160,7 +161,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 	fake := &fakeState{}
 
 	box, _ := seal.New(bytes.Repeat([]byte{1}, 32))
-	dbFile := filepath.Join(t.TempDir(), "t.db")
+	dbFile := storetest.Path(t)
 	st, err := store.Open(context.Background(), dbFile, box)
 	if err != nil {
 		t.Fatal(err)

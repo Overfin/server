@@ -16,9 +16,11 @@ import (
 
 	"github.com/C0PT3R/reelid/analyse"
 	rtmdb "github.com/C0PT3R/reelid/tmdb"
+
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 	"github.com/overfin/server/internal/walk"
 )
 
@@ -81,7 +83,7 @@ func file(rel string) walk.File {
 func setup(t *testing.T) (*Builder, *store.Store) {
 	t.Helper()
 	box, _ := seal.New(bytes.Repeat([]byte{4}, 32))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "o.db"), box)
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

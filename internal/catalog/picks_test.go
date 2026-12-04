@@ -5,7 +5,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 	"github.com/overfin/server/internal/tmdb"
 )
 
@@ -64,7 +64,7 @@ func (f *fakePicks) OutAtHome(_ context.Context, country string, _ time.Time, pa
 // valuation gets the described ones: a series as its aired seasons.
 func TestPicks(t *testing.T) {
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestPicks(t *testing.T) {
 // there's no region: the regional list is empty, and TMDB isn't asked.
 func TestPicksNoCountry(t *testing.T) {
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

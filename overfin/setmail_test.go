@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +16,7 @@ import (
 	"github.com/overfin/server/internal/emails"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 // smtpServer accepts emails without TLS, refuses those to nobody@, and
@@ -93,7 +93,7 @@ func smtpServer(t *testing.T) (port int, took func() []string) {
 func TestSetMail(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{4}, 32))
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "o.db"), box)
+	db, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestSetMail(t *testing.T) {
 func TestSendSample(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{4}, 32))
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "o.db"), box)
+	db, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestSendSample(t *testing.T) {
 func TestOnlyOwnLinksAndCodesEmailed(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{4}, 32))
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "o.db"), box)
+	db, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

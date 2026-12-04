@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +20,7 @@ import (
 	"github.com/overfin/server/internal/mail"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 type sent struct{ to, subject string }
@@ -69,7 +69,7 @@ func (h *hook) got() []Payload {
 func setup(t *testing.T) (*Notifier, *store.Store, *fakeMail, *hook, string) {
 	t.Helper()
 	box, _ := seal.New(bytes.Repeat([]byte{5}, 32))
-	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	db, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 // A change to what a profile may see reaches the gateway as an access
@@ -23,7 +23,7 @@ import (
 func TestEventsAccess(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{7}, 32))
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"), box)
+	db, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestEventsAccess(t *testing.T) {
 func TestEventsRevokedAndPing(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{7}, 32))
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"), box)
+	db, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

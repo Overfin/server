@@ -8,13 +8,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 	"github.com/overfin/server/internal/tmdb"
 )
 
@@ -25,7 +25,7 @@ import (
 // it doesn't know is taken off; then the list is empty.
 func TestLogosCheckedAgain(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "t.db")
+	path := storetest.Path(t)
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
 	st, err := store.Open(ctx, path, box)
 	if err != nil {

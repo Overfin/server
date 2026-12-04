@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 	"github.com/overfin/server/internal/tmdb"
 )
 
@@ -61,7 +61,7 @@ func (f *fakeCollections) Title(_ context.Context, kind string, id int) (*tmdb.F
 func TestCollectionsKept(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

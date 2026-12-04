@@ -4,19 +4,19 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 func setup(t *testing.T) (*Checker, *time.Time, string, string) {
 	t.Helper()
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
-	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"), box)
+	s, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 // logged keeps what a logger wrote.
@@ -40,7 +40,7 @@ func (l *logged) String() string {
 func TestHousekeepingPass(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	box, _ := seal.New(bytes.Repeat([]byte{6}, 32))
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "o.db"), box)
+	db, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestHousekeepingPass(t *testing.T) {
 func TestForgetOldKey(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{6}, 32))
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "o.db"), box)
+	db, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

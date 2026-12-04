@@ -5,7 +5,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"testing"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 	"github.com/overfin/server/internal/tmdb"
 )
 
@@ -48,7 +48,7 @@ func (f *slowReleases) Release(_ context.Context, _ string, id int) (*tmdb.Relea
 func TestSearchAsksReleasesTogether(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

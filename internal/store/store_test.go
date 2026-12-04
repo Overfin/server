@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -15,13 +17,46 @@ import (
 	"github.com/overfin/server/internal/seal"
 )
 
+// migratedFile is a new database's file, migrated once per test binary:
+// each migration run takes about a second, some 16 under the race
+// detector. openTest's databases are copies; the migration tests below
+// still migrate from an empty database. (storetest does the same for the
+// other packages, which this one can't import.)
+var migratedFile = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "storetest")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "migrated.db")
+	s, err := Open(context.Background(), path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Close(); err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(path + "-wal"); err == nil {
+		return nil, errors.New("the migrated database kept a write-ahead log after closing")
+	}
+	return os.ReadFile(path)
+})
+
 func openTest(t testing.TB) *Store {
 	t.Helper()
 	box, err := seal.New(bytes.Repeat([]byte{9}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "test.db"), box)
+	data, err := migratedFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "test.db")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(context.Background(), path, box)
 	if err != nil {
 		t.Fatal(err)
 	}

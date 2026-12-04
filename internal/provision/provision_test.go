@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -14,12 +13,13 @@ import (
 	"github.com/overfin/server/internal/identity"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 func setup(t *testing.T, group string) *Provisioner {
 	t.Helper()
 	box, _ := seal.New(bytes.Repeat([]byte{5}, 32))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

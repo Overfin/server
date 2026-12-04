@@ -3,17 +3,18 @@ package api
 import (
 	"context"
 	"encoding/hex"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/msfp-io/msfp-go"
 	"github.com/msfp-io/msfp-go/wire"
+
 	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 // A paired server's copy holding two episodes, watched to its end, marks
@@ -22,7 +23,7 @@ import (
 func TestRemoteCopyWithMarksBoth(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(make([]byte, 32))
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

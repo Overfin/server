@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +14,7 @@ import (
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 // libSetup is library management on a fresh database, the folders that
@@ -22,7 +22,7 @@ import (
 func libSetup(t *testing.T, folders ...string) libraries {
 	t.Helper()
 	box, _ := seal.New(bytes.Repeat([]byte{5}, 32))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "o.db"), box)
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

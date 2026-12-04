@@ -6,11 +6,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"testing"
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 	"github.com/overfin/server/internal/tmdb"
 )
 
@@ -38,7 +38,7 @@ func (f *fakeSource) Release(ctx context.Context, kind string, id int) (*tmdb.Re
 
 func TestOneFailingTitleDoesntStopThePass(t *testing.T) {
 	box, _ := seal.New(bytes.Repeat([]byte{1}, 32))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

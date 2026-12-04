@@ -3,7 +3,6 @@ package overfin
 import (
 	"bytes"
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +12,7 @@ import (
 	"github.com/overfin/server/internal/password"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 type fakeDirectory map[string]connector.Person
@@ -37,7 +37,7 @@ func (d groupDirectory) Members(_ context.Context, group string) (map[string]boo
 func TestImportPeopleRequiredGroup(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{7}, 32))
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"), box)
+	db, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestImportPeopleRequiredGroup(t *testing.T) {
 func TestImportPeopleAndSetPassword(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{7}, 32))
-	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"), box)
+	db, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

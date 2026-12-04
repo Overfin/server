@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 	"github.com/overfin/server/internal/tmdb"
 )
 
@@ -73,7 +73,7 @@ func (f *fakeTitles) Season(_ context.Context, series, n int) (*tmdb.SeasonFull,
 // those the library doesn't have too, with their episodes and images.
 func TestTitlesKeepEverythingTMDBSays(t *testing.T) {
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func (c *countingTitles) Title(ctx context.Context, kind string, id int) (*tmdb.
 // writes none of it back.
 func TestTitlesStopWhenTMDBGoes(t *testing.T) {
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

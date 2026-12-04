@@ -8,12 +8,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 	"github.com/overfin/server/internal/tmdb"
 )
 
@@ -23,7 +23,7 @@ import (
 // (Korean) gets that; one with none keeps its name.
 func TestLogosForTitlesWithout(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "t.db")
+	path := storetest.Path(t)
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
 	st, err := store.Open(ctx, path, box)
 	if err != nil {

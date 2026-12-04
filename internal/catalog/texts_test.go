@@ -5,12 +5,12 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 // The texts' keeper fetches a title someone asked for in another language
@@ -18,7 +18,7 @@ import (
 // never the default language's.
 func TestTexts(t *testing.T) {
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestTexts(t *testing.T) {
 // slow pass leaves it for a day and goes on.
 func TestTextsGoPastUnknownTitles(t *testing.T) {
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

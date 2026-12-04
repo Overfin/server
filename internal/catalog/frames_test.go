@@ -13,15 +13,16 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/msfp-io/msfp-go/wire"
+
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 // frameJPEG is a 64x36 frame: flat at grey level v, or a left-to-right
@@ -89,7 +90,7 @@ func framesSetup(t *testing.T, j *fakeFrames) (*EpisodeFrames, *store.Store) {
 	srv := httptest.NewServer(j)
 	t.Cleanup(srv.Close)
 	box, _ := seal.New(bytes.Repeat([]byte{3}, 32))
-	path := filepath.Join(t.TempDir(), "t.db")
+	path := storetest.Path(t)
 	st, err := store.Open(context.Background(), path, box)
 	if err != nil {
 		t.Fatal(err)

@@ -12,7 +12,6 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"github.com/overfin/server/internal/oidc"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 // A re-check says what became of a login's groups: one that lists them
@@ -49,7 +49,7 @@ func TestRecheckGroups(t *testing.T) {
 			ctx := context.Background()
 			srv := recheckIdP(t, c.idToken, c.groups)
 			box, _ := seal.New(make([]byte, 32))
-			st, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"), box)
+			st, err := store.Open(ctx, storetest.Path(t), box)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -135,7 +135,7 @@ func TestRecheckUnverified(t *testing.T) {
 	ctx := context.Background()
 	srv := recheckIdP(t, true, []string{"members"}, "another-app")
 	box, _ := seal.New(make([]byte, 32))
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

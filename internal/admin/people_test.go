@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 // sent keeps the invitations sent by email.
@@ -51,7 +51,7 @@ func (l *sent) SendInvitation(_ context.Context, to, link string) error {
 
 func TestPeople(t *testing.T) {
 	box, _ := seal.New(bytes.Repeat([]byte{3}, 32))
-	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	db, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestPeople(t *testing.T) {
 // panel still shows their email.
 func TestLogsNameNoAdmin(t *testing.T) {
 	box, _ := seal.New(bytes.Repeat([]byte{3}, 32))
-	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	db, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

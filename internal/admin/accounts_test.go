@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +18,7 @@ import (
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 // signedInPanel is a panel with a database, a server that records the
@@ -27,7 +27,7 @@ func signedInPanel(t *testing.T) (*Panel, *browser, *store.Store, *[]string) {
 	t.Helper()
 	p, _ := newPanel(t)
 	box, _ := seal.New(bytes.Repeat([]byte{3}, 32))
-	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"), box)
+	db, err := store.Open(context.Background(), storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}

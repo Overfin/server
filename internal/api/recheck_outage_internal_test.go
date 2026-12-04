@@ -6,13 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/overfin/server/internal/oidc"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/store/storetest"
 )
 
 // A login re-checked with the provider: a grant it refuses outright (the
@@ -22,7 +22,7 @@ import (
 func TestRecheckRevokedAndOutage(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(make([]byte, 32))
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"), box)
+	st, err := store.Open(ctx, storetest.Path(t), box)
 	if err != nil {
 		t.Fatal(err)
 	}
