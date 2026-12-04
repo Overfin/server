@@ -46,26 +46,6 @@ func Unwrap(prefix, id string) (string, bool) {
 	return rest, true
 }
 
-// ---- Kinds ------------------------------------------------------------------
-
-// kinds maps the index's item types to the kinds a listing can ask for
-// (GET /titles' kind: films and series). Other types are never listed.
-var kinds = map[string]string{
-	"Movie":  "movie",
-	"Series": "series",
-}
-
-// ItemTypes returns the index's item types for a kind.
-func ItemTypes(kind string) []string {
-	var out []string
-	for t, k := range kinds {
-		if k == kind {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
 // ---- Shapes from the API specification ----------------------------------------
 
 type ImageRef struct {
@@ -102,51 +82,22 @@ type Library struct {
 
 // ---- Translation ------------------------------------------------------------
 
-// LibraryOf translates one of the index's libraries (Store.Libraries)
-// into a library.
-func LibraryOf(r *media.RawItem) (Library, bool) {
-	id := wrap(LibraryPrefix, r.Id)
-	if id == "" {
-		return Library{}, false
-	}
-	return Library{ID: id, Name: textclean.Plain(r.Name, maxName), Kind: libraryKind(r.CollectionType)}, true
-}
-
-// PeerLibraryOf is a library taken from a paired server (ROADMAP.md
-// milestone 6) as the menu shows it, by its ID on this server's site (32
-// hex digits, as ours), its name here and its kind as a collection type
-// (movies, tvshows).
-func PeerLibraryOf(id, name, collectionType string) (Library, bool) {
+// LibraryOf is a library as the menu shows it, this server's or one
+// taken from a paired server (ROADMAP.md milestone 6), by its ID on this
+// server's site (32 hex digits), its name here and its kind (films or
+// series; "" when not known yet).
+func LibraryOf(id, name, kind string) (Library, bool) {
 	w := wrap(LibraryPrefix, id)
 	if w == "" {
 		return Library{}, false
 	}
-	return Library{ID: w, Name: textclean.Plain(name, maxName), Kind: libraryKind(collectionType)}, true
+	k, ok := apiKinds[kind]
+	if !ok {
+		k = "mixed"
+	}
+	return Library{ID: w, Name: textclean.Plain(name, maxName), Kind: k}, true
 }
 
-func libraryKind(collectionType string) string {
-	switch collectionType {
-	case "movies":
-		return "movies"
-	case "tvshows":
-		return "shows"
-	case "music":
-		return "music"
-	case "musicvideos":
-		return "musicVideos"
-	case "books":
-		return "books"
-	case "photos":
-		return "photos"
-	case "homevideos":
-		return "homeVideos"
-	case "livetv":
-		return "liveTv"
-	case "boxsets":
-		return "collections"
-	case "playlists":
-		return "playlists"
-	default:
-		return "mixed"
-	}
-}
+// apiKinds are the libraries' kinds as the API names them; any other is
+// "mixed".
+var apiKinds = map[string]string{"films": "movies", "series": "shows"}

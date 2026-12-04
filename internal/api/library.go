@@ -9,8 +9,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -20,7 +18,6 @@ import (
 	"github.com/overfin/server/internal/delivery"
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/library"
-	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/previews"
 	"github.com/overfin/server/internal/problem"
@@ -131,18 +128,14 @@ func (l Library) libraries(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
-	raw, err := l.libraryItems(r.Context())
+	libs, err := l.allowedLibraries(r.Context(), p)
 	if err != nil {
 		l.storeError(w, err)
 		return
 	}
-	if raw, err = l.allowedLibraries(r.Context(), p, raw); err != nil {
-		l.storeError(w, err)
-		return
-	}
 	out := []library.Library{}
-	for i := range raw {
-		if lib, ok := library.LibraryOf(&raw[i]); ok {
+	for _, lb := range libs {
+		if lib, ok := library.LibraryOf(lb.ID, lb.Name, lb.Kind); ok {
 			out = append(out, lib)
 		}
 	}
@@ -160,33 +153,12 @@ func (l Library) libraries(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, m := range theirs {
-			if lib, ok := library.PeerLibraryOf(m.ID, m.Name, m.Kind); ok {
+			if lib, ok := library.LibraryOf(m.ID, m.Name, m.Kind); ok {
 				out = append(out, lib)
 			}
 		}
 	}
 	writeOK(w, map[string]any{"items": out})
-}
-
-// libraryItems are the libraries, as the index last read them.
-func (l Library) libraryItems(ctx context.Context) ([]media.RawItem, error) {
-	return libraryItems(ctx, l.Provisioner.Store)
-}
-
-func libraryItems(ctx context.Context, st *store.Store) ([]media.RawItem, error) {
-	kept, err := st.Libraries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]media.RawItem, 0, len(kept))
-	for _, k := range kept {
-		var it media.RawItem
-		if err := json.Unmarshal(k.Item, &it); err != nil {
-			return nil, err
-		}
-		out = append(out, it)
-	}
-	return out, nil
 }
 
 // shuffle orders ids by HMAC-SHA256(seed, id). Unlike a seeded random
@@ -349,120 +321,6 @@ func parseLimit(s string) (int, bool) {
 	}
 	n, err := strconv.Atoi(s)
 	return n, err == nil && n >= 1 && n <= 200
-}
-
-func parseKinds(kinds []string) ([]string, bool) {
-	if len(kinds) > 10 {
-		return nil, false
-	}
-	var types []string
-	for _, k := range kinds {
-		t := library.ItemTypes(k)
-		if len(t) == 0 {
-			return nil, false
-		}
-		types = append(types, t...)
-	}
-	return types, true
-}
-
-var seedValue = regexp.MustCompile(`^[A-Za-z0-9]{1,32}$`)
-
-var sorts = map[string]string{
-	"name":            "SortName",
-	"premiereDate":    "PremiereDate",
-	"addedAt":         "DateCreated",
-	"communityRating": "CommunityRating",
-	"rank":            "SortName", // Overfin's own: the index sorts by it
-	"lastPlayed":      "DatePlayed",
-}
-
-// nameValue accepts genre names: printable, short, and without "|" or
-// control characters.
-var nameValue = regexp.MustCompile(`^[^|\x00-\x1f\x7f]{1,128}$`)
-
-func parseItemQuery(q url.Values) (media.ItemQuery, bool) {
-	var jq media.ItemQuery
-	var ok bool
-
-	if types, good := parseKinds(q["kind"]); good {
-		jq.Types = types
-	} else {
-		return jq, false
-	}
-	switch {
-	case q.Get("parent") != "":
-		if jq.ParentID, ok = library.Unwrap(library.ItemPrefix, q.Get("parent")); !ok {
-			return jq, false
-		}
-	case q.Get("library") != "":
-		if jq.ParentID, ok = library.Unwrap(library.LibraryPrefix, q.Get("library")); !ok {
-			return jq, false
-		}
-		jq.Recursive = true
-	default:
-		jq.Recursive = true
-	}
-	if g := q["genre"]; len(g) > 10 {
-		return jq, false
-	}
-	// Genres are TMDB's, filtered by the index (indexQuery): only checked
-	// here.
-	for _, g := range q["genre"] {
-		if !nameValue.MatchString(g) {
-			return jq, false
-		}
-	}
-	for param, dst := range map[string]*string{"yearFrom": &jq.MinDate, "yearTo": &jq.MaxDate} {
-		if s := q.Get(param); s != "" {
-			y, err := strconv.Atoi(s)
-			if err != nil || y < 1800 || y > 9999 {
-				return jq, false
-			}
-			if param == "yearFrom" {
-				*dst = strconv.Itoa(y) + "-01-01"
-			} else {
-				*dst = strconv.Itoa(y) + "-12-31"
-			}
-		}
-	}
-	for param, dst := range map[string]**bool{"played": &jq.IsPlayed, "favorite": &jq.IsFavorite} {
-		if s := q.Get(param); s != "" {
-			b, err := strconv.ParseBool(s)
-			if err != nil {
-				return jq, false
-			}
-			*dst = &b
-		}
-	}
-	if s := q.Get("inProgress"); s != "" {
-		b, err := strconv.ParseBool(s)
-		if err != nil {
-			return jq, false
-		}
-		jq.Resumable = b
-	}
-	switch s := q.Get("sort"); s {
-	case "":
-		jq.SortBy = "SortName"
-	case "random":
-		jq.SortBy = "random" // shuffled by Overfin, see randomPage
-	default:
-		if jq.SortBy, ok = sorts[s]; !ok {
-			return jq, false
-		}
-	}
-	switch q.Get("order") {
-	case "", "asc":
-	case "desc":
-		jq.Descending = true
-	default:
-		return jq, false
-	}
-	if s := q.Get("seed"); s != "" && (jq.SortBy != "random" || !seedValue.MatchString(s)) {
-		return jq, false
-	}
-	return jq, true
 }
 
 func writeOK(w http.ResponseWriter, v any) {

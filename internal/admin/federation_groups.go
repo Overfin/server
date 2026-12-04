@@ -300,21 +300,13 @@ func (p *Panel) groupSharing(w http.ResponseWriter, r *http.Request, _ *session)
 		return
 	}
 	type lib struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-		// Kind: the library's here, as for a pairing (MSFP sends no library
-		// kind).
-		Kind   string `json:"kind"`
+		ID     string `json:"id"`
+		Name   string `json:"name"`
 		Picked bool   `json:"picked"`
-	}
-	kinds, err := p.Store.LibraryKinds(ctx)
-	if err != nil {
-		p.fail(w, "listing this server's libraries", err)
-		return
 	}
 	ours := []lib{}
 	for _, l := range libs {
-		ours = append(ours, lib{ID: l.ID, Name: l.Name, Kind: kinds[l.ID], Picked: l.Offered})
+		ours = append(ours, lib{ID: l.ID, Name: l.Name, Picked: l.Offered})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ours": ours, "limits": limitsOf(g.Pool)})
 }
@@ -333,12 +325,8 @@ func (p *Panel) groupShows(w http.ResponseWriter, r *http.Request, _ *session) {
 		return
 	}
 	type lib struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-		// Kind: as the member's first titles typed it, kept for the link
-		// with it, as for a pairing (MSFP sends no library kind); "" for
-		// one not typed yet.
-		Kind  string `json:"kind"`
+		ID    string `json:"id"`
+		Name  string `json:"name"`
 		Shown bool   `json:"shown"`
 	}
 	type member struct {
@@ -349,15 +337,8 @@ func (p *Panel) groupShows(w http.ResponseWriter, r *http.Request, _ *session) {
 	out := []member{}
 	for _, m := range v.Members {
 		mm := member{Member: m.Member, Name: m.Name, Libraries: []lib{}}
-		kinds := map[string]string{}
-		if m.Peer != "" {
-			if kinds, err = p.Store.PeerWantKinds(ctx, m.Peer); err != nil {
-				p.fail(w, "reading what a group shows", err)
-				return
-			}
-		}
 		for _, l := range m.Libraries {
-			mm.Libraries = append(mm.Libraries, lib{ID: l.ID, Name: l.Name, Kind: kinds[l.ID], Shown: l.Shown})
+			mm.Libraries = append(mm.Libraries, lib{ID: l.ID, Name: l.Name, Shown: l.Shown})
 		}
 		out = append(out, mm)
 	}

@@ -553,7 +553,7 @@ func (t *msfpTx) PutPeerTitles(peer string, reading int64, titles []msfp.Title) 
 			return err
 		}
 		if k.Kind == "movie" || k.Kind == "series" {
-			kinds[v.Libraries[0]] = map[string]string{"movie": "movies", "series": "tvshows"}[k.Kind]
+			kinds[v.Libraries[0]] = map[string]string{"movie": "films", "series": "series"}[k.Kind]
 		}
 	}
 	// A library is typed by its first titles (msfp-go's revised v0 sends

@@ -69,16 +69,14 @@ func (p *Panel) categories(w http.ResponseWriter, r *http.Request, _ *session) {
 		p.fail(w, "listing languages", err)
 		return
 	}
-	libs, err := st.Libraries(ctx)
+	libs, err := st.MediaLibraries(ctx)
 	if err != nil {
 		p.fail(w, "listing libraries", err)
 		return
 	}
 	ls := []choiceJSON{}
 	for _, l := range libs {
-		var item struct{ Name string }
-		json.Unmarshal(l.Item, &item)
-		ls = append(ls, choiceJSON{ID: l.ID, Name: textclean.Plain(item.Name, 64)})
+		ls = append(ls, choiceJSON{ID: l.ID, Name: textclean.Plain(l.Name, 64)})
 	}
 	// And those taken from paired servers, as the menu names them.
 	theirs, err := st.MenuLibraries(ctx, false)

@@ -142,7 +142,7 @@ func TestFederationGroupsPanel(t *testing.T) {
 	// kinds, as for a pairing.
 	dbA.SetMediaLibraries(context.Background(), []store.MediaLibrary{{ID: "films", Name: "Films", Kind: "films"}})
 	rec = a.do("GET", "/admin/api/federation/groups/"+g.ID+"/sharing", "", nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"ours":[{"id":"films","name":"Films","kind":"movies","picked":false}]`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"ours":[{"id":"films","name":"Films","picked":false}]`) {
 		t.Fatalf("sharing: %d %s", rec.Code, rec.Body)
 	}
 	if rec := a.do("PUT", "/admin/api/federation/groups/"+g.ID+"/sharing", `{"offer":[],"limits":{"streams":4,"transcodes":2,"bitrateKbps":0}}`, nil); rec.Code != 204 {

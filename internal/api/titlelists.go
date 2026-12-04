@@ -86,10 +86,9 @@ func (l Library) titles(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	jq, ok := parseItemQuery(q)
 	limit, limitOK := parseLimit(q.Get("limit"))
-	lq, indexed := indexQuery(q, true)
-	if !ok || !limitOK || !indexed {
+	lq, ok := listQuery(q)
+	if !ok || !limitOK {
 		problem.Send(w, problem.InvalidRequest, "")
 		return
 	}
@@ -111,7 +110,7 @@ func (l Library) titles(w http.ResponseWriter, r *http.Request) {
 	lq.ProfileID, lq.Access, lq.Category = p.ID, a, cat
 	st := l.Provisioner.Store
 
-	if jq.SortBy == "random" {
+	if lq.Sort == "random" {
 		// The same seed always gives the same order: a reload, or the next
 		// page, shows the same shuffle.
 		start, seed, ok := l.pageStart(w, r, p, true)

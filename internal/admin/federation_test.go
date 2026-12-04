@@ -184,7 +184,7 @@ func TestSharingPanel(t *testing.T) {
 	fa.Accept(ctx, bOnA.ID)
 
 	rec := a.do("GET", "/admin/api/federation/peers/"+bOnA.ID+"/sharing", "", nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"Films","kind":"movies","picked":false`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"name":"Films","picked":false`) {
 		t.Fatalf("A's sharing: %d %s", rec.Code, rec.Body)
 	}
 	// Not trusted with kids profiles until the operator says so; a save

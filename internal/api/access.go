@@ -68,15 +68,19 @@ func (l Library) ceiling(ctx context.Context, p *store.Profile) (*store.Ceiling,
 }
 
 // allowedLibraries are, of the libraries, those the profile may see.
-func (l Library) allowedLibraries(ctx context.Context, p *store.Profile, libs []media.RawItem) ([]media.RawItem, error) {
+func (l Library) allowedLibraries(ctx context.Context, p *store.Profile) ([]store.MediaLibrary, error) {
+	libs, err := l.Provisioner.Store.MediaLibraries(ctx)
+	if err != nil {
+		return nil, err
+	}
 	a, err := l.access(ctx, p)
 	if a == nil || err != nil {
 		return libs, err
 	}
-	out := make([]media.RawItem, 0, len(libs))
-	for _, it := range libs {
-		if id, err := media.NormalizeID(it.Id); err == nil && !a.Blocks(it.Tags) && a.GetsLibrary(id) {
-			out = append(out, it)
+	out := make([]store.MediaLibrary, 0, len(libs))
+	for _, lb := range libs {
+		if id, err := media.NormalizeID(lb.ID); err == nil && a.GetsLibrary(id) {
+			out = append(out, lb)
 		}
 	}
 	return out, nil

@@ -52,9 +52,8 @@ func FuzzTitleRef(f *testing.F) {
 	})
 }
 
-// A listing's query is taken only with every value in range, and the
-// index reads the same query the same way.
-func FuzzItemQuery(f *testing.F) {
+// A listing's query is taken only with every value in range.
+func FuzzListQuery(f *testing.F) {
 	f.Add("kind=movie&kind=series&genre=Drama&yearFrom=1990&yearTo=2000&sort=random&seed=abc&limit=20")
 	f.Add("library=lib_0123456789abcdef0123456789abcdef&played=true&order=desc&sort=lastPlayed")
 	f.Add("kind=movie&yearFrom=1799&genre=a|b&limit=0")
@@ -67,26 +66,17 @@ func FuzzItemQuery(f *testing.F) {
 		if n, ok := parseLimit(q.Get("limit")); ok && (n < 1 || n > 200) {
 			t.Fatalf("limit %d", n)
 		}
-		jq, ok := parseItemQuery(q)
+		lq, ok := listQuery(q)
 		if !ok {
 			return
 		}
-		if len(q["genre"]) > 10 || len(jq.Types) > 10*4 || (jq.ParentID != "" && len(jq.ParentID) != 32) {
-			t.Fatalf("%q -> %+v", raw, jq)
+		if len(q["genre"]) > 10 || len(lq.Kinds) > 10 || (lq.LibraryID != "" && len(lq.LibraryID) != 32) {
+			t.Fatalf("%q -> %+v", raw, lq)
 		}
 		for _, g := range q["genre"] {
 			if g == "" || utf8.RuneCountInString(g) > 128 || strings.ContainsAny(g, "|\x00\r\n") {
 				t.Fatalf("%q -> name %q", raw, g)
 			}
-		}
-		for _, d := range []string{jq.MinDate, jq.MaxDate} {
-			if d != "" && (len(d) != 10 || d < "1800" || d > "9999-12-31") {
-				t.Fatalf("%q -> date %q", raw, d)
-			}
-		}
-		lq, ok := indexQuery(q, true)
-		if !ok {
-			return
 		}
 		if (lq.YearFrom != 0 && (lq.YearFrom < 1800 || lq.YearFrom > 9999)) || (lq.YearTo != 0 && (lq.YearTo < 1800 || lq.YearTo > 9999)) ||
 			len(lq.Genres) != len(q["genre"]) {

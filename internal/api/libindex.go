@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 
@@ -12,51 +13,89 @@ import (
 // Library listings answered from the catalog's index. What the profile
 // may see is its access: the index keeps only that, and the total counts
 // only that (rule 43).
-//
-// What the index can't answer is refused: item kinds it doesn't index
-// (music, books…), and sorts it doesn't have. A limited profile's
-// listings keep only what it may see, and their totals count only that.
 
-var indexKinds = []string{"movie", "series"}
+// listKinds are the kinds a listing may ask for: films and series
+// (seasons and episodes are on their series' page).
+var listKinds = []string{"movie", "series"}
 
-// indexQuery is the listing as the index answers it, when it can.
-// imported says whether the profile's data is in Overfin yet (without
-// it, personal filters aren't answered); the listing always passes true.
-func indexQuery(q url.Values, imported bool) (store.ListQuery, bool) {
-	// What the profile did is Overfin's once its data is imported.
-	personal := q.Has("played") || q.Has("favorite") || q.Has("inProgress") || q.Get("sort") == "lastPlayed"
-	if personal && !imported {
-		return store.ListQuery{}, false
-	}
-	lq := store.ListQuery{Sort: q.Get("sort"), Descending: q.Get("order") == "desc", Genres: q["genre"]}
+// listSorts are the orders a listing may ask for.
+var listSorts = []string{"name", "premiereDate", "addedAt", "communityRating", "rank", "lastPlayed", "random"}
+
+var seedValue = regexp.MustCompile(`^[A-Za-z0-9]{1,32}$`)
+
+// nameValue accepts genre names: printable, short, and without "|" or
+// control characters.
+var nameValue = regexp.MustCompile(`^[^|\x00-\x1f\x7f]{1,128}$`)
+
+// listQuery is a listing's query as the index answers it, every value
+// checked; false for one out of range.
+func listQuery(q url.Values) (store.ListQuery, bool) {
+	lq := store.ListQuery{Sort: q.Get("sort"), Genres: q["genre"]}
 	if lq.Sort == "" {
 		lq.Sort = "name"
 	}
-	if !slices.Contains([]string{"name", "premiereDate", "addedAt", "communityRating", "rank", "lastPlayed", "random"}, lq.Sort) {
+	if !slices.Contains(listSorts, lq.Sort) {
 		return store.ListQuery{}, false
 	}
-	if len(q["kind"]) == 0 {
-		return store.ListQuery{}, false // any kind: some the index doesn't have
+	switch q.Get("order") {
+	case "", "asc":
+	case "desc":
+		lq.Descending = true
+	default:
+		return store.ListQuery{}, false
+	}
+	if s := q.Get("seed"); s != "" && (lq.Sort != "random" || !seedValue.MatchString(s)) {
+		return store.ListQuery{}, false
+	}
+	if len(q["kind"]) == 0 || len(q["kind"]) > 10 {
+		return store.ListQuery{}, false
 	}
 	for _, k := range q["kind"] {
-		if !slices.Contains(indexKinds, k) {
+		if !slices.Contains(listKinds, k) {
 			return store.ListQuery{}, false
 		}
 		lq.Kinds = append(lq.Kinds, k)
 	}
-	lq.YearFrom, _ = strconv.Atoi(q.Get("yearFrom"))
-	lq.YearTo, _ = strconv.Atoi(q.Get("yearTo"))
-	if s := q.Get("library"); s != "" {
-		lq.LibraryID, _ = library.Unwrap(library.LibraryPrefix, s)
+	// Genres are TMDB's, filtered by the index: only checked here.
+	if len(lq.Genres) > 10 {
+		return store.ListQuery{}, false
 	}
-	if personal {
-		for param, dst := range map[string]**bool{"played": &lq.Played, "favorite": &lq.Favorite} {
-			if s := q.Get(param); s != "" {
-				b, _ := strconv.ParseBool(s) // checked by parseItemQuery
-				*dst = &b
-			}
+	for _, g := range lq.Genres {
+		if !nameValue.MatchString(g) {
+			return store.ListQuery{}, false
 		}
-		lq.InProgress, _ = strconv.ParseBool(q.Get("inProgress"))
+	}
+	for param, dst := range map[string]*int{"yearFrom": &lq.YearFrom, "yearTo": &lq.YearTo} {
+		if s := q.Get(param); s != "" {
+			y, err := strconv.Atoi(s)
+			if err != nil || y < 1800 || y > 9999 {
+				return store.ListQuery{}, false
+			}
+			*dst = y
+		}
+	}
+	if s := q.Get("library"); s != "" {
+		id, ok := library.Unwrap(library.LibraryPrefix, s)
+		if !ok {
+			return store.ListQuery{}, false
+		}
+		lq.LibraryID = id
+	}
+	for param, dst := range map[string]**bool{"played": &lq.Played, "favorite": &lq.Favorite} {
+		if s := q.Get(param); s != "" {
+			b, err := strconv.ParseBool(s)
+			if err != nil {
+				return store.ListQuery{}, false
+			}
+			*dst = &b
+		}
+	}
+	if s := q.Get("inProgress"); s != "" {
+		b, err := strconv.ParseBool(s)
+		if err != nil {
+			return store.ListQuery{}, false
+		}
+		lq.InProgress = b
 	}
 	return lq, true
 }

@@ -12,3 +12,7 @@ ALTER TABLE catalog_items DROP COLUMN primary_tag;
 ALTER TABLE catalog_items DROP COLUMN backdrop_tag;
 ALTER TABLE catalog_items DROP COLUMN thumb_tag;
 ALTER TABLE catalog_items DROP COLUMN video;
+
+-- A paired server's library is typed as Overfin types its own (films,
+-- series), no longer as a Jellyfin collection type.
+UPDATE peer_wants SET kind = CASE kind WHEN 'movies' THEN 'films' WHEN 'tvshows' THEN 'series' ELSE '' END WHERE kind <> '';

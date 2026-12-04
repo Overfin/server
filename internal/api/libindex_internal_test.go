@@ -5,29 +5,33 @@ import (
 	"testing"
 )
 
-// What the index answers, and what it refuses.
-func TestIndexQuery(t *testing.T) {
-	for query, want := range map[string][2]bool{ // [not imported, imported]
-		"kind=movie":                            {true, true},
-		"kind=movie&sort=addedAt&order=desc":    {true, true},
-		"kind=series&genre=Drama&yearFrom=1990": {true, true},
-		"kind=season":                           {false, false}, // seasons are on their series' page
-		"":                                      {false, false}, // any kind
-		"kind=musicAlbum":                       {false, false},
-		"kind=movie&sort=random":                {true, true},
-		"kind=movie&sort=lastPlayed":            {false, true}, // the profile's own data
-		// What the profile did: Overfin's once it has the profile's data.
-		"kind=movie&played=false":        {false, true},
-		"kind=movie&inProgress=true":     {false, true},
-		"kind=series&favorite=true":      {false, true},
-		"kind=series&played=true":        {false, true},  // every episode
-		"kind=movie,season&inProgress=1": {false, false}, // "movie,season" isn't one kind
+// What a listing may ask, and what it may not.
+func TestListQuery(t *testing.T) {
+	for query, want := range map[string]bool{
+		"kind=movie":                            true,
+		"kind=movie&sort=addedAt&order=desc":    true,
+		"kind=series&genre=Drama&yearFrom=1990": true,
+		"kind=season":                           false, // seasons are on their series' page
+		"":                                      false, // any kind
+		"kind=musicAlbum":                       false,
+		"kind=movie&sort=random":                true,
+		"kind=movie&sort=random&seed=abc":       true,
+		"kind=movie&seed=abc":                   false, // a seed only for a shuffle
+		"kind=movie&sort=lastPlayed":            true,
+		"kind=movie&sort=popular":               false,
+		"kind=movie&order=up":                   false,
+		"kind=movie&played=false":               true,
+		"kind=movie&played=maybe":               false,
+		"kind=movie&inProgress=true":            true,
+		"kind=series&favorite=true":             true,
+		"kind=movie&yearFrom=1799":              false,
+		"kind=movie&genre=a|b":                  false,
+		"kind=movie&library=lib_x":              false,
+		"kind=movie,season&inProgress=1":        false, // "movie,season" isn't one kind
 	} {
 		q, _ := url.ParseQuery(query)
-		for i, imported := range []bool{false, true} {
-			if _, got := indexQuery(q, imported); got != want[i] {
-				t.Errorf("%q, imported %v: %v, want %v", query, imported, got, want[i])
-			}
+		if _, got := listQuery(q); got != want {
+			t.Errorf("%q: %v, want %v", query, got, want)
 		}
 	}
 }

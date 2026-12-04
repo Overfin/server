@@ -60,7 +60,6 @@
   interface Lib {
     id: string;
     name: string;
-    kind: string;
     picked: boolean;
   }
   // A server that used one of this server's invites to a group, waiting
@@ -83,7 +82,7 @@
   interface Shows {
     member: string;
     name: string;
-    libraries: { id: string; name: string; kind: string; shown: boolean }[];
+    libraries: { id: string; name: string; shown: boolean }[];
   }
 
   let {

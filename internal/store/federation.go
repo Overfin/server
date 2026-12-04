@@ -87,7 +87,7 @@ type MenuLibrary struct {
 	ID string
 	// Name is our operator's name for it, else the peer's: "Films (B)".
 	Name string
-	Kind string // movies, tvshows… as LibraryKinds
+	Kind string // films or series, as their first titles typed it ("" until one is read)
 }
 
 // MenuLibraries lists the libraries taken from paired servers that hold
@@ -126,22 +126,6 @@ func (s *Store) LabelPeerWant(ctx context.Context, peerID, libraryID, label stri
 		return ErrNotFound
 	}
 	return nil
-}
-
-// PeerWantKinds are the kinds of a peer's libraries we want, by its
-// library ID, as their first titles typed them (movies, tvshows; "" until
-// one is read).
-func (s *Store) PeerWantKinds(ctx context.Context, peerID string) (map[string]string, error) {
-	out := map[string]string{}
-	err := s.each(ctx, func(rows *sql.Rows) error {
-		var id, kind string
-		if err := rows.Scan(&id, &kind); err != nil {
-			return err
-		}
-		out[id] = kind
-		return nil
-	}, `SELECT library_id, kind FROM peer_wants WHERE peer_id = ?`, peerID)
-	return out, err
 }
 
 // PeerWantLabels are our operator's names for the menu entries of a

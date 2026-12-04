@@ -64,7 +64,6 @@
   interface Lib {
     id: string;
     name: string;
-    kind: string;
     picked: boolean;
     gone?: boolean;
     label?: string;
@@ -538,7 +537,6 @@
   const shareText = (p: Peer) =>
     `Offers ${plural(p.offers, 'library', 'libraries')} · wants ${p.wants}${p.wants ? ` (${plural(p.titles, 'title')})` : ''}` +
     (p.wantsGone ? ` · ${p.wantsGone} no longer offered: choose again in Sharing` : '');
-  // The kind, unless the name already says it ("Films").
 
   function stateText(p: Peer): string {
     if (p.otherVersion) return "It speaks another version of the federation protocol: the two servers can't share until one of them is updated";

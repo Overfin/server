@@ -1,6 +1,5 @@
-// Package media holds the records Overfin's index and site speak in:
-// items in the shape the site's API has always had, a version's file and
-// its streams.
+// Package media holds a version's file and its streams, as Overfin's
+// index has them, and the check of an item's ID.
 package media
 
 import (
@@ -8,92 +7,6 @@ import (
 	"regexp"
 	"strings"
 )
-
-// RawItem is an item as Overfin's index and site speak of it.
-type RawItem struct {
-	Id                string
-	Name              string
-	SortName          string
-	ParentId          string
-	Type              string
-	CollectionType    string
-	PremiereDate      string
-	DateCreated       string
-	ProductionYear    int
-	RunTimeTicks      int64
-	OfficialRating    string
-	CommunityRating   *float64
-	Overview          string
-	Tags              []string
-	Chapters          []Chapter
-	ProviderIds       map[string]string
-	ImageTags         map[string]string
-	BackdropImageTags []string
-	UserData          *UserData
-	SeriesId          string
-	SeriesName        string
-	SeasonId          string
-	ParentIndexNumber *int
-	IndexNumber       *int
-	IndexNumberEnd    *int
-	Status            string
-	// No Path: where files are never leaves Overfin (SECURITY.md rule
-	// 78).
-	ChildCount *int
-	// PartCount is a video's files when it is several played one after
-	// the other (stacked files: "cd1", "cd2"); absent for one.
-	PartCount *int
-	// MediaStreams are a file's streams; only the catalog asks for them,
-	// for its audio's languages.
-	MediaStreams []MediaStream
-}
-
-// Chapter is a chapter of an item's file.
-type Chapter struct {
-	StartPositionTicks int64
-	Name               string
-	ImageTag           string
-}
-
-type UserData struct {
-	PlaybackPositionTicks int64
-	PlayCount             int
-	IsFavorite            bool
-	Played                bool
-	LastPlayedDate        string
-	UnplayedItemCount     *int
-}
-
-// ItemPage is one page of items.
-type ItemPage struct {
-	Items            []RawItem
-	TotalRecordCount int
-	// NoCount is set when the total wasn't asked for, so TotalRecordCount
-	// means nothing.
-	NoCount bool `json:"-"`
-}
-
-// ItemQuery is a validated item listing. Values are already checked by the
-// caller; here they only become query parameters.
-type ItemQuery struct {
-	ParentID   string
-	Recursive  bool
-	Types      []string // item types: Movie, Series, Episode…
-	MinDate    string   // YYYY-MM-DD
-	MaxDate    string
-	IsPlayed   *bool
-	IsFavorite *bool
-	Resumable  bool
-	SortBy     string
-	Descending bool
-	StartIndex int
-	Limit      int
-	// ExtraFields asks for more fields than listings need, such as
-	// "ProviderIds".
-	ExtraFields string
-	// IDs, when set, asks for these items only (validated by the caller).
-	IDs []string
-}
 
 // MediaStream is one stream of a version's file.
 type MediaStream struct {

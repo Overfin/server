@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/msfp-io/msfp-go"
 	"github.com/msfp-io/msfp-go/wire"
@@ -29,27 +28,16 @@ var (
 	_ msfp.SeqBumper = MSFPCatalog{}
 )
 
-// The library kinds of video: those this server's catalog lists to
-// paired servers. A library of music, books or photos holds nothing
-// that is shared.
-var notVideo = []string{"music", "books", "photos", "playlists", "livetv"}
-
-// Libraries lists the index's libraries of video, by their IDs here (the
-// engine gives them their public IDs: these never leave).
+// Libraries lists the index's libraries, by their IDs here (the engine
+// gives them their public IDs: these never leave).
 func (c MSFPCatalog) Libraries(ctx context.Context) ([]msfp.Library, error) {
-	libs, err := c.S.Libraries(ctx)
+	libs, err := c.S.MediaLibraries(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := []msfp.Library{}
 	for _, l := range libs {
-		var item struct{ Name, CollectionType string }
-		json.Unmarshal(l.Item, &item)
-		kind := strings.ToLower(item.CollectionType)
-		if slices.Contains(notVideo, kind) {
-			continue
-		}
-		out = append(out, msfp.Library{ID: l.ID, Name: textclean.Plain(item.Name, 64)})
+		out = append(out, msfp.Library{ID: l.ID, Name: textclean.Plain(l.Name, 64)})
 	}
 	return out, nil
 }

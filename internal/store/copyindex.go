@@ -203,7 +203,7 @@ func (s *Store) ItemsCopies(ctx context.Context, items []string) ([]IndexedCopy,
 // through: the first library in the operator's order, then the first by
 // its path (Place), then by item and version IDs.
 func (s *Store) placeOrder(ctx context.Context) (better func(a, b IndexedCopy) bool, err error) {
-	libs, err := s.Libraries(ctx)
+	libs, err := s.MediaLibraries(ctx)
 	if err != nil {
 		return nil, err
 	}

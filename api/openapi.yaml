@@ -4124,11 +4124,10 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [id, name, kind]
+                      required: [id, name]
                       properties:
                         id: {type: string}
                         name: {type: string}
-                        kind: {type: string, description: "The library's kind: movies or tvshows; empty if other"}
                   limits:
                     type: object
                     description: What the caller may use of this server at once, so it never offers what this server would refuse.
@@ -5446,7 +5445,7 @@ components:
         kind:
           type: string
           description: Open set; clients must handle unknown values.
-          examples: [movies, shows, music, musicVideos, books, photos, homeVideos, liveTv, collections, playlists, mixed]
+          examples: [movies, shows, mixed]
 
     Genre:
       type: object

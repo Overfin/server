@@ -361,7 +361,7 @@ func TestPeerListing(t *testing.T) {
 	}
 	// Read again later: the entry and the arrival are kept.
 	now = now.Add(time.Hour)
-	s.SetPeerWants(ctx, p.ID, []PeerLibrary{{ID: "x", Name: "Movies", Kind: "movies"}, {ID: "y", Name: "Series", Kind: "tvshows"}})
+	s.SetPeerWants(ctx, p.ID, []PeerLibrary{{ID: "x", Name: "Movies", Kind: "films"}, {ID: "y", Name: "Series", Kind: "series"}})
 	s.SetPeerTitles(ctx, p.ID, []PeerTitle{{Key: "movie/tmdb/1", Kind: "movie", Library: "x"}, {Key: "movie/tmdb/2", Kind: "movie", Library: "x"},
 		{Key: "movie/tmdb/4", Kind: "movie", Library: "x"}})
 	again, _ := s.MenuLibraries(ctx, false)

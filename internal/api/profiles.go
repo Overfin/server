@@ -200,13 +200,13 @@ func (p Profiles) accessFrom(ctx context.Context, c *Caller, pr *store.Profile, 
 			if len(req.Libraries.Value) > 100 {
 				return nil, nil, false, nil
 			}
-			raw, err := libraryItems(ctx, p.Store)
+			kept, err := p.Store.MediaLibraries(ctx)
 			if err != nil {
 				return nil, nil, false, err
 			}
 			known := map[string]bool{}
-			for _, l := range raw {
-				if id, err := media.NormalizeID(l.Id); err == nil {
+			for _, l := range kept {
+				if id, err := media.NormalizeID(l.ID); err == nil {
 					known[id] = true
 				}
 			}

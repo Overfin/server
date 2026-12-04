@@ -733,17 +733,10 @@ func (p *Panel) ourLibraries(w http.ResponseWriter, r *http.Request, _ *session)
 	type lib struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
-		// Kind: the library's here (MSFP sends no library kind).
-		Kind string `json:"kind"`
-	}
-	kinds, err := p.Store.LibraryKinds(r.Context())
-	if err != nil {
-		p.fail(w, "listing this server's libraries", err)
-		return
 	}
 	out := []lib{}
 	for _, l := range libs {
-		out = append(out, lib{ID: l.ID, Name: l.Name, Kind: kinds[l.ID]})
+		out = append(out, lib{ID: l.ID, Name: l.Name})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -881,11 +874,8 @@ func (p *Panel) sharing(w http.ResponseWriter, r *http.Request, _ *session) {
 		return
 	}
 	type lib struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-		// Kind: ours, as set here; theirs, as their first titles typed it
-		// (MSFP sends no library kind).
-		Kind   string `json:"kind"`
+		ID     string `json:"id"`
+		Name   string `json:"name"`
 		Picked bool   `json:"picked"`
 		// Gone: we want it, and the other server no longer offers it.
 		Gone bool `json:"gone,omitempty"`
@@ -894,19 +884,9 @@ func (p *Panel) sharing(w http.ResponseWriter, r *http.Request, _ *session) {
 		Label string `json:"label,omitempty"`
 		Shown string `json:"shown,omitempty"`
 	}
-	ourKinds, err := p.Store.LibraryKinds(ctx)
-	if err != nil {
-		p.fail(w, "listing this server's libraries", err)
-		return
-	}
-	theirKinds, err := p.Store.PeerWantKinds(ctx, peer.ID)
-	if err != nil {
-		p.fail(w, "reading wants", err)
-		return
-	}
 	outOurs := []lib{}
 	for _, l := range ours {
-		outOurs = append(outOurs, lib{ID: l.ID, Name: l.Name, Kind: ourKinds[l.ID], Picked: l.Offered})
+		outOurs = append(outOurs, lib{ID: l.ID, Name: l.Name, Picked: l.Offered})
 	}
 	theirs, err := eng.TheirLibraries(ctx, peer.ID)
 	reachable := err == nil
@@ -927,7 +907,7 @@ func (p *Panel) sharing(w http.ResponseWriter, r *http.Request, _ *session) {
 	}
 	outTheirs := []lib{}
 	for _, l := range theirs {
-		outTheirs = append(outTheirs, lib{ID: l.ID, Name: l.Name, Kind: theirKinds[l.ID], Picked: l.Wanted, Gone: l.Gone,
+		outTheirs = append(outTheirs, lib{ID: l.ID, Name: l.Name, Picked: l.Wanted, Gone: l.Gone,
 			Label: labels[l.ID], Shown: l.Name + " (" + peer.Name + ")"})
 	}
 	trusted, terr := p.Store.PeerTrusted(ctx, peer.ID)

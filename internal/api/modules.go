@@ -164,15 +164,15 @@ func (b profileBackend) Titles(ctx context.Context, ids []string) ([]feature.Tit
 }
 
 func (b profileBackend) TitleOfItem(ctx context.Context, itemID string) (string, error) {
-	jfID, ok := library.Unwrap(library.ItemPrefix, itemID)
+	id, ok := library.Unwrap(library.ItemPrefix, itemID)
 	if !ok {
 		return "", nil
 	}
-	keys, err := b.l.Provisioner.Store.TitleKeys(ctx, []string{jfID})
+	keys, err := b.l.Provisioner.Store.TitleKeys(ctx, []string{id})
 	if err != nil {
 		return "", err
 	}
-	return titleID(keys[jfID]), nil
+	return titleID(keys[id]), nil
 }
 
 // Export asks the module, if it holds data about profiles, for this

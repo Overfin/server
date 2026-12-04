@@ -51,10 +51,8 @@ import (
 )
 
 const (
-	userJF       = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	token        = "profile-token"
 	subject      = "test-subject"
-	partnerJF    = "cccccccccccccccccccccccccccccccc"
 	partnerToken = "partner-token"
 )
 
