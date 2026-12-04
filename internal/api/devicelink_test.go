@@ -179,6 +179,14 @@ func TestDeviceCodeOwnerOnly(t *testing.T) {
 	_, got := signinPost(t, tv, srv, "/api/v1/device/start", checked(t, srv, map[string]any{"return": "/"}))
 	code, _ := got["code"].(string)
 
+	// The owner's PIN, to come back to it from the kid (rule 32).
+	pinReq, _ := http.NewRequest("PUT", srv.URL+"/api/v1/profiles/"+owner.ID+"/pin", strings.NewReader(`{"pin":"1234"}`))
+	pinReq.Header.Set("Content-Type", "application/json")
+	if res, err := b.Do(pinReq); err != nil || res.StatusCode != 204 {
+		t.Fatalf("owner's PIN: %v %v", err, res)
+	} else {
+		res.Body.Close()
+	}
 	if c, out := signinPost(t, b, srv, "/api/v1/profiles/"+kid.ID+"/activate", map[string]any{}); c != 200 {
 		t.Fatalf("switching to the kid: %d %v", c, out)
 	}
@@ -191,7 +199,7 @@ func TestDeviceCodeOwnerOnly(t *testing.T) {
 		t.Fatalf("the screen after the kid tried: %d %v", c, out)
 	}
 
-	if c, out := signinPost(t, b, srv, "/api/v1/profiles/"+owner.ID+"/activate", map[string]any{}); c != 200 {
+	if c, out := signinPost(t, b, srv, "/api/v1/profiles/"+owner.ID+"/activate", map[string]any{"pin": "1234"}); c != 200 {
 		t.Fatalf("back to the owner: %d %v", c, out)
 	}
 	if c, _ := signinPost(t, b, srv, "/api/v1/device/confirm", map[string]any{"code": code}); c != 204 {

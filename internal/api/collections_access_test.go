@@ -110,6 +110,10 @@ func TestCollectionImagesAccess(t *testing.T) {
 	}
 	var kid struct{ ID string }
 	json.Unmarshal([]byte(body), &kid)
+	// The owner's PIN, to come back to it from the kid (rule 32).
+	if code, body := put(t, srv, "PUT", "/api/v1/profiles/"+ownerID(t, srv)+"/pin", `{"pin":"1234"}`); code != 204 {
+		t.Fatalf("owner's PIN: %d %s", code, body)
+	}
 	post(t, srv, "/api/v1/profiles/"+kid.ID+"/activate", `{}`)
 	expect("kid", map[string]int{
 		"/blueyposter1.jpg": 200, "/kidsposter1.jpg": 200,
@@ -125,7 +129,7 @@ func TestCollectionImagesAccess(t *testing.T) {
 	// A profile limited to a category: nothing no library has.
 	family := &store.Category{Names: map[string]string{"en": "Family"}, Rules: store.CategoryRules{Tags: []string{"family"}}}
 	st.SaveCategory(ctx, family)
-	post(t, srv, "/api/v1/profiles/"+ownerID(t, srv)+"/activate", `{}`)
+	post(t, srv, "/api/v1/profiles/"+ownerID(t, srv)+"/activate", `{"pin":"1234"}`)
 	code, body = post(t, srv, "/api/v1/profiles", `{"name":"Partner","categories":["`+family.ID+`"]}`)
 	if code != 201 {
 		t.Fatalf("partner: %d %s", code, body)
@@ -145,7 +149,7 @@ func TestCollectionImagesAccess(t *testing.T) {
 	expect("partner, upcoming", map[string]int{"/loneposter12.jpg": 404, "/adultfuture1.jpg": 404, "/strayposter1.jpg": 404})
 	post(t, srv, "/api/v1/profiles/"+kid.ID+"/activate", `{}`)
 	expect("kid, upcoming", map[string]int{"/loneposter12.jpg": 200, "/adultfuture1.jpg": 404, "/strayposter1.jpg": 404})
-	post(t, srv, "/api/v1/profiles/"+ownerID(t, srv)+"/activate", `{}`)
+	post(t, srv, "/api/v1/profiles/"+ownerID(t, srv)+"/activate", `{"pin":"1234"}`)
 	expect("owner, upcoming", map[string]int{"/loneposter12.jpg": 200, "/adultfuture1.jpg": 200, "/strayposter1.jpg": 404})
 }
 

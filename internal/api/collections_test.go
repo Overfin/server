@@ -128,6 +128,10 @@ func TestCollections(t *testing.T) {
 	}
 	var kid struct{ ID string }
 	json.Unmarshal([]byte(body), &kid)
+	// The owner's PIN, to come back to it from the kid (rule 32).
+	if code, body := put(t, srv, "PUT", "/api/v1/profiles/"+ownerID(t, srv)+"/pin", `{"pin":"1234"}`); code != 204 {
+		t.Fatalf("owner's PIN: %d %s", code, body)
+	}
 	post(t, srv, "/api/v1/profiles/"+kid.ID+"/activate", `{}`)
 	if got := list(); !slices.Equal(got, []string{"Kids saga 1/3"}) {
 		t.Errorf("kid's collections: %v", got)
@@ -152,7 +156,7 @@ func TestCollections(t *testing.T) {
 	owner := ownerID(t, srv)
 	family := &store.Category{Names: map[string]string{"en": "Family"}, Rules: store.CategoryRules{Tags: []string{"family"}}}
 	st.SaveCategory(ctx, family)
-	post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{}`)
+	post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{"pin":"1234"}`)
 	code, body = post(t, srv, "/api/v1/profiles", `{"name":"Partner","categories":["`+family.ID+`"]}`)
 	if code != 201 {
 		t.Fatalf("partner: %d %s", code, body)
