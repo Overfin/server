@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -159,5 +160,28 @@ func TestAppDepartures(t *testing.T) {
 	}
 	ask(history, `{"titles":[{"kind":"season","tmdbId":"2"}]}`, 400)
 	ask(history, `{"titles":[{"kind":"movie","tmdbId":"x"}]}`, 400)
+	ask(history, `{"titles":[{"kind":"movie","tvdbId":"5"}]}`, 400)
+	ask(history, `{"titles":[{"kind":"series","tmdbId":"2","tvdbId":"5"}]}`, 400)
+	// By TVDB ID, a series the libraries don't have: nothing to hold.
+	if got := ask(history, `{"titles":[{"kind":"season","tvdbId":"5","season":2},{"kind":"series","tvdbId":"5"}]}`, 200); len(got) != 2 || got[0].HoldUntil != "" || got[1].HoldUntil != "" {
+		t.Errorf("unknown TVDB ID: %+v", got)
+	}
 	ask(key("score"), `{"titles":[]}`, 401)
+}
+
+// A season asked about in TVDB's numbering is the seasons (TMDB's) its
+// files' episodes are in: Frieren's files named S02 are TMDB's season 1,
+// One Piece's S18 TMDB's 17; a season without files, none.
+func TestSeasonsOfFiles(t *testing.T) {
+	files := []store.EpisodeFile{
+		{Path: "/media/series/Frieren (2023)/Season 1/Frieren - S01E01 - Journey.mkv", Title: "Frieren (2023)", Season: 1},
+		{Path: "/media/series/Frieren (2023)/Season 2/Frieren - S02E01 - North.mkv", Title: "Frieren (2023)", Season: 1},
+		{Path: "/media/series/Frieren (2023)/Season 2/Frieren - S02E02 - Gold.mkv", Title: "Frieren (2023)", Season: 1},
+		{Path: "/media/series/Frieren (2023)/Season 3/Frieren - S03E01 - Next.mkv", Title: "Frieren (2023)", Season: 2},
+	}
+	for n, want := range map[int]string{1: "[series/tmdb/9/s1]", 2: "[series/tmdb/9/s1]", 3: "[series/tmdb/9/s2]", 4: "[]"} {
+		if got := fmt.Sprint(seasonsOfFiles("9", files, n)); got != want {
+			t.Errorf("season %d: %s, want %s", n, got, want)
+		}
+	}
 }

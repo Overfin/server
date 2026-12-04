@@ -725,7 +725,9 @@ components:
                 description: Minutes, when TMDB knows it.
     AppDeparture:
       type: object
-      required: [kind, tmdbId]
+      required: [kind]
+      description: By `tmdbId`, or, for a series or a season, by `tvdbId`
+        instead (one of the two).
       properties:
         kind:
           type: string
@@ -733,6 +735,12 @@ components:
         tmdbId:
           type: string
           description: The film's TMDB ID, or its series'.
+        tvdbId:
+          type: string
+          description: The series' TVDB ID. A season's number is then the
+            one its files are named with (TVDB's numbering, as Sonarr
+            names them), and the season is held while any of TMDB's
+            seasons holding those files' episodes is.
         season:
           type: integer
           description: A season's number (with `kind` season only).

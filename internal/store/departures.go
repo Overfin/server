@@ -237,3 +237,37 @@ func (s *Store) Departures(ctx context.Context, now time.Time) (map[string]time.
 	}, `SELECT title, leaves_at FROM departures WHERE leaves_at > ? AND seen_at >= ?`, now.Unix(), now.Add(-departureStale).Unix())
 	return out, err
 }
+
+// SeriesOfTVDB is the TMDB ID of the library's series TVDB knows by tvdb
+// (TMDB's own link to TVDB); "" when the libraries have none.
+func (s *Store) SeriesOfTVDB(ctx context.Context, tvdb string) (string, error) {
+	var tmdb sql.NullString
+	err := s.read.QueryRowContext(ctx, `SELECT min(t.tmdb) FROM catalog_titles t
+		WHERE t.kind = 'series' AND t.tvdb = ? AND EXISTS (SELECT 1 FROM catalog_items i WHERE i.kind = 'series' AND i.tmdb = t.tmdb)`,
+		tvdb).Scan(&tmdb)
+	return tmdb.String, err
+}
+
+// EpisodeFile is an episode's file of a series: its path, its title's
+// folder, and the season (TMDB's) the episode is in.
+type EpisodeFile struct {
+	Path, Title string
+	Season      int
+}
+
+// EpisodeFiles are the episodes' files of the library's series of TMDB
+// ID tmdb.
+func (s *Store) EpisodeFiles(ctx context.Context, tmdb string) ([]EpisodeFile, error) {
+	var out []EpisodeFile
+	err := s.each(ctx, func(rows *sql.Rows) error {
+		var f EpisodeFile
+		if err := rows.Scan(&f.Path, &f.Title, &f.Season); err != nil {
+			return err
+		}
+		out = append(out, f)
+		return nil
+	}, `SELECT f.path, f.title, e.season_number FROM index_files f JOIN catalog_items e ON e.id = f.item_id
+		JOIN catalog_items ser ON ser.id = e.series_id
+		WHERE e.kind = 'episode' AND e.season_number IS NOT NULL AND ser.kind = 'series' AND ser.tmdb = ?`, tmdb)
+	return out, err
+}

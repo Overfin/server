@@ -87,3 +87,36 @@ func TestKeyframesKept(t *testing.T) {
 		t.Errorf("kept without a copy: %v", read)
 	}
 }
+
+// A series of the libraries is found by its TVDB ID (TMDB's link to it),
+// and its episodes' files read with the season (TMDB's) each is in; a
+// TVDB ID the libraries have no series of finds none.
+func TestSeriesOfTVDBAndEpisodeFiles(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	at := time.Unix(1_700_000_000, 0)
+	for _, q := range []string{
+		`INSERT INTO catalog_titles (kind, tmdb, name, overview, seen_at, tvdb) VALUES ('series', '209867', 'Frieren', '', 0, '424536'), ('series', '77', 'Elsewhere', '', 0, '88')`,
+		`INSERT INTO catalog_items (id, kind, name, sort_name, rating, seen, tmdb) VALUES ('ser', 'series', 'Frieren', 'frieren', '', 0, '209867')`,
+		`INSERT INTO catalog_items (id, kind, name, sort_name, rating, seen, series_id, season_number, episode_number) VALUES ('ep29', 'episode', 'North', 'north', '', 0, 'ser', 1, 29)`,
+	} {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetTitleFiles(ctx, "lib", "Frieren (2023)", []IndexFile{
+		{Path: "/m/Frieren (2023)/Season 2/Frieren - S02E01.mkv", Size: 1, Modified: at, ItemID: "ep29", SourceID: "v", AddedAt: at},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.SeriesOfTVDB(ctx, "424536"); got != "209867" || err != nil {
+		t.Errorf("by TVDB: %q %v", got, err)
+	}
+	if got, err := s.SeriesOfTVDB(ctx, "88"); got != "" || err != nil {
+		t.Errorf("not in the libraries: %q %v", got, err)
+	}
+	files, err := s.EpisodeFiles(ctx, "209867")
+	if err != nil || len(files) != 1 || files[0].Season != 1 || files[0].Title != "Frieren (2023)" {
+		t.Errorf("files: %+v %v", files, err)
+	}
+}

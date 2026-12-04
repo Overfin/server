@@ -1,11 +1,15 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/C0PT3R/reelid/analyse"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -13,30 +17,93 @@ import (
 const maxDepartures = 500
 
 // departureJSON is a title an app plans to remove: a film, a season (with
-// its number) or a whole series, by TMDB ID; in the answer, with the date
-// it's held until when someone wants it.
+// its number) or a whole series, by TMDB ID; a series or a season by TVDB
+// ID too, the season then numbered as its files are (TVDB's, Sonarr's);
+// in the answer, with the date it's held until when someone wants it.
 type departureJSON struct {
 	Kind      string `json:"kind"`
-	TMDB      string `json:"tmdbId"`
+	TMDB      string `json:"tmdbId,omitempty"`
+	TVDB      string `json:"tvdbId,omitempty"`
 	Season    *int   `json:"season,omitempty"`
 	HoldUntil string `json:"holdUntil,omitempty"`
 }
 
-// key is the title's key; false when it isn't one.
-func (d departureJSON) key() (string, bool) {
-	n, err := strconv.Atoi(d.TMDB)
-	if err != nil || n < 1 || strconv.Itoa(n) != d.TMDB {
-		return "", false
+// anID says whether s is an ID: a positive number, written plainly.
+func anID(s string) bool {
+	n, err := strconv.Atoi(s)
+	return err == nil && n >= 1 && strconv.Itoa(n) == s
+}
+
+// valid says whether the title is one: by one ID, of the right kind.
+func (d departureJSON) valid() bool {
+	if (d.TMDB == "") == (d.TVDB == "") || d.TMDB != "" && !anID(d.TMDB) || d.TVDB != "" && !anID(d.TVDB) {
+		return false
+	}
+	switch d.Kind {
+	case "movie":
+		return d.Season == nil && d.TVDB == ""
+	case "series":
+		return d.Season == nil
+	case "season":
+		return d.Season != nil && *d.Season >= 0 && *d.Season <= 9999
+	}
+	return false
+}
+
+// keys are the title's keys: one for a film, a series or a season by TMDB
+// ID; for a season by TVDB ID, the seasons (TMDB's) its files' episodes
+// are in, the files named in TVDB's numbering (Frieren's S02 is TMDB's
+// season 1, its episodes 29 to 38); none when the libraries don't have it.
+func (p *Panel) keys(ctx context.Context, d departureJSON) ([]string, error) {
+	tmdb := d.TMDB
+	if d.TVDB != "" {
+		var err error
+		if tmdb, err = p.Store.SeriesOfTVDB(ctx, d.TVDB); err != nil || tmdb == "" {
+			return nil, err
+		}
 	}
 	switch {
-	case d.Kind == "movie" && d.Season == nil:
-		return "movie/tmdb/" + d.TMDB, true
-	case d.Kind == "series" && d.Season == nil:
-		return "series/tmdb/" + d.TMDB, true
-	case d.Kind == "season" && d.Season != nil && *d.Season >= 0 && *d.Season <= 9999:
-		return "series/tmdb/" + d.TMDB + "/s" + strconv.Itoa(*d.Season), true
+	case d.Kind == "movie":
+		return []string{"movie/tmdb/" + tmdb}, nil
+	case d.Kind == "series":
+		return []string{"series/tmdb/" + tmdb}, nil
+	case d.TVDB == "":
+		return []string{"series/tmdb/" + tmdb + "/s" + strconv.Itoa(*d.Season)}, nil
 	}
-	return "", false
+	files, err := p.Store.EpisodeFiles(ctx, tmdb)
+	if err != nil {
+		return nil, err
+	}
+	return seasonsOfFiles(tmdb, files, *d.Season), nil
+}
+
+// seasonsOfFiles are the keys of the seasons (TMDB's) holding the files
+// named in season n: each file's season as its name says it (reelid's
+// reading).
+func seasonsOfFiles(tmdb string, files []store.EpisodeFile, n int) []string {
+	entries := make([]analyse.Entry, 0, len(files))
+	tmdbSeason := map[string]int{}
+	for _, f := range files {
+		rel := f.Path
+		if i := strings.Index(f.Path, "/"+f.Title+"/"); i >= 0 {
+			rel = f.Path[i+1:]
+		}
+		entries = append(entries, analyse.Entry{Path: rel, Size: 1})
+		tmdbSeason[rel] = f.Season
+	}
+	seen := map[int]bool{}
+	var keys []string
+	for _, t := range analyse.Analyse(entries).Titles {
+		for _, v := range t.Videos {
+			s, ok := tmdbSeason[v.Path]
+			if v.Season == n && ok && !seen[s] {
+				seen[s] = true
+				keys = append(keys, "series/tmdb/"+tmdb+"/s"+strconv.Itoa(s))
+			}
+		}
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 // appDepartures (POST /apps/v1/departures, history scope): an app that
@@ -58,14 +125,22 @@ func (p *Panel) appDepartures(w http.ResponseWriter, r *http.Request) {
 		invalid(w, "titles: at most 500 films, seasons or series")
 		return
 	}
-	keys := make([]string, 0, len(req.Titles))
 	for _, t := range req.Titles {
-		key, ok := t.key()
-		if !ok || t.HoldUntil != "" {
-			invalid(w, "kind: movie or series by tmdbId, or season with its number")
+		if !t.valid() || t.HoldUntil != "" {
+			invalid(w, "kind: movie by tmdbId, series by tmdbId or tvdbId, or season with its number")
 			return
 		}
-		keys = append(keys, key)
+	}
+	titleKeys := make([][]string, len(req.Titles))
+	var keys []string
+	for i, t := range req.Titles {
+		k, err := p.keys(r.Context(), t)
+		if err != nil {
+			p.fail(w, "reading the titles", err)
+			return
+		}
+		titleKeys[i] = k
+		keys = append(keys, k...)
 	}
 	var interests []store.ProfileTitle
 	if p.Interests != nil {
@@ -89,8 +164,15 @@ func (p *Panel) appDepartures(w http.ResponseWriter, r *http.Request) {
 		Titles []departureJSON `json:"titles"`
 	}{Titles: make([]departureJSON, 0, len(req.Titles))}
 	for i, t := range req.Titles {
-		if at, ok := held[keys[i]]; ok {
-			t.HoldUntil = at.UTC().Format(time.RFC3339)
+		// Held while any of its seasons is, until the last of them may go.
+		var until time.Time
+		for _, k := range titleKeys[i] {
+			if at, ok := held[k]; ok && at.After(until) {
+				until = at
+			}
+		}
+		if !until.IsZero() {
+			t.HoldUntil = until.UTC().Format(time.RFC3339)
 		}
 		out.Titles = append(out.Titles, t)
 	}
