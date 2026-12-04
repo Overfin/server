@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 )
@@ -69,19 +68,7 @@ func (s *Store) RemoveMediaLibrary(ctx context.Context, id string) error {
 	return nil
 }
 
-// LibrariesPending says Overfin's libraries still wait for their folders,
-// copied once from Jellyfin (migration 149).
-func (s *Store) LibrariesPending(ctx context.Context) (bool, error) {
-	var v []byte
-	err := s.read.QueryRowContext(ctx, `SELECT value FROM meta WHERE name = 'libraries-folders'`).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return string(v) == "pending", err
-}
-
-// SetMediaLibraries replaces Overfin's libraries with libs, in order, and
-// notes that their folders are known: the copy from Jellyfin, done once.
+// SetMediaLibraries replaces Overfin's libraries with libs, in order.
 // What names a library that goes (profiles, categories, offers) is left
 // as it is, as when a library is removed.
 func (s *Store) SetMediaLibraries(ctx context.Context, libs []MediaLibrary) error {
@@ -105,10 +92,6 @@ func (s *Store) SetMediaLibraries(ctx context.Context, libs []MediaLibrary) erro
 			l.ID, l.Name, l.Kind, string(folders), i); err != nil {
 			return err
 		}
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO meta (name, value) VALUES ('libraries-folders', CAST('done' AS BLOB))
-		ON CONFLICT (name) DO UPDATE SET value = excluded.value`); err != nil {
-		return err
 	}
 	return tx.Commit()
 }
