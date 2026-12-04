@@ -1,4 +1,4 @@
-// Package ratings keeps Overfin's own content ratings, from TMDB: each
+// Package ratings keeps Overfin's content ratings, from TMDB: each
 // country's scales of certifications, and the certifications of every
 // title in the library or in discovery, in Overfin's database, refreshed
 // in the background. Kids profiles are held to them (SECURITY.md rule 41).

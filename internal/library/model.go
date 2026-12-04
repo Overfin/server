@@ -1,4 +1,4 @@
-// Package library translates Jellyfin's items into Overfin's own data model,
+// Package library translates the index's items into Overfin's data model,
 // as defined in the API specification. Only fields the model defines are
 // ever produced; text is cleaned to plain text (SECURITY.md rule 15) and IDs
 // are validated before they become Overfin IDs (rule 2).
@@ -17,7 +17,7 @@ const maxName = 300
 
 // ---- IDs --------------------------------------------------------------------
 
-// ID prefixes for library objects. They wrap Jellyfin's own IDs, so no
+// ID prefixes for library objects. They wrap the index's IDs, so no
 // mapping table is needed (and none can drift).
 const (
 	ItemPrefix    = "item_"
@@ -26,18 +26,18 @@ const (
 
 var hex32 = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
-// wrap validates a Jellyfin ID and gives it an Overfin prefix. It returns ""
-// for an invalid ID, which callers treat as "skip this".
-func wrap(prefix, jellyfinID string) string {
-	id, err := media.NormalizeID(jellyfinID)
+// wrap validates an index ID and gives it its prefix. It returns "" for
+// an invalid ID, which callers treat as "skip this".
+func wrap(prefix, raw string) string {
+	id, err := media.NormalizeID(raw)
 	if err != nil {
 		return ""
 	}
 	return prefix + id
 }
 
-// Unwrap checks an Overfin ID of the given prefix and returns the Jellyfin ID
-// inside it.
+// Unwrap checks an Overfin ID of the given prefix and returns the index's
+// ID inside it.
 func Unwrap(prefix, id string) (string, bool) {
 	rest, ok := strings.CutPrefix(id, prefix)
 	if !ok || !hex32.MatchString(rest) {
@@ -48,19 +48,19 @@ func Unwrap(prefix, id string) (string, bool) {
 
 // ---- Kinds ------------------------------------------------------------------
 
-// kinds maps Jellyfin's item types to the kinds a listing can ask for
+// kinds maps the index's item types to the kinds a listing can ask for
 // (GET /titles' kind: films and series). Other types are never listed.
 var kinds = map[string]string{
 	"Movie":  "movie",
 	"Series": "series",
 }
 
-// JellyfinTypes returns the Jellyfin types for an Overfin kind.
-func JellyfinTypes(kind string) []string {
+// ItemTypes returns the index's item types for a kind.
+func ItemTypes(kind string) []string {
 	var out []string
-	for jf, k := range kinds {
+	for t, k := range kinds {
 		if k == kind {
-			out = append(out, jf)
+			out = append(out, t)
 		}
 	}
 	return out
@@ -93,8 +93,7 @@ type UserState struct {
 	UnplayedCount *int   `json:"unplayedCount,omitempty"`
 }
 
-// Library is a library as the menu shows it: no image (Jellyfin's own
-// library images aren't used).
+// Library is a library as the menu shows it: no image.
 type Library struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -103,7 +102,8 @@ type Library struct {
 
 // ---- Translation ------------------------------------------------------------
 
-// LibraryOf translates one of Jellyfin's user views into a library.
+// LibraryOf translates one of the index's libraries (Store.Libraries)
+// into a library.
 func LibraryOf(r *media.RawItem) (Library, bool) {
 	id := wrap(LibraryPrefix, r.Id)
 	if id == "" {
@@ -114,8 +114,8 @@ func LibraryOf(r *media.RawItem) (Library, bool) {
 
 // PeerLibraryOf is a library taken from a paired server (ROADMAP.md
 // milestone 6) as the menu shows it, by its ID on this server's site (32
-// hex digits, as ours), its name here and its kind as Jellyfin's
-// collection types.
+// hex digits, as ours), its name here and its kind as a collection type
+// (movies, tvshows).
 func PeerLibraryOf(id, name, collectionType string) (Library, bool) {
 	w := wrap(LibraryPrefix, id)
 	if w == "" {

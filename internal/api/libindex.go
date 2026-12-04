@@ -9,21 +9,19 @@ import (
 	"github.com/overfin/server/internal/store"
 )
 
-// Library listings answered from the catalog's index, which is faster than
-// asking Jellyfin to list and count each time. What the profile may see is
-// Overfin's own rule (its access; Jellyfin sees one account, rule 4): the
-// index keeps only that, and the total counts only that (rule 43).
+// Library listings answered from the catalog's index. What the profile
+// may see is its access: the index keeps only that, and the total counts
+// only that (rule 43).
 //
-// What the index can't answer goes to Jellyfin as before: personal
-// filters and last played before the profile's data is Overfin's, and item
-// kinds it doesn't index (music, books…). A limited profile's listings
-// keep only what it may see, and their totals are Overfin's own count.
+// What the index can't answer is refused: item kinds it doesn't index
+// (music, books…), and sorts it doesn't have. A limited profile's
+// listings keep only what it may see, and their totals count only that.
 
 var indexKinds = []string{"movie", "series"}
 
 // indexQuery is the listing as the index answers it, when it can.
-// imported says whether the profile's own data is Overfin's yet (else
-// personal filters go to Jellyfin).
+// imported says whether the profile's data is in Overfin yet (without
+// it, personal filters aren't answered); the listing always passes true.
 func indexQuery(q url.Values, imported bool) (store.ListQuery, bool) {
 	// What the profile did is Overfin's once its data is imported.
 	personal := q.Has("played") || q.Has("favorite") || q.Has("inProgress") || q.Get("sort") == "lastPlayed"

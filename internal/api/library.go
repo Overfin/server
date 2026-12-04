@@ -168,8 +168,7 @@ func (l Library) libraries(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, map[string]any{"items": out})
 }
 
-// libraryItems are the libraries, as the index last read them; from
-// Jellyfin itself only before the index's first read.
+// libraryItems are the libraries, as the index last read them.
 func (l Library) libraryItems(ctx context.Context) ([]media.RawItem, error) {
 	return libraryItems(ctx, l.Provisioner.Store)
 }
@@ -358,7 +357,7 @@ func parseKinds(kinds []string) ([]string, bool) {
 	}
 	var types []string
 	for _, k := range kinds {
-		t := library.JellyfinTypes(k)
+		t := library.ItemTypes(k)
 		if len(t) == 0 {
 			return nil, false
 		}

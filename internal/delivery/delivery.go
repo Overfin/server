@@ -1,15 +1,14 @@
 // Package delivery carries out what a play asks of a copy (MSFP playback
 // sections 2.2 and 2.7, Overfin's plan section 4.2): the file itself from
-// disk, a remux or a transcode made by a Maker (Overfin's own ffmpeg,
-// OwnMaker),
-// or the baseline, each stream already within it left unchanged.
+// disk, a remux or a transcode made by a Maker (ffmpeg, FFmpegMaker), or
+// the baseline, each stream already within it left unchanged.
 //
 // One executor serves Overfin's own players and paired servers' alike.
 // It decides what is made (Plan), and only then, once the caller has
 // counted the playback (a stream, or a transcode when the video is
 // converted), makes it (Start), checks what was made against what was
 // asked (a difference is a refusal, never a silent re-encode), and writes
-// Overfin's own master playlist. It never takes a path, a URL or a
+// Overfin's master playlist. It never takes a path, a URL or a
 // command from a request: only closed values and registry tokens.
 package delivery
 
@@ -35,7 +34,7 @@ const (
 	SegmentsMP4 = "mp4"
 )
 
-// Maker makes remuxes and transcodes: Overfin's own ffmpeg (OwnMaker).
+// Maker makes remuxes and transcodes: ffmpeg (FFmpegMaker).
 // A Maker takes only IDs and closed values (Order) and answers IDs,
 // closed values and the media playlist it made, never a path.
 type Maker interface {
@@ -78,14 +77,14 @@ func (e Encoders) Wire() wire.Encoders {
 	return w
 }
 
-// Order is a remux or a transcode as a Maker is asked for it: Jellyfin's
+// Order is a remux or a transcode as a Maker is asked for it: the index's
 // version (item and source IDs, never leaving Overfin), the segments, the
 // picture (copied, or converted to a codec, a height, a bitrate, tone
-// mapped or not) and the audio stream (Jellyfin's index; copied, or
+// mapped or not) and the audio stream (its index in the file; copied, or
 // converted to a codec and channels), and where to start.
 type Order struct {
 	ItemID, SourceID string
-	// Copy is the copy ordered, for Overfin's own Maker (its file, its
+	// Copy is the copy ordered, for the Maker (its file, its
 	// streams, its keyframes); never sent anywhere.
 	Copy     store.IndexedCopy
 	Segments string
@@ -98,8 +97,8 @@ type Order struct {
 // hevc, av1), at most MaxHeight lines (the copy's own when lower) and
 // MaxBitrate bits a second, ToneMap mapping an HDR picture to SDR.
 // HeightAsked is whether the player or peer asked that height: when it
-// asked only a bitrate, Jellyfin's own size for that bitrate is taken,
-// so a lower picture than MaxHeight is what was asked.
+// asked only a bitrate, a picture lower than MaxHeight is what was
+// asked.
 type VideoOrder struct {
 	Copy        bool
 	Codec       string
@@ -109,8 +108,8 @@ type VideoOrder struct {
 	HeightAsked bool
 }
 
-// AudioOrder is an order's audio: Jellyfin's index of the stream, Copy,
-// or converted to Codec with at most Channels channels.
+// AudioOrder is an order's audio: the stream's index in the file (the
+// copy's map), Copy, or converted to Codec with at most Channels channels.
 type AudioOrder struct {
 	Index    int
 	Copy     bool

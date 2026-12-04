@@ -85,10 +85,9 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 
 10. Overfin fetches no absolute URL found in upstream data. From TMDB it
     takes only image paths in a strict format, fetched from TMDB's own
-    image host. A delivery's media playlist, which Overfin's own Maker
-    writes, is read under the version's one playlist path that Overfin
-    builds itself (`/Videos/{item}/main.m3u8`), its segment addresses held
-    to fixed patterns.
+    image host. A delivery's media playlist, which the Maker writes,
+    names its segments by number only (`<n>.mp4`, `-1.mp4` for the
+    initialization segment): any other address refuses it.
 11. Only files play: a copy is read, and played, only from a file inside a
     library folder that passes rule 78's checks and sniffs to a type
     that is probed (rule 141). `.strm` files never get a copy, so they

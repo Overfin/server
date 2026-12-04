@@ -61,7 +61,7 @@ func (f *fakeMaker) Clear(context.Context) error {
 // asked (the fixtures' copies are taller), the bitrate asked.
 func exactly(o Order) *Made {
 	m := &Made{ID: strings.Repeat("a", 32),
-		Playlist: []byte("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6.0,\nhls1/main/0.ts\n#EXT-X-ENDLIST\n")}
+		Playlist: []byte("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6.0,\n0.ts\n#EXT-X-ENDLIST\n")}
 	if v := o.Video; v != nil && !v.Copy {
 		m.Height, m.Width, m.VideoBitrate = v.MaxHeight, v.MaxHeight*16/9, v.MaxBitrate
 	}
@@ -253,9 +253,9 @@ func TestPlanRefusals(t *testing.T) {
 	refusedWith(t, err, 503, "encoders-unknown")
 }
 
-// A player asking only a bitrate (a lower quality) takes Jellyfin's own
-// size for it: a picture lower than the copy's isn't a difference.
-func TestBitrateOnlyTakesJellyfinsSize(t *testing.T) {
+// A player asking only a bitrate (a lower quality) may get a picture
+// lower than the copy's: that isn't a difference.
+func TestBitrateOnlyTakesALowerSize(t *testing.T) {
 	ctx := context.Background()
 	m := &fakeMaker{enc: allEncoders}
 	e := &Executor{Maker: m}
@@ -263,7 +263,7 @@ func TestBitrateOnlyTakesJellyfinsSize(t *testing.T) {
 		Transcode: &wire.TranscodeTargets{VideoCodec: "h264", MaxBitrateKbps: 1000}}}
 	m.made = func(o Order) *Made {
 		made := exactly(o)
-		made.Height, made.Width = 720, 1280 // Jellyfin's size for 1 Mbit/s
+		made.Height, made.Width = 720, 1280 // a lower size for 1 Mbit/s
 		return made
 	}
 	if _, err := e.Start(ctx, plan(t, e, sdrCopy(), ask)); err != nil {

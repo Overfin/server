@@ -1,7 +1,7 @@
 <!-- Metadata: every film and series with the TMDB title it's taken for,
      those that may be wrong first and why. A title opens in a window: its
      identification (fixed by picking the right one on TMDB, confirmed by
-     keeping its own, or given back to Jellyfin's), and its texts and
+     keeping its own, or given back to Overfin's match), and its texts and
      artwork, changed over TMDB's. -->
 <script lang="ts">
   import { PageHead, Badge, Notice, Loading } from '@overfin/ui';
@@ -46,7 +46,7 @@
   load();
 </script>
 
-<PageHead title="Metadata" description={'Each film and series, as the TMDB title Jellyfin matched it to; those that may be wrong come first, with why. Open one to fix it, or to change its texts and artwork. Overfin keeps the changes: Jellyfin isn\'t changed, and its scans don\'t undo them.'} />
+<PageHead title="Metadata" description={'Each film and series, as the TMDB title Overfin matched it to; those that may be wrong come first, with why. Open one to fix it, or to change its texts and artwork. Overfin keeps the changes: its next walk of the files doesn\'t undo them.'} />
 
 {#if problem}
   <Notice warn>{problem}</Notice>

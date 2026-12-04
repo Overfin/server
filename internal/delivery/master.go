@@ -8,11 +8,10 @@ import (
 	"github.com/msfp-io/msfp-go/wire"
 )
 
-// Overfin writes its own master playlist (Jellyfin's is unusable: a wrong
-// BANDWIDTH, a fallback variant of its own, keys in its URIs): one
-// variant, MediaPlaylist, with what MSFP media section 3.1 and playback
-// section 2.7 ask of it: BANDWIDTH, CODECS, RESOLUTION, VIDEO-RANGE, and
-// SUPPLEMENTAL-CODECS when Dolby Vision is kept in fragmented MP4.
+// Overfin writes the master playlist itself: one variant, MediaPlaylist,
+// with what MSFP media section 3.1 and playback section 2.7 ask of it:
+// BANDWIDTH, CODECS, RESOLUTION, VIDEO-RANGE, and SUPPLEMENTAL-CODECS when
+// Dolby Vision is kept in fragmented MP4.
 
 // MediaPlaylist is the media playlist's neutral name in the master.
 const MediaPlaylist = "v0.m3u8"
@@ -87,7 +86,7 @@ func masterCodecs(c wire.Copy, audio string, o Order, m *Made) (codecs, suppleme
 }
 
 // madeVideoCodecs is a converted picture's codecs string, by its codec
-// and height: what Jellyfin's encoders write (8-bit, High or Main
+// and height: what FFmpegMaker's encoders write (8-bit, High or Main
 // profile), at the level the height calls for.
 func madeVideoCodecs(codec string, height int) string {
 	step := func(levels ...string) string {
@@ -111,8 +110,8 @@ func madeVideoCodecs(codec string, height int) string {
 }
 
 // madeAudioCodecs is the codecs string of audio, by its codec: the fixed
-// ones (wire.FixedAudioCodecs), and for AAC, MP3 and DTS those Jellyfin's
-// encoders write (LC, layer 3, the core), for a copied track whose own
+// ones (wire.FixedAudioCodecs), and for AAC, MP3 and DTS those
+// FFmpegMaker's encoders write (LC, layer 3, the core), for a copied track whose own
 // isn't known too.
 func madeAudioCodecs(codec string) string {
 	if s := wire.FixedAudioCodecs(codec); s != "" {

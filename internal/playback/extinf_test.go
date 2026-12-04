@@ -11,14 +11,14 @@ import (
 // number refuses the playlist.
 func TestExtinfDurationOnly(t *testing.T) {
 	const head = "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:6\n"
-	seg := "hls1/main/0.ts\n#EXT-X-ENDLIST"
+	seg := "0.ts\n#EXT-X-ENDLIST"
 	for line, want := range map[string]string{
 		"#EXTINF:6.000000, nodesc":              "#EXTINF:6.000000,",
 		"#EXTINF:6,":                            "#EXTINF:6,",
 		"#EXTINF:6":                             "#EXTINF:6,",
 		"#EXTINF:4.5,uri=https://x.example.org": "#EXTINF:4.5,",
 	} {
-		r, err := RewriteVariant([]byte(head+line+"\n"+seg+"\n"), variantUp)
+		r, err := RewriteVariant([]byte(head + line + "\n" + seg + "\n"))
 		if err != nil {
 			t.Errorf("%q: %v", line, err)
 			continue
@@ -28,7 +28,7 @@ func TestExtinfDurationOnly(t *testing.T) {
 		}
 	}
 	for _, line := range []string{"#EXTINF://", "#EXTINF:https://x.example.org/a", "#EXTINF:", "#EXTINF:-1,", "#EXTINF:1e3,", "#EXTINF:six,"} {
-		if _, err := RewriteVariant([]byte(head+line+"\n"+seg+"\n"), variantUp); !errors.Is(err, ErrBadPlaylist) {
+		if _, err := RewriteVariant([]byte(head + line + "\n" + seg + "\n")); !errors.Is(err, ErrBadPlaylist) {
 			t.Errorf("%q: %v, want refused", line, err)
 		}
 	}

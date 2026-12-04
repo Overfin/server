@@ -22,7 +22,7 @@ func (m *memLibraries) check(folders []string) error {
 		case "/missing":
 			return Problem(f + " doesn't exist, as Overfin sees it.")
 		case "/broken":
-			return errors.New("jellyfin: HTTP 500")
+			return errors.New("disk I/O error")
 		}
 	}
 	return nil

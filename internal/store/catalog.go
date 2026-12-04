@@ -14,8 +14,6 @@ import (
 	"time"
 )
 
-// ---- Jellyfin service account ---------------------------------------------------
-
 // ---- Catalog --------------------------------------------------------------------
 
 // CatalogItem is one title of the library, as the catalog indexes it.
@@ -36,9 +34,6 @@ type CatalogItem struct {
 	IMDb          string
 	TVDB          string
 	Rating        string
-	PrimaryTag    string
-	BackdropTag   string
-	ThumbTag      string
 	// For listings: the library it's in (empty: unchanged), when it was
 	// added, its release date (YYYY-MM-DD) and its rating score.
 	LibraryID       string
@@ -62,9 +57,8 @@ type CatalogItem struct {
 }
 
 // copiesRead says, in PutCatalog's upsert, that the item has a copy read
-// from its file (catalog_copies): its languages are its copies', not
-// Jellyfin's, and its picture is known (only copies give it; the video
-// column, Jellyfin's picture named, is no longer written).
+// from its file (catalog_copies): its languages and its picture are its
+// copies' (only copies give them).
 const copiesRead = `EXISTS (SELECT 1 FROM catalog_copies c WHERE c.item_id = catalog_items.id AND c.minimal = 0 AND c.languages IS NOT NULL)`
 
 // rangeID is the index row of an episode n held by item, after its first:
@@ -87,19 +81,18 @@ func (s *Store) PutCatalog(ctx context.Context, items []CatalogItem, pass int64)
 	defer tx.Rollback()
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO catalog_items (id, kind, name, sort_name, year,
 		series_id, season_id, season_number, episode_number, tmdb, imdb, tvdb, rating,
-		primary_tag, backdrop_tag, thumb_tag, seen, library_id, added_at, premiere_date, community_rating,
-		folder_name, file_name, runtime_ms, jellyfin_tmdb, audio_languages, audio_tags, subtitle_tags, video, picture)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)
+		seen, library_id, added_at, premiere_date, community_rating,
+		folder_name, file_name, runtime_ms, matched_tmdb, audio_languages, audio_tags, subtitle_tags, picture)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
 		ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
 			sort_name = excluded.sort_name, year = excluded.year, series_id = excluded.series_id,
 			season_id = excluded.season_id, season_number = excluded.season_number,
 			episode_number = excluded.episode_number, tmdb = excluded.tmdb, imdb = excluded.imdb,
-			tvdb = excluded.tvdb, rating = excluded.rating, primary_tag = excluded.primary_tag,
-			backdrop_tag = excluded.backdrop_tag, thumb_tag = excluded.thumb_tag, seen = excluded.seen,
+			tvdb = excluded.tvdb, rating = excluded.rating, seen = excluded.seen,
 			library_id = coalesce(excluded.library_id, library_id), added_at = excluded.added_at,
 			premiere_date = excluded.premiere_date, community_rating = excluded.community_rating,
 			folder_name = excluded.folder_name, file_name = excluded.file_name, runtime_ms = excluded.runtime_ms,
-			jellyfin_tmdb = excluded.jellyfin_tmdb, video = excluded.video,
+			matched_tmdb = excluded.matched_tmdb,
 			audio_languages = CASE WHEN `+copiesRead+` THEN audio_languages ELSE excluded.audio_languages END,
 			audio_tags = CASE WHEN `+copiesRead+` THEN audio_tags ELSE excluded.audio_tags END,
 			subtitle_tags = CASE WHEN `+copiesRead+` THEN subtitle_tags ELSE excluded.subtitle_tags END,
@@ -131,7 +124,7 @@ func (s *Store) PutCatalog(ctx context.Context, items []CatalogItem, pass int64)
 		if _, err := stmt.ExecContext(ctx, it.ID, it.Kind, it.Name, it.SortName, nullInt(it.Year),
 			nullString(it.SeriesID), nullString(it.SeasonID), it.SeasonNumber, it.EpisodeNumber,
 			nullString(tmdb), nullString(it.IMDb), nullString(it.TVDB), it.Rating,
-			nullString(it.PrimaryTag), nullString(it.BackdropTag), nullString(it.ThumbTag), pass,
+			pass,
 			nullString(it.LibraryID), added, nullString(it.PremiereDate), it.CommunityRating,
 			nullString(it.FolderName), nullString(it.FileName), nullInt64(it.RuntimeMs), nullString(it.TMDB),
 			jsonList(it.AudioLanguages), jsonList(it.AudioTags), jsonList(it.SubtitleTags)); err != nil {
@@ -163,22 +156,21 @@ func (s *Store) PutCatalog(ctx context.Context, items []CatalogItem, pass int64)
 			for n := first; n <= last; n++ {
 				if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_items (id, kind, name, sort_name, year,
 						series_id, season_id, season_number, episode_number, tmdb, imdb, tvdb, rating,
-						primary_tag, backdrop_tag, thumb_tag, seen, library_id, added_at, premiere_date, community_rating,
-						folder_name, file_name, runtime_ms, jellyfin_tmdb, audio_languages, audio_tags, subtitle_tags, video, picture, range_of)
+						seen, library_id, added_at, premiere_date, community_rating,
+						folder_name, file_name, runtime_ms, matched_tmdb, audio_languages, audio_tags, subtitle_tags, picture, range_of)
 					SELECT ?, kind, name, sort_name, year, series_id, season_id, season_number, ?, tmdb, imdb, tvdb, rating,
-						primary_tag, backdrop_tag, thumb_tag, seen, library_id, added_at, premiere_date, community_rating,
-						folder_name, file_name, runtime_ms, jellyfin_tmdb, audio_languages, audio_tags, subtitle_tags, video, picture, id
+						seen, library_id, added_at, premiere_date, community_rating,
+						folder_name, file_name, runtime_ms, matched_tmdb, audio_languages, audio_tags, subtitle_tags, picture, id
 					FROM catalog_items WHERE id = ? AND true
 					ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, sort_name = excluded.sort_name,
 						year = excluded.year, series_id = excluded.series_id, season_id = excluded.season_id,
 						season_number = excluded.season_number, episode_number = excluded.episode_number, tmdb = excluded.tmdb,
-						imdb = excluded.imdb, tvdb = excluded.tvdb, rating = excluded.rating, primary_tag = excluded.primary_tag,
-						backdrop_tag = excluded.backdrop_tag, thumb_tag = excluded.thumb_tag, seen = excluded.seen,
+						imdb = excluded.imdb, tvdb = excluded.tvdb, rating = excluded.rating, seen = excluded.seen,
 						library_id = excluded.library_id, added_at = excluded.added_at, premiere_date = excluded.premiere_date,
 						community_rating = excluded.community_rating, folder_name = excluded.folder_name,
-						file_name = excluded.file_name, runtime_ms = excluded.runtime_ms, jellyfin_tmdb = excluded.jellyfin_tmdb,
+						file_name = excluded.file_name, runtime_ms = excluded.runtime_ms, matched_tmdb = excluded.matched_tmdb,
 						audio_languages = excluded.audio_languages, audio_tags = excluded.audio_tags,
-						subtitle_tags = excluded.subtitle_tags, video = excluded.video, picture = excluded.picture,
+						subtitle_tags = excluded.subtitle_tags, picture = excluded.picture,
 						range_of = excluded.range_of`,
 					rangeID(it.ID, n), n, it.ID); err != nil {
 					return err

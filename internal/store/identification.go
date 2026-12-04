@@ -20,10 +20,10 @@ type LibraryTitle struct {
 	Year                 int
 	FolderName, FileName string
 	RuntimeMs            int64
-	// TMDB is the TMDB ID it's taken for ("" for none); JellyfinTMDB,
-	// Jellyfin's; Overridden, an admin chose TMDB.
-	TMDB, JellyfinTMDB string
-	Overridden         bool
+	// TMDB is the TMDB ID it's taken for ("" for none); MatchedTMDB,
+	// the one Overfin's match gave it; Overridden, an admin chose TMDB.
+	TMDB, MatchedTMDB string
+	Overridden        bool
 	// Edited: an admin changed its TMDB title's texts or artwork.
 	Edited bool
 	// Unsure is Overfin's own match when it wasn't sure of it: why, and
@@ -45,10 +45,10 @@ type LibraryTitle struct {
 func (s *Store) LibraryTitles(ctx context.Context) ([]LibraryTitle, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT i.id, i.kind, coalesce(i.library_id, ''), i.name, coalesce(i.year, 0),
 			coalesce(i.folder_name, ''), coalesce(i.file_name, ''), coalesce(i.runtime_ms, 0),
-			coalesce(i.tmdb, ''), coalesce(i.jellyfin_tmdb, ''), EXISTS (`+fixesOf("i.id")+`),
+			coalesce(i.tmdb, ''), coalesce(i.matched_tmdb, ''), EXISTS (`+fixesOf("i.id")+`),
 			coalesce(t.name, ''), coalesce(t.year, 0), t.details,
 			EXISTS (SELECT 1 FROM title_edits e WHERE e.kind = i.kind AND e.tmdb = i.tmdb),
-			coalesce(m.source = 'overfin' AND NOT m.sure, 0), coalesce(m.reasons, '[]'), coalesce(m.candidates, '[]')
+			coalesce(NOT m.sure, 0), coalesce(m.reasons, '[]'), coalesce(m.candidates, '[]')
 		FROM catalog_items i
 		LEFT JOIN title_matches m ON m.item_id = i.id
 		LEFT JOIN catalog_titles t ON t.kind = i.kind AND t.tmdb = i.tmdb
@@ -70,7 +70,7 @@ func (s *Store) LibraryTitles(ctx context.Context) ([]LibraryTitle, error) {
 		var unsure bool
 		var reasons, candidates string
 		if err := rows.Scan(&t.ItemID, &t.Kind, &t.LibraryID, &t.Name, &t.Year, &t.FolderName, &t.FileName, &t.RuntimeMs,
-			&t.TMDB, &t.JellyfinTMDB, &t.Overridden, &t.TMDBName, &t.TMDBYear, &details, &t.Edited,
+			&t.TMDB, &t.MatchedTMDB, &t.Overridden, &t.TMDBName, &t.TMDBYear, &details, &t.Edited,
 			&unsure, &reasons, &candidates); err != nil {
 			rows.Close()
 			return nil, err

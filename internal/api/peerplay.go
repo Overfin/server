@@ -31,7 +31,7 @@ func (pb Playback) engine() *msfp.Engine {
 // source is where a title plays from: one of our copies, or a paired
 // server (what it sent of the title in theirs).
 type source struct {
-	item   string // a Jellyfin item here
+	item   string // an item of the index here
 	peer   string // a paired server's ID
 	theirs *store.PeerSource
 }

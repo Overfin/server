@@ -11,7 +11,7 @@ import (
 
 // named is what a folder or a file name says: a title, its year, and the
 // IDs it carries ("[tmdbid-949]", "[imdbid-tt0113277]", "[tvdbid-81189]",
-// as Jellyfin, Radarr and Sonarr write them).
+// as Radarr and Sonarr write them).
 type named struct {
 	name             string
 	year             int
@@ -111,12 +111,12 @@ var episodeMark = regexp.MustCompile(`(?i)(?:^|[\s._-])(?:s\d{1,4}[\s._-]?e\d{1,
 
 // Title is the name and year people see a film, a series or an episode by
 // while it isn't identified, read by Overfin from its folder's and its
-// file's names, never Jellyfin's: a film's from its folder when that
-// carries a year or an ID ("Heat (1995) [tmdbid-949]"), else from its
-// file ("Heat.1995.1080p.BluRay.mkv" in "Movies"), else its folder's
-// name; a series' from its folder; an episode's from what its file's name
-// says after its numbers ("Show.S01E02.The.Title.1080p.mkv": "The
-// Title"), with no year. A season has none: its number names it.
+// file's names: a film's from its folder when that carries a year or an ID
+// ("Heat (1995) [tmdbid-949]"), else from its file
+// ("Heat.1995.1080p.BluRay.mkv" in "Movies"), else its folder's name; a
+// series' from its folder; an episode's from what its file's name says
+// after its numbers ("Show.S01E02.The.Title.1080p.mkv": "The Title"), with
+// no year. A season has none: its number names it.
 func Title(kind, folder, file string) (name string, year int) {
 	switch kind {
 	case "movie":

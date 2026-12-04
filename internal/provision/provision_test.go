@@ -39,7 +39,7 @@ func TestFirstVisitProvisionsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// No Jellyfin user of its own: Overfin's one account serves everyone.
+	// Its first profile is the owner's.
 	if !prof.Owner || prof.Name != OwnerProfileName {
 		t.Errorf("owner profile = %+v", prof)
 	}

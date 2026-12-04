@@ -65,7 +65,7 @@ func TestTitleAvailability(t *testing.T) {
 	stA.PutCatalog(ctx, []store.CatalogItem{{ID: fmt.Sprintf("%032x", 9), Kind: "movie", Name: "Up", SortName: "up",
 		TMDB: "14160", LibraryID: "mine", AudioTags: []string{"en"}}}, 1)
 	stA.RefreshTitleKeys(ctx)
-	// A's own copy, read from its file: its picture (none from Jellyfin).
+	// A's own copy, its picture read from its file.
 	if err := stA.PutCopy(ctx, store.IndexedCopy{CopyID: fmt.Sprintf("v%026d", 9), ItemID: fmt.Sprintf("%032x", 9),
 		SourceID: fmt.Sprintf("%032x", 9), Fingerprint: "x1-9", ETag: fmt.Sprintf("etag%018d", 9), Size: 1000, Parts: 1,
 		Streams: map[string]int{"v": 0, "a1": 1}, Languages: &store.CopyLanguages{AudioLanguages: []string{"en"}, Audio: []string{"en"}},

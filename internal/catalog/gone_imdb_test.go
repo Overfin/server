@@ -52,8 +52,8 @@ func openGoneStore(t *testing.T) *store.Store {
 }
 
 // The title that took over is found by the retired title's own IMDb ID,
-// never by the file's: an admin's fix to Dune (2021), on a file Jellyfin
-// took for Dune (1984), moves to 2021's new ID, never to 1984. With no
+// never by the file's: an admin's fix to Dune (2021), on a file matched
+// to Dune (1984), moves to 2021's new ID, never to 1984. With no
 // IMDb ID kept for the retired title, the fix stays where it was.
 func TestRetireByTheTitlesOwnIMDb(t *testing.T) {
 	st := openGoneStore(t)

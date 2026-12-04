@@ -33,7 +33,7 @@ const workerEnv = "OVERFIN_IMAGE_WORKER"
 const (
 	workerMemory  = 1 << 30
 	workerTimeout = 30 * time.Second
-	maxRaw        = 64 << 20 // an image sent to a worker (jellyfin.MaxImageBytes and uploads are smaller)
+	maxRaw        = 64 << 20 // an image sent to a worker (media.MaxImageBytes and uploads are smaller)
 	maxWidths     = 16
 )
 
@@ -257,9 +257,9 @@ func Workers(n int, logger *slog.Logger) (*Pool, error) {
 
 func (p *Pool) start() (*worker, error) {
 	cmd := exec.Command(p.program)
-	// Nothing of the backend's environment (its secret key, Jellyfin's
-	// admin key, TMDB's token…): a worker needs none of it, so a picture
-	// that took one over finds none there.
+	// Nothing of the backend's environment (its secret key, TMDB's
+	// token…): a worker needs none of it, so a picture that took one over
+	// finds none there.
 	cmd.Env = append([]string{workerEnv + "=1"}, p.env...)
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}

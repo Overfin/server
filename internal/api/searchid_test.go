@@ -108,7 +108,7 @@ func TestSearchByID(t *testing.T) {
 		return s
 	}
 
-	// The library's film, known by its IMDb ID as Jellyfin has it: found
+	// The library's film, known by its IMDb ID as the index has it: found
 	// here, TMDB not asked.
 	st.PutCatalog(ctx, []store.CatalogItem{{ID: fmt.Sprintf("%032x", 1), Kind: "movie", Name: "Metropolis", SortName: "m",
 		TMDB: "19", IMDb: "tt0017136"}}, 1)

@@ -77,8 +77,7 @@ func TestProfilesAndSwitching(t *testing.T) {
 		}
 	}
 
-	// Switch: the partner has no Jellyfin user of its own, and the
-	// libraries are Overfin's (Jellyfin isn't asked).
+	// Switch to the partner, which then lists the libraries.
 	if code, body := post(t, srv, "/api/v1/profiles/"+partner.ID+"/activate", `{}`); code != 200 {
 		t.Fatalf("activate: %d %s", code, body)
 	}
@@ -140,7 +139,7 @@ func TestKidsProfiles(t *testing.T) {
 	}
 	var kid struct{ ID string }
 	json.Unmarshal([]byte(body), &kid)
-	// Overfin holds it to its age: it has no Jellyfin user to limit.
+	// Overfin holds it to its age (Library.access).
 
 	// The owner's PIN guards limits once the owner has one.
 	if code, body := put(t, srv, "PUT", "/api/v1/profiles/"+ownerID(t, srv)+"/pin", `{"pin":"1234"}`); code != 204 {

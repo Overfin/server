@@ -479,7 +479,7 @@ func TestPeerRefusalsToldApart(t *testing.T) {
 	}
 }
 
-// A copy of several files (Jellyfin's stacked parts) is one copy in MSFP,
+// A copy of several files (stacked parts) is one copy in MSFP,
 // to be served whole; B can't serve it as one, so it isn't offered: a
 // film B holds only so has no copy on A.
 func TestPeerCopyOfSeveralParts(t *testing.T) {

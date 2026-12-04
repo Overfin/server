@@ -29,8 +29,8 @@ servers. The apps hold the experience, and nothing else.
   until it's used needs no switch, and an outside service is on once it's
   configured.
 - **Overfin on its own.** Overfin owns people and plays the media itself:
-  it walks the libraries, probes the files and converts them with its own
-  ffmpeg (jellyfin-ffmpeg).
+  it walks the libraries, probes the files and converts them with ffmpeg
+  (jellyfin-ffmpeg, in the backend's image).
 - **No Seerr (since 2026-11-24).** Seerr lists libraries only through a
   media server, and Overfin used it only to request titles, which the
   wishlists do. TMDB, with the operator's own token, is the only source of
@@ -68,54 +68,45 @@ servers. The apps hold the experience, and nothing else.
 - Storage (SQLite, pure Go): accounts, profiles and sessions, with upstream
   tokens sealed (AES-256-GCM, bound to their row) and session tokens stored
   only as hashes; embedded migrations.
-- Jellyfin 12 adapter: user creation, policy lock-down, login; no redirects,
-  bounded responses, validated IDs.
-- Provisioning on first visit (`GET /api/v1/me`): opaque Jellyfin users with
-  locked-down policies, required group, rate limit, rollback on failure.
+- Provisioning on first visit (`GET /api/v1/me`): the account and its
+  owner profile, required group, rate limit.
 - Same-origin requests only, and JSON for every change (CSRF protection).
-- Adopting an existing Jellyfin account by its password (`POST /me/claim`),
-  off by default: administrators refused, attempts limited.
 - Library browsing: libraries, item queries with filters and signed cursors,
-  item details, resume, next up and latest, translated into Overfin's own
-  model with plain-text metadata.
+  item details, resume, next up and latest, in Overfin's model with
+  plain-text metadata.
 - Image pipeline: per-profile access checks (also for cached images),
   header-checked dimensions, decoding limited to JPEG and PNG, re-encoding
   that strips all metadata, bounded memory cache and concurrency.
 - Repeatable random order: `sort=random` with a seed, shuffled by Overfin so
   pages never overlap and a reload shows the same order.
-- Starting playback (`POST /playback`): capabilities translated into a
-  Jellyfin device profile, the direct/remux/transcode decision, stream
-  tickets, tracks, versions and skip markers; remote sources and unexpected
-  upstream URLs refused.
-- Streaming: direct play with seeking (Range), HLS playlists parsed and
-  rewritten so no Jellyfin URL or token reaches the client, segments
-  mapped back server-side, subtitles rebuilt as plain WebVTT; tickets work
-  only for the profile that started the playback.
+- Starting playback (`POST /playback`): the player's capabilities matched
+  against the copy's streams, the direct/remux/transcode decision, stream
+  tickets, tracks, versions and skip markers.
+- Streaming: direct play with seeking (Range), HLS made by ffmpeg with
+  Overfin's master playlist, so no path reaches the client, subtitles
+  rebuilt as plain WebVTT; tickets work only for the profile that started
+  the playback.
 - Version names replaced by neutral descriptions (rule 77).
-- Playback lifecycle: progress reported to Jellyfin, stop that ends the
-  transcode, idle playbacks ended after two minutes by a janitor, stream
+- Playback lifecycle: progress recorded, stop that ends the transcode, idle
+  playbacks ended after two minutes by a janitor, stream
   limits that replace the account's oldest playback (or refuse), a total
   transcode limit, and restoring the current playback after a reload.
 - Sessions and profiles: an Overfin session cookie per device, honored only
-  for the account it was created for; additional (standard) profiles with
-  their own Jellyfin users; "Who's watching?" switching; session listing,
+  for the account it was created for; additional (standard) profiles;
+  "Who's watching?" switching; session listing,
   ending and logout; stream tickets bound to their session.
 
 ## Milestone 1: a real site, end to end (done)
 
-The first goal is one complete website running on Overfin against a real
-Jellyfin server, using only the public API.
+The first goal is one complete website running on Overfin, using only the
+public API.
 
 1. ~~Configuration reload without restart.~~ Done: SIGHUP.
-2. ~~Adoption extras.~~ Done: claiming is a one-way move by default
-   (opaque name, lock-down, new password), or "link" for a transition, moved
-   later (now from migration's tab). No matching by name or email: only the
-   username and password prove an account.
-3. ~~Kids profiles (rating ceilings enforced by Jellyfin) and PINs.~~ Done.
-4. ~~Step-up for destructive actions.~~ Done, over OpenID Connect: changing
+2. ~~Kids profiles and PINs.~~ Done.
+3. ~~Step-up for destructive actions.~~ Done, over OpenID Connect: changing
    and removing PINs, deleting profiles and accounts, downloading your data,
    and lifting PIN locks; the PIN lock threshold is a setting.
-5. ~~A minimal demo site in plain HTML and JavaScript.~~ Done; it has
+4. ~~A minimal demo site in plain HTML and JavaScript.~~ Done; it has
    since become overfin-web ([its own repository](https://github.com/overfin/web)).
 
 ## The core and its features
@@ -123,8 +114,8 @@ Jellyfin server, using only the public API.
 Overfin is one program: a **core** that stays the security boundary (the
 server and its guards, identity, sessions and step-up, accounts and
 profiles, access to the media backend as a profile), and **features** on top
-(library, playback, watchlist, invites, migration, later the catalog and
-requests). Everything is built in: nothing is added or loaded while
+(library, playback, watchlist, invites, later the catalog and requests).
+Everything is built in: nothing is added or loaded while
 running. Pluggable modules that others could write, with custom builds, were
 the plan for a while and were dropped: every Overfin offers the same
 features, so every app can count on them.
@@ -135,34 +126,20 @@ features, so every app can count on them.
    logging, and a hook for the data export. Since: control panel tabs and
    routes, settings, account gates, visitor routes, setup offers and
    invitation links.
-2. ~~The watchlist on it, as the pilot~~; then migration and invites.
+2. ~~The watchlist on it, as the pilot~~; then invites.
    Library and playback stay in the core.
 3. ~~Everything built in~~ Done: no custom builds and no public module
    contract anymore. Library, playback, the watchlist and invites are
-   always on; migration is switched in the control panel.
-
-**Media backends behind an interface.** The backend becomes an interface written in
-terms of what Overfin needs, with each backend declaring what it can do;
-Overfin fails closed (a backend that can't enforce a rating ceiling offers
-no kids profiles). Jellyfin 12 is extracted as the first implementation, the
-Jellyfin 10.11 adapter proves the interface isn't shaped like one backend,
-and Emby, Jellyfin's parent with a close API, may follow. **Overfin stays
-over Jellyfin**: Jellyfin first, Emby secondarily, no other media servers
-(Plex and the like are out of scope). Later, **several backends at once**
-(several Jellyfin or Emby servers): one Overfin account on each (milestone 4), merged listings (the same
-title recognized across servers by its TMDB or IMDb ID), limits counted
-across all. Item IDs are ready for it: `item_<id>` means the default
-backend, and any other backend's IDs will name it (`item_<backend>_<id>`), so
-nothing stored today ever breaks.
+   always on.
 
 **The core has authority over features**, like a kernel: a feature talks
 only to the core (never to another feature, the media server or the core's
-data), and what several features need becomes a core service. **Overfin's own
+data), and what several features need becomes a core service. **Overfin's
 catalog** of titles (stable TMDB or IMDb IDs, metadata, ratings normalized
 through TMDB's certifications for the operator's country) is the first such
 service: kids limits, the TMDB catalog, requests, the watchlist's
-titles not in the library and federation all rest on it, fed by Jellyfin's
-data and enriched by TMDB when the operator gives a key. ~~A database per
+titles not in the library and federation all rest on it, fed by the
+library index and by TMDB when the operator gives a key. ~~A database per
 feature~~ Done: each one on the contract has its own SQLite file, so it
 only ever sees its own tables and reaches the core's data through its host;
 the core tells them of deleted profiles and accounts (`feature.Forgetter`),
@@ -176,9 +153,9 @@ gets (see "Wishlists, replacing requests" below).
 
 ## Milestone 2: administration (done)
 
-**Overfin's own control panel**, built in and the same for every operator:
-the place to run an instance without Jellyfin's dashboard, where Overfin's
-users only appear under pseudonyms. It's served on its own listener, never on
+**Overfin's control panel**, built in and the same for every operator:
+the place to run an instance, where Overfin's users only appear under
+pseudonyms. It's served on its own listener, never on
 the internet (SECURITY.md rule 83), and only answers private addresses.
 Browsers keep its login cookie only over HTTPS or on `localhost`, so without
 a certificate it's reached through an SSH tunnel (`http://localhost:…`);
@@ -189,7 +166,7 @@ through the identity provider went), and stays signed in while active (30
 idle minutes end it).
 
 **Settings move to the panel.** The configuration file keeps only what
-Overfin needs to start (listen addresses, Jellyfin, the database, the
+Overfin needs to start (listen addresses, the database, the
 identity provider, the admin listener; secrets stay in the environment).
 Every feature (features and their settings, limits, account deletion,
 PIN attempts, and later invites, catalog, requests) lives in
@@ -198,8 +175,8 @@ Everything is off by default.
 
 1. ~~The admin listener and panel: sign-in, the admin group, and the
    feature settings.~~ Done.
-2. ~~Users: every account with its profiles; disable, re-enable, delete
-   (with their Jellyfin users), account expiry, per-account limits,
+2. ~~Users: every account with its profiles; disable, re-enable, delete,
+   account expiry, per-account limits,
    PIN-lock resets, sessions.~~ Done, with labels; real names come with a
    connector.
 2c. ~~Account templates~~ Done: what an account may do (streams,
@@ -209,16 +186,6 @@ Everything is off by default.
    other, and only can't be deleted. Operators make their own. Access length stays individual. A template only sets
    how many profiles an account may have: every account starts with its
    owner profile alone, never a kids one, and its owner creates the rest.
-2d. ~~Migration as a feature of its own~~ Done (`migration`): bringing old accounts and
-   their history over, the same on every backend. Claiming an old account
-   with its username and password (since then, migration only copies: no
-   move or link modes any more). How an existing user is checked and
-   adopted is the backend's capability (Jellyfin has it); a backend without
-   it makes migration say so instead of offering it. A new server, or one
-   done migrating, simply doesn't use it. An old account is one person and
-   one history: migrating it creates the account with its owner profile
-   only (Jellyfin and Emby have no profiles to bring). Overfin integrates
-   with no user manager.
 3. ~~Invites~~ Done (`invites`): made in the panel from invite
    templates (an account template, how long access lasts, how long the
    link works, how many uses), each for someone; the link is shown once
@@ -257,7 +224,7 @@ operators who manage servers as files.
 
 Running Overfin should take minutes, not an afternoon, without giving up
 what makes it worth running: the control panel never on the internet,
-Jellyfin kept private (recommended), HTTPS required, passwords only ever at the identity
+HTTPS required, passwords only ever at the identity
 provider.
 
 1. ~~**Releases, with a ready-made image**~~ Done: signed,
@@ -271,24 +238,19 @@ provider.
    (passkeys), Pocket ID set up by Overfin itself, its settings all in
    `compose.yaml` and `.env`. Overfin itself never handles passwords.
    *Since 0.4:* Overfin's own sign-in is the default and it does HTTPS
-   itself, so the bundle is Overfin and its own Jellyfin, nothing else:
+   itself, so the bundle is Overfin alone (its gateway and its backend):
    Caddy, Pocket ID and `setup.sh` are gone; identity providers stay a
    setting.
-3. **A first-run setup page**, on the private panel address: ~~Jellyfin's
-   address and key~~ done, tested before they're saved and kept in the
-   database (the key sealed); the site answers that it's being set up
-   until then, and Overfin starts right after, without a restart. Nobody
-   else can claim a fresh install: the page answers private addresses
-   only (it asked for a one-time code printed in the log until
-   2026-11-29). ~~Changing Jellyfin from the panel later~~ done: a
-   new address or key for the same server (its server ID is checked:
-   another server has none of the users behind the profiles), tested and
-   applied at once. The identity provider and the site address stay in
-   the configuration.
+3. ~~**A first-run setup page**, on the private panel address~~ Done:
+   the site answers that it's being set up until then, and Overfin starts
+   right after, without a restart. Nobody else can claim a fresh install:
+   the page answers private addresses only (it asked for a one-time code
+   printed in the log until 2026-11-29). The identity provider and the
+   site address stay in the configuration.
    *Since 0.4:* a wizard, one step per screen, each saved as it's done,
    and each also in the control panel. Today's steps: the default
-   language, Jellyfin, TMDB (may be skipped), the panel's own login, and
-   with Overfin's own sign-in the first admin.
+   language, TMDB (may be skipped), the panel's own login, and with
+   Overfin's own sign-in the first admin.
 4. ~~**Overfin serves the site itself**~~ Done: the core serves the site
    its build includes; the official build bundles overfin-web (the former
    demo site, now
@@ -300,8 +262,7 @@ provider.
    CSP, optionally as a single-page app), or `"none"` to serve it
    elsewhere.
 5. ~~**`overfin -check`**~~ Done: tests the configuration, the secret key
-   against the database (read-only), the folders Overfin writes to,
-   Jellyfin (reachable, version 12, an administrator's key, libraries), the
+   against the database (read-only), the folders Overfin writes to, the
    identity provider's discovery document and the connector's token, says
    in plain words what's wrong, one line each, and changes nothing. Whether
    only the reverse proxy reaches Overfin can't be seen from Overfin alone:
@@ -312,151 +273,92 @@ provider.
    without its key is a lost key, so Overfin stops and says how to recover.
    Operators who want more still supply their own.
 
-## 0.4: Overfin's own Jellyfin (done)
+## 0.4 (done)
 
-Jellyfin is Overfin's backend, not a server it shares (SECURITY.md rule
-110): Overfin sets up a fresh one itself, or takes one only when its
-administrator hands it over, keeps the settings it needs there and sets
-them back on every start, and never changes any other Jellyfin. Access to
-Jellyfin itself is closed, and opened from the panel when needed. Also in
-it: libraries from the panel, the GPU chosen from a list and tested on the
-server's own videos, Intro Skipper installed on request (a checked
-version; replaced on 2026-12-01 by Overfin's own marks of intros, recaps
-and credits, and removed), bringing history over from another Jellyfin (copy only),
-languages per account (texts per language), invitation links on the
-site's own address, one theme for every page with light and dark per
-profile, and the setup wizard.
+Libraries from the panel, the GPU chosen from a list and tested on the
+server's own videos, languages per account (texts per language),
+invitation links on the site's own address, one theme for every page with
+light and dark per profile, and the setup wizard.
 
-## Milestone 4: Overfin owns people, Jellyfin plays media
+## Milestone 4: Overfin owns people
 
-Federation and the catalog both show titles Jellyfin doesn't have (a peer's,
-or titles on no server at all), so Jellyfin can neither hold what people do
-with them nor decide what they may see. Overfin takes over everything about
-people; Jellyfin becomes the media engine. The metadata and
-artwork people see come from Overfin's catalog (from TMDB, as Jellyfin's
-own do), so a title looks the same wherever it is. Since then Overfin has
-taken over more of the engine too: its own libraries, its walk of their
-files and their identification (reelid), subtitles, episode frames, and
-intro and credits marks (2026-11-30 to 12-01). Jellyfin still probes and
-transcodes.
+Federation and the catalog both show titles no library has (a peer's, or
+titles on no server at all), so Overfin keeps what people do with them and
+decides what they may see. The metadata and artwork people see come from
+Overfin's catalog (from TMDB), so a title looks the same wherever it is.
 
-1. **The catalog as the library index.** Overfin's catalog is synced from
-   Jellyfin's library (later, also from peers' chosen libraries), matched by
-   TMDB, IMDb or TVDB IDs (an episode is its show's ID plus season and
+1. **The catalog as the library index.** Overfin's catalog is built from
+   its libraries' files (later, also from peers' chosen libraries), matched
+   by TMDB, IMDb or TVDB IDs (an episode is its show's ID plus season and
    episode numbers; an item with none keeps an ID tied to its server), and
-   stored in Overfin's database. Listings, search, filters and counts become
-   queries on it, so pages and cursors stay right whatever the rules hide;
-   Jellyfin is asked for streams and images only. The library changes
-   the most. In order:
-   - **A Jellyfin service account**: an ordinary user (never an
-     administrator, separate from Jellyfin's own admin account) with every
-     library, made once with the admin key (that's provisioning, which rule
-     7 allows), reading the library for the index. Profiles keep their own
-     Jellyfin users until step 4, where it serves everyone.
-   - **The index** read through it: every title with its TMDB, IMDb and
-     TVDB IDs, Jellyfin's metadata and rating, and image references (the
-     item's ID and its image tags). Never images, never URLs: posters are
-     still fetched when asked for, re-encoded and cached.
-   - **Kept in sync**: through Overfin's plugin (2026-11-13), its feed of
-     Jellyfin's own library changes asked every few seconds, only the items
-     it names read again; the whole library read only when the feed can't
-     say (a first run, Jellyfin started again), by ID, never a path.
-     *Replaced on 2026-12-01:* Overfin walks its libraries' files itself
-     (inotify, and a safety-net walk), identifies them with reelid, and
-     builds the index from that; Jellyfin's index and the plugin's feed
-     are no longer read.
-   - ~~The service account, the index, its sync~~ Done, read library by
-     library, with each title's library, dates, rating score, genres and
-     studios. ~~Listings from it~~ Done for what it can answer: by
-     library, kind, genre, studio, year, a series' seasons and episodes,
-     sorted by name, release, date added or rating. Each page is still
-     read from Jellyfin as the profile, by the items' IDs, so nothing the
-     profile may not see shows, and the total is Jellyfin's own count for
-     the profile, on the first page only. Personal filters (watched,
-     favorites, in progress) are answered from it too, with Overfin's own
-     data (step 2), and so are kids profiles' listings, with only what
-     their age allows and Overfin's own count (step 3). ~~A person's
-     titles, shuffling, last played, "watched" for a whole series or
-     season~~ Done, from the index (it keeps each title's people and tags
-     too). Still through Jellyfin: kinds the index doesn't hold (music,
-     books), which are checked page by page.
-   - ~~**Overfin's own artwork**~~ Done: every film's and series' poster,
+   stored in Overfin's database. Listings, search, filters and counts are
+   queries on it, so pages and cursors stay right whatever the rules hide.
+   In order:
+   - **The index**: every title with its TMDB, IMDb and TVDB IDs and its
+     rating. Never images, never URLs: posters are fetched
+     when asked for, re-encoded and cached.
+   - **Kept in sync**: Overfin walks its libraries' files (inotify, and a
+     safety-net walk), identifies them with reelid, and builds the index
+     from that.
+   - ~~The index, its sync~~ Done, library by library, with each title's
+     library, dates, rating score, genres and studios. ~~Listings from
+     it~~ Done: by library, kind, genre, studio, year, a series' seasons
+     and episodes, sorted by name, release, date added or rating, with
+     only what the profile may see and Overfin's count. Personal filters
+     (watched, favorites, in progress) are answered from it too, with
+     Overfin's data (step 2), and so are kids profiles' listings, with
+     only what their age allows (step 3). ~~A person's titles, shuffling,
+     last played, "watched" for a whole series or season~~ Done, from the
+     index (it keeps each title's people and tags too).
+   - ~~**Artwork**~~ Done: every film's and series' poster,
      backdrop and logo, its seasons' posters and its episodes' stills, from
      TMDB, kept by title key and refreshed in the background (five months
      at most), in the language set in the panel (which also gives
      discovery's text). Items carry it wherever they're shown (since
-     milestone 5, never Jellyfin's own images, even where TMDB has none), and an
-     image is served only to a profile that may see a title it belongs to. Jellyfin's image fetchers
-     can then be off. ~~Next: people's photos.~~ Done: cast and people's
+     milestone 5, never the files' images, even where TMDB has none), and
+     an image is served only to a profile that may see a title it belongs
+     to. ~~Next: people's photos.~~ Done: cast and people's
      pages show TMDB's photos (milestone 5).
-2. ~~Storage and import~~ Done: each profile's data (positions,
-   watched, play counts, last played, favorites) is kept by title (a film
-   by its TMDB ID, an episode by its show's and its numbers) and brought
-   over from Jellyfin once, with the profile's own token, in the
-   background; it's in the data download, and SECURITY.md rule 59 says
-   whose it is. ~~Overfin writes it~~ Done: playbacks record where the
+2. ~~Storage~~ Done: each profile's data (positions, watched, play
+   counts, last played, favorites) is kept by title (a film by its TMDB
+   ID, an episode by its show's and its numbers); it's in the data
+   download, and SECURITY.md rule 59 says whose it is. ~~Overfin writes
+   it~~ Done: playbacks record where the
    profile stopped (from 5%) and what it watched (past 90%, or played to
    the end), and `PUT`/`DELETE /items/{id}/played|favorite` mark titles
-   (a series or season marks its episodes); Jellyfin is told the marks
-   too, while some listings still read it. ~~Overfin reads it~~ Done:
+   (a series or season marks its episodes). ~~Overfin reads it~~ Done:
    every item carries Overfin's state; Continue Watching and Next Up are
-   Overfin's, and so are the watched, favorite and in-progress filters
-   (series and seasons' "watched" still Jellyfin's), once the profile's
-   data is imported. Each key lives in the index, computed after each
-   sync. ~~The site's buttons~~ Done: marking watched and favorites,
-   removing a title from Continue Watching, clearing the history.
+   Overfin's, and so are the watched, favorite and in-progress filters.
+   Each key lives in the index, computed after each sync. ~~The site's
+   buttons~~ Done: marking watched and favorites, removing a title from
+   Continue Watching, clearing the history.
    **Personal data in Overfin, for every title:** resume points, watched
    marks and counts, favorites, personal ratings, history, and titles
    hidden from "Continue Watching", kept by title, so the same film on two
    servers has one state. Overfin computes "Continue Watching", "Next Up"
-   and the unwatched filters. Jellyfin's existing data comes over once,
-   through migration. History belongs to its profile: only its
+   and the unwatched filters. History belongs to its profile: only its
    owner sees it, never admins; it's in the data download, its owner can
    clear it, and it goes with the profile (a new SECURITY.md rule).
 3. **Overfin enforces the rules**, on the catalog, for every title wherever
    it comes from: kids profiles' ages, which libraries a profile gets, blocked
    tags. It fails closed: an unrated, unmatched or unknown title is hidden
    from kids, and a playback for anything not in the catalog is refused.
-   Jellyfin's own parental limits are no longer used: its ratings come from
-   other sources and would disagree with Overfin's.
-   *Ratings: done.* Overfin's own, from TMDB (with the operator's own
-   token since 0.4; through Seerr too until 2026-11-24):
-   since 0.6, each kids profile has an age (films and series alike), and a
+   *Ratings: done.* From TMDB (with the operator's own token since 0.4;
+   through Seerr too until 2026-11-24): since 0.6, each kids profile has an
+   age (films and series alike), and a
    title's age comes from its rating in the operator's ratings country, else
    the middle of its ratings elsewhere, each converted to an age by a table
    Overfin ships (before, a film and a series ceiling on one country's
    scales). *Libraries and hidden
    tags: done.* The owner picks, for each other profile, the libraries it
    gets and the tags hidden from it (a title's own, or its series' or
-   season's), with the owner's PIN like the ratings. Titles the index holds
-   are checked there; for the others (music, books), their library is asked
-   of Jellyfin once and remembered.
-4. **One Jellyfin account.** With nothing personal and no rules left in
-   Jellyfin, its users are interchangeable: one ordinary account (never an
-   administrator) with every library serves everyone, local users and peers
-   alike, instead of a Jellyfin user per profile. Its per-user limits are
-   off; Overfin enforces them all. It signs in once, on its own fixed
-   device ID, and keeps its token, signing in again only once the token
-   stops working (on Jellyfin 12, signing in again on a device cancels its
-   previous token). Each playback gets its own device ID from a bounded set,
-   so Jellyfin's view of sessions stays coherent (tested on Jellyfin 12:
-   transcodes on one device ID don't stop each other, but Jellyfin keeps one
-   session per device). The admin key is then needed only for setup and
-   migration. Linked accounts (migration's "link" mode) keep their old
-   Jellyfin user until they're moved.
-   *Done.* Every call to Jellyfin runs as the service account, which now
-   plays too; each playback reserves a device ID of its own
-   (overfin-play-1, -2…), freed when it ends. New accounts and profiles get
-   no Jellyfin user; those that have one keep it only to bring their
-   history over once. Continue Watching, Next Up, the personal filters and
-   marks are Overfin's alone, and Continue Watching follows a title to its
-   other copies, so switching to another Jellyfin server keeps everyone's
-   place.
+   season's), with the owner's PIN like the ratings, checked on the
+   index.
 
 ## Milestone 5: Titles, not files
 
-Until now the API had two kinds of things: library items (Jellyfin's, by
-its IDs) and catalog titles (TMDB's, for discovery), with their own pages
+Until now the API had two kinds of things: library items and catalog
+titles (TMDB's, for discovery), with their own pages
 and their own buttons. A title is one thing; a copy of it in a library is
 only one way to watch it. This milestone makes the title what everything is
 about, and copies its sources. Federation (milestone 6) builds on it: a
@@ -488,15 +390,15 @@ peer's copy is one more source.
    *Done:* `/titles/{id}`, `/titles`, `/titles/latest`, `/titles/continue`,
    marks, the watchlist, discovery and playback, on titles; `/items`,
    `/catalog` and `/people` are gone.
-3. **Nothing from Jellyfin's metadata.** Library pages, listings, people and
-   search answer from TMDB's data; Jellyfin's text and images are no longer
-   read for what people see. Files TMDB doesn't know (home videos, a film
-   not identified) are listed by their file's name, without images, so what
-   needs identifying shows. *Done for titles and listings:* pages, images,
-   cast photos, and the names, years, genres, dates and ratings lists sort
-   and filter by. *Done for people and search:* people's pages from TMDB
-   (a cast leads to them), and `POST /search`: the libraries by TMDB's
-   names (accents aside), TMDB for the rest and for people.
+3. **Nothing from the files' metadata.** Library pages, listings, people
+   and search answer from TMDB's data; the files' own text and images are
+   never read for what people see. Files TMDB doesn't know (home videos, a
+   film not identified) are listed by their file's name, without images, so
+   what needs identifying shows. *Done for titles and listings:* pages,
+   images, cast photos, and the names, years, genres, dates and ratings
+   lists sort and filter by. *Done for people and search:* people's pages
+   from TMDB (a cast leads to them), and `POST /search`: the libraries by
+   TMDB's names (accents aside), TMDB for the rest and for people.
 4. **The site follows.** One title page for everything; posters show, when
    hovered or focused, a play button where there's a copy and a request
    button where there's none; series not in a library can be browsed season
@@ -520,33 +422,32 @@ peer's copy is one more source.
    a library doesn't have, and seasons without a single episode, never
    show. The dates come with the certifications, fetched again weekly for
    titles not out yet. *Done.*
-7. **Identification.** Jellyfin sometimes matches a file to the wrong
-   TMDB title (a remake of the same name, a film announced under another
-   name), and every page then shows the wrong one. The panel lists every
-   film and series with the title it's taken for, those that may be wrong
-   first and why: its folder or file name matches none of the title's
-   names on TMDB (its translations and alternative titles included), its
-   year is off, it has seasons or episodes TMDB doesn't list, a film's
-   length is far off, or its folder names another TMDB ID. The admin
-   picks the right title on TMDB, or confirms it; Overfin keeps the
-   choice, Jellyfin's scans can't undo it, and what profiles did with the
-   title follows it. *Done.* Next: the audio language against the title's
-   original language (with the languages work), and "Not the right title?"
-   on title pages, for admins.
+7. **Identification.** A file is sometimes matched to the wrong TMDB title
+   (a remake of the same name, a film announced under another name), and
+   every page then shows the wrong one. The panel lists every film and
+   series with the title it's taken for, those that may be wrong first and
+   why: its folder or file name matches none of the title's names on TMDB
+   (its translations and alternative titles included), its year is off, it
+   has seasons or episodes TMDB doesn't list, a film's length is far off,
+   or its folder names another TMDB ID. The admin picks the right title on
+   TMDB, or confirms it; Overfin keeps the choice, a new walk of the files
+   can't undo it, and what profiles did with the title follows it. *Done.*
+   Next: the audio language against the title's original language (with the
+   languages work), and "Not the right title?" on title pages, for admins.
 
 ## Milestone 6: Federation
 
 A milestone of its own: the largest piece of work on the roadmap.
 
-What Jellyfin users have asked for since 2019 under that name (the
-"Federated servers" feature request, among the most voted, which the
-Jellyfin team declined) is what Plex calls shared servers: a friend's libraries appear next to yours, in the same
-site and apps, with one login. People make do with workarounds (a reverse
-proxy presenting several servers as one, with an account on each, a
-plugin, or mounting each other's libraries over a VPN). Overfin does it
-gateway to gateway, each Jellyfin staying private, built on everything
-milestone 4 brings: Overfin's own catalog, personal data, rules and one
-Jellyfin account.
+What media server users have asked for since 2019 under that name (the
+"Federated servers" feature request, among the most voted, which was
+declined) is what Plex calls shared servers: a friend's libraries appear
+next to yours, in the same site and apps, with one login. People make do
+with workarounds (a reverse proxy presenting several servers as one, with
+an account on each, a plugin, or mounting each other's libraries over a
+VPN). Overfin does it gateway to gateway, each backend staying private,
+built on everything milestone 4 brings: Overfin's catalog, personal data
+and rules.
 
 - **pairing, by people, never by announcement**: each gateway has a key
   pair and a short fingerprint. An operator creates a pairing invitation in
@@ -589,9 +490,9 @@ Jellyfin account.
   provides its sources' audio and subtitle languages with its titles, and
   Overfin never suggests by itself a source that doesn't have the
   person's language (decided 2026-11-10);
-- the peer serves its pairings through its one Jellyfin account
-  (milestone 4) and counts each pairing's streams itself. It never knows
-  who watches: requests come from the pairing, not from a person;
+- the peer serves its pairings itself and counts each pairing's streams.
+  It never knows who watches: requests come from the pairing, not from a
+  person;
 - everything personal stays home, and so do the rules (milestone 4): the
   viewer's Overfin keeps what they do with a peer's titles, applies its own
   kids limits to them, and checks every listing and playback request before
@@ -622,9 +523,8 @@ nothing beyond what that needs.
 
 - ~~**Watchlist**, per profile.~~ Done (the `watchlist` feature): movies,
   whole shows, seasons or single episodes, as the person chooses; a show
-  brings its new episodes along. Overfin keeps the list itself, because
-  Jellyfin's playlists expand a show into its episodes; titles are always
-  read with the profile's token, so kids limits apply. Next: marking or
+  brings its new episodes along, a show staying one entry; titles are
+  always read as the profile, so kids limits apply. Next: marking or
   dropping what's been watched.
 - **Personal lists**, per profile (`/me/lists`): create, rename and delete
   lists, add, remove and reorder titles, kept like the watchlist.
@@ -888,10 +788,10 @@ nothing beyond what that needs.
 
 - ~~**Languages, one way everywhere; subtitles never burned in**~~ Done
   (built from 2026-10-31, released since). Before, languages were named three ways (the site's language
-  choice in themselves, the player by Jellyfin's free text, the panel by
+  choice in themselves, the player by the tracks' free text, the panel by
   the browser in English), a profile's preferences knew a language but
   not its region, and choosing a subtitle track that is pictures (PGS)
-  had Jellyfin burn it into the picture, re-encoding the whole video.
+  had it burned into the picture, re-encoding the whole video.
   - One list of languages in Overfin, for the site, the player, the panel
     and the API: each named in itself, with its country for the variants
     known ("Français (Canada)", "Español (México)", "日本語"); about a
@@ -966,15 +866,7 @@ nothing beyond what that needs.
   request status.
 - **Casting** to Chromecast and similar devices, using stream tickets.
 - **Downloads** for offline viewing in apps.
-- ~~**Jellyfin companion plugin**~~ Gone with Jellyfin (2026-12-02).
-  Subtitles, episode frames, media segments and the index left it first
-  (plugin 0.9.12 to 0.9.15, 2026-12-01), then its deliveries.
-- ~~**Overfin without Jellyfin**~~ Done (2026-12-02). Overfin walks and
-  indexes its libraries, probes its files, reads their keyframes and
-  converts video itself, with jellyfin-ffmpeg in the backend's image, on
-  NVIDIA GPUs and the processor (Intel and AMD GPUs make seek-bar previews
-  only). The backend's image went from 1.75 GB to 383 MB. Next: running
-  the backend on Linux without Docker.
+- **The backend on Linux without Docker.**
 - **Example clients**, beside overfin-web: small sites in common
   frameworks, showing how to build on the API and the SDK.
 - ~~**Custom categories**~~ Done, first step (0.6): the operator makes
@@ -1007,16 +899,11 @@ nothing beyond what that needs.
   lists TMDB's other orders (DVD, production, digital, TV); choosing one
   only rearranges how its seasons and episodes are shown, for everyone.
   Files, marks and what apps are told (the files' numbers) don't change.
-- ~~**Overfin identifies titles itself; Jellyfin fetches no metadata**~~
-  Done (Jellyfin's fetchers off, 2026-10-31; Overfin's own walk matched by
-  reelid, anime numbered across the whole series included, 2026-12-01:
-  reelid's matches are the items' matches, and the old matcher and its
-  Jellyfin fallbacks are gone). Jellyfin's matching is thin (an ID in the
-  folder name or an .nfo file, else TMDB's search by name and year,
-  scored on the title and the year only, TMDB's first result when in
-  doubt), and its metadata brings what Overfin doesn't use: synopses,
-  cast with their photos (9.8 GB on one server), OMDb's errors. Overfin
-  already knows more (Identification's doubts); it decides.
+- ~~**Overfin identifies titles itself**~~ Done (2026-12-01: Overfin's
+  walk matched by reelid, anime numbered across the whole series
+  included; reelid's matches are the items' matches). A search by name
+  and year alone, scored on the title and the year only, is thin; Overfin
+  knows more (Identification's doubts), and it decides.
   - IDs in folder names (`[tmdbid-…]`, `[imdbid-…]`, `[tvdbid-…]`) and
     .nfo files first, used at once, then checked against the files like
     any match: what contradicts them goes to Metadata's "To check", never
@@ -1033,23 +920,17 @@ nothing beyond what that needs.
   - Anime numbered across the whole series (`One Piece - 1071`) are
     placed in TMDB's seasons by counting through them; what doesn't fit
     is flagged.
-  - Servers kept the matches Jellyfin made until reelid matched every
-    file (2026-12-01); hand fixes stay, with the file's fingerprint.
+  - Hand fixes stay, with the file's fingerprint.
   - Tags become TMDB's keywords (categories, hidden tags, "More like
-    this"), "More like this" uses TMDB's cast, and Jellyfin's community
-    rating goes.
-  - Then Jellyfin goes offline for metadata: each library's metadata and
-    image downloaders emptied for films, series, seasons and episodes
-    (`EnableInternetProviders` alone does nothing in Jellyfin 12: tested).
-    Season and episode numbers, folder IDs and .nfo files still come
-    from the files.
+    this"), and "More like this" uses TMDB's cast.
+  - Season and episode numbers and folder IDs come from the files.
   - Order: the name reader; the matcher, tested on known misidentified
     titles; the catalog wired to it, with "To check" and candidates;
-    tags and "More like this"; Jellyfin offline.
+    tags and "More like this".
   - Titles TMDB doesn't know: the metadata editor, for now.
 - ~~**Images resized by Overfin itself**~~ Done (2026-10-31; overfin-web
   0.82). Before, Overfin re-encoded every image at the size it
-  got it: TMDB's ready-made sizes, Jellyfin's own resizing, and uploads
+  got it: TMDB's ready-made sizes and uploads
   (titles' artwork, branding) as large as they came; the panel's Artwork
   tab and image picker loaded backdrops 1280 pixels wide as thumbnails,
   and a 4K screen got the same 1280 pixels.

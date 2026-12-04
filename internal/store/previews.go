@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// PreviewFile is a Jellyfin version's fingerprint, as taken when the file
+// PreviewFile is a version's fingerprint, as taken when the file
 // had that size and modification time.
 type PreviewFile struct {
 	ItemID, SourceID string

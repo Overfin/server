@@ -22,7 +22,7 @@ import (
 
 // Stream serves what a playback session plays: the media file, rewritten
 // HLS playlists, segments and subtitles. Every response is looked up through
-// the stream ticket; the real Jellyfin URLs, which carry its token, never
+// the stream ticket; the files' paths and a paired server's tickets never
 // leave the server (SECURITY.md rules 9, 14, 17 and 18).
 type Stream struct {
 	Playback Playback
@@ -121,7 +121,7 @@ func (s Stream) previewsSheet(w http.ResponseWriter, r *http.Request) bool {
 		pb.servePeerSheet(w, r, pt, r.PathValue("sheet"))
 		return true
 	}
-	pb.serveOwnSheet(w, r, pt.Previews, &pt.Trickplay, r.PathValue("sheet"))
+	pb.serveKeptSheet(w, r, pt.Previews, &pt.Trickplay, r.PathValue("sheet"))
 	return true
 }
 
@@ -512,7 +512,7 @@ func hasQuery(r *http.Request) bool {
 
 // fetchRemote answers a browser's request for a paired server's playback
 // with what the engine fetches of it (msfp.Engine.Fetch), checked as
-// anything from Jellyfin is: playlists within MSFP's subset, subtitles
+// anything from upstream is: playlists within MSFP's subset, subtitles
 // sanitized, sheets re-encoded, media passed on with the headers
 // streaming needs, a 206 only for the range asked (MSFP media, section
 // 2). A failed fetch is a 404 to the browser, never the paired server's

@@ -13,7 +13,8 @@ import (
 )
 
 // Identification: the library's titles, suspects first and why; TMDB
-// searched by kind; a title fixed, confirmed, given back to Jellyfin.
+// searched by kind; a title fixed, confirmed, given back the title
+// Overfin matched it to.
 func TestIdentification(t *testing.T) {
 	ctx := context.Background()
 	p, b, db, _ := signedInPanel(t)

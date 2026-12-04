@@ -106,7 +106,7 @@ func TestNestedLibraries(t *testing.T) {
 	}
 }
 
-// Overfin's own folders are never a library's, even when Jellyfin lists
+// Overfin's own folders are never a library's, even when a library lists
 // one, nor is anything under them.
 func TestOwnFolders(t *testing.T) {
 	dir := t.TempDir()

@@ -10,7 +10,7 @@ import (
 	"github.com/overfin/server/internal/delivery"
 )
 
-// A delivery's segments come from its Maker by the names in Overfin's own
+// A delivery's segments come from its Maker by the names in Overfin's
 // playlist only, with the segment format's own type, whole to this
 // server's viewers (a Range left out), and only to the playback's own
 // session.
@@ -48,9 +48,8 @@ func TestDeliverySegments(t *testing.T) {
 		t.Errorf("seg0.ts with a Range: %d %q", res.StatusCode, body)
 	}
 
-	// Names Overfin's playlist doesn't give, and Jellyfin's own paths,
-	// aren't served.
-	for _, name := range []string{"seg1.ts", "seg0.mp4", "init.mp4", "hls1/main/0.ts", "../seg0.ts", "seg0.ts?x=1", "SEG0.ts"} {
+	// Names Overfin's playlist doesn't give aren't served.
+	for _, name := range []string{"seg1.ts", "seg0.mp4", "init.mp4", "0.ts", "../seg0.ts", "seg0.ts?x=1", "SEG0.ts"} {
 		if res, _ := get(base+name, ""); res.StatusCode != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", name, res.StatusCode)
 		}
@@ -63,7 +62,7 @@ func TestDeliverySegments(t *testing.T) {
 
 // A paired server's segments, through A: A's viewer reads A's playlists,
 // whose names A gives, and gets B's segment, fetched by A's engine from B
-// (B's ticket never leaves A), B's from Jellyfin.
+// (B's ticket never leaves A).
 func TestPeerSegmentThroughA(t *testing.T) {
 	x := pairForPlay(t)
 	var page struct{ Copies []wire.Copy }

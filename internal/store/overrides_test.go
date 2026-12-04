@@ -8,7 +8,7 @@ import (
 )
 
 // A film identified by hand: its key and what profiles did with it move to
-// the title it is, Jellyfin's next read doesn't undo it, and undoing it
+// the title it is, indexing it again doesn't undo it, and undoing it
 // moves everything back. A copy still the old title keeps what was done.
 func TestOverrides(t *testing.T) {
 	s := openTest(t)
@@ -36,7 +36,7 @@ func TestOverrides(t *testing.T) {
 	if key(id(0)) != "movie/tmdb/2" || !played("movie/tmdb/2") || played("movie/tmdb/1") {
 		t.Errorf("set: %s", key(id(0)))
 	}
-	s.PutCatalog(ctx, []CatalogItem{film}, 2) // Jellyfin still says 1
+	s.PutCatalog(ctx, []CatalogItem{film}, 2) // the index still says 1
 	s.RefreshTitleKeys(ctx)
 	if o, _ := s.Overrides(ctx); key(id(0)) != "movie/tmdb/2" || o[id(0)] != "2" {
 		t.Errorf("after a read: %s %v", key(id(0)), o)
@@ -60,8 +60,8 @@ func TestOverrides(t *testing.T) {
 	}
 }
 
-// Undoing a hand fix puts the item back on Jellyfin's title, to check:
-// never as sure (Jellyfin's ID is often the very title the admin fixed),
+// Undoing a hand fix puts the item back on the index's title, to check:
+// never as sure (the index's ID is often the very title the admin fixed),
 // with the doubts Overfin had kept, else one saying it was undone.
 func TestClearOverrideLeavesItToCheck(t *testing.T) {
 	s := openTest(t)
@@ -105,9 +105,9 @@ func TestClearOverrideLeavesItToCheck(t *testing.T) {
 	}
 }
 
-// Back to Jellyfin's title, for an item Overfin had matched otherwise:
-// the next pass keeps Jellyfin's, and what profiles did stays with it.
-func TestClearOverrideOverOwnMatch(t *testing.T) {
+// Back to the index's title, for an item Overfin had matched otherwise:
+// the next pass keeps the index's, and what profiles did stays with it.
+func TestClearOverrideOverAMatch(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
 	_, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))

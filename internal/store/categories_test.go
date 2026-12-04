@@ -180,8 +180,8 @@ func TestCategories(t *testing.T) {
 	}
 }
 
-// A library renamed (a new Jellyfin ID): profiles' libraries, categories'
-// rules and offers to paired servers follow it.
+// A library given a new ID: profiles' libraries, categories' rules and
+// offers to paired servers follow it.
 func TestReplaceLibraryID(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
@@ -212,9 +212,8 @@ func TestReplaceLibraryID(t *testing.T) {
 	}
 }
 
-// A library renamed to the name a deleted one had (Jellyfin's ID comes
-// from the name) keeps its own public ID and offers, never takes that
-// one's.
+// A library given the ID a deleted one had keeps its own public ID and
+// offers, never takes that one's.
 func TestReplaceLibraryIDOverAGoneOne(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()

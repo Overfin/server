@@ -138,7 +138,7 @@ func TestListingsUseTMDB(t *testing.T) {
 	ctx := context.Background()
 	id := func(n int) string { return strings.Repeat("0", 31) + string(rune('a'+n)) }
 	s.PutCatalog(ctx, []CatalogItem{
-		{ID: id(0), Kind: "movie", Name: "Aaa (Jellyfin)", SortName: "aaa", TMDB: "1", Year: 1990},
+		{ID: id(0), Kind: "movie", Name: "Aaa (the file's)", SortName: "aaa", TMDB: "1", Year: 1990},
 		{ID: id(1), Kind: "movie", Name: "Bravo", SortName: "bravo", TMDB: "2"},
 		{ID: id(2), Kind: "movie", Name: "home video", SortName: "home video"},
 	}, 1)

@@ -15,7 +15,7 @@ import (
 // restart (a seek) cuts where the first run would have.
 const SegmentSeconds = 6
 
-// Hardware is where Overfin's own ffmpeg converts video: on an NVIDIA GPU
+// Hardware is where Overfin's ffmpeg converts video: on an NVIDIA GPU
 // (CUDA decoding where the GPU decodes the codec, NVENC encoding), else
 // on the processor.
 type Hardware struct {
@@ -353,7 +353,7 @@ func audioBitrate(codec string, channels int) int {
 
 // audioArgs are a converted audio stream's arguments: the encoder, its
 // channels and rate; a stream of more channels brought down to stereo is
-// made louder, as Jellyfin does.
+// made louder.
 func audioArgs(au *AudioOrder, from int) ([]string, error) {
 	enc := audioEncoders[au.Codec]
 	if enc == "" || au.Channels <= 0 {

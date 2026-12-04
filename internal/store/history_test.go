@@ -7,8 +7,9 @@ import (
 	"time"
 )
 
-// Upgrading, what the libraries have arrived at Jellyfin's date: films and
-// seasons (a season with its series' IDs), not series or episodes.
+// Upgrading, what the libraries have arrived at the date it was added:
+// films and seasons (a season with its series' IDs), not series or
+// episodes.
 func TestHistoryStartsWithTheLibrary(t *testing.T) {
 	s := openAt(t, 69)
 	ctx := context.Background()

@@ -73,9 +73,10 @@ func Audio(s media.MediaStream) Track {
 // it's the file's default.
 func track(s media.MediaStream) Track {
 	language := lang.Tag(s.Language)
-	// A track Jellyfin found no language for may carry it as its title: a
-	// separate subtitle file named "Film.es-MX.srt" comes with no language
-	// and the title "es-MX". Only a title that's a code and nothing else.
+	// A track listed with no language may carry it as its title: a
+	// separate subtitle file named "Film.es-MX.srt" may come with no
+	// language and the title "es-MX". Only a title that's a code and
+	// nothing else.
 	if language == "" && codeTitle.MatchString(strings.TrimSpace(s.Title)) {
 		language = lang.Tag(s.Title)
 	}

@@ -72,7 +72,7 @@ func TestNowPlaying(t *testing.T) {
 			t.Errorf("lacks %s: %s", want, body)
 		}
 	}
-	if strings.Contains(body, "jellyfinToken") || strings.Contains(body, `"t"`) {
+	if strings.Contains(body, `"t"`) {
 		t.Errorf("a token: %s", body)
 	}
 

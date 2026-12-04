@@ -18,7 +18,7 @@ func TestItemDescription(t *testing.T) {
 		{ID: strings.Repeat("3", 32), Kind: "episode", Name: "Le poison", SortName: "le poison", SeriesID: strings.Repeat("2", 32),
 			SeasonNumber: &s5, EpisodeNumber: &e2},
 	}, 1)
-	// TMDB's name of the film, when known, rather than Jellyfin's (a
+	// TMDB's name of the film, when known, rather than the index's (a
 	// folder's name, tags and all).
 	s.PutCatalog(ctx, []CatalogItem{{ID: strings.Repeat("4", 32), Kind: "movie", Name: "Sherlock Jr. (1924) [tmdbid-992]", SortName: "s", TMDB: "992"}}, 1)
 	if err := s.PutTitles(ctx, []Title{{Kind: "movie", TMDB: "992", Name: "Sherlock Jr.", Year: 1924}}, time.Now()); err != nil {

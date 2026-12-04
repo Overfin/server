@@ -302,7 +302,8 @@ func (p *Panel) groupSharing(w http.ResponseWriter, r *http.Request, _ *session)
 	type lib struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
-		// Kind: Jellyfin's, as for a pairing (MSFP sends no library kind).
+		// Kind: the library's here, as for a pairing (MSFP sends no library
+		// kind).
 		Kind   string `json:"kind"`
 		Picked bool   `json:"picked"`
 	}

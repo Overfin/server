@@ -12,14 +12,14 @@ import (
 )
 
 // A profile limited to some libraries, with a tag hidden from it, sees
-// only that, from the index and from Jellyfin alike.
+// only that.
 func TestLibrariesAndHiddenTags(t *testing.T) {
 	var st *store.Store
 	srv, _ := newServerWith(t, options{store: &st})
 	ctx := context.Background()
 	films, music := fmt.Sprintf("%032x", 0xf1), fmt.Sprintf("%032x", 0xf2)
 	// Films 1 to 5 in the films library (5 tagged Horror on TMDB), 6 in
-	// music; 7 isn't in the index at all (Jellyfin puts it in music).
+	// music; 7 isn't in the index at all.
 	var items []store.CatalogItem
 	for i := 1; i <= 6; i++ {
 		it := store.CatalogItem{ID: fmt.Sprintf("%032x", i), Kind: "movie", Name: fmt.Sprint(i), SortName: fmt.Sprint(i), LibraryID: films}
@@ -152,15 +152,6 @@ func TestArtworkOnTitles(t *testing.T) {
 	// A path Overfin doesn't keep is refused before TMDB is asked.
 	if code := get(t, srv, "/api/v1/images/tmdbart_poster_inventedpath_jpg", nil); code != 404 {
 		t.Errorf("invented path: %d", code)
-	}
-}
-
-// Jellyfin's own images (img_ IDs, which nothing gives any more) aren't
-// served.
-func TestNoJellyfinImages(t *testing.T) {
-	srv, _ := newServerWith(t, options{})
-	if code := get(t, srv, "/api/v1/images/img_"+fmt.Sprintf("%032x", 7)+"_primary_0_"+unindexedTag, nil); code != 404 {
-		t.Errorf("a Jellyfin image: %d", code)
 	}
 }
 

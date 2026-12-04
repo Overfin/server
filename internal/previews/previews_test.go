@@ -171,7 +171,7 @@ func open(t *testing.T, path string) *os.File {
 	return f
 }
 
-// fakeFiles is the libraries as Jellyfin lists them.
+// fakeFiles is the libraries as the index lists them.
 type fakeFiles []media.VideoFile
 
 func (f fakeFiles) list(_ context.Context, each func(media.VideoFile) bool) error {
@@ -183,9 +183,9 @@ func (f fakeFiles) list(_ context.Context, each func(media.VideoFile) bool) erro
 	return nil
 }
 
-// A pass: Jellyfin's previews of a file are moved into the store; a file
-// without any gets them made (only with previews on), its copy shares
-// them; a file that fails waits; previews no file has go after a week.
+// A pass: a file without previews gets them made (only with previews
+// on), its copy shares them; a file that fails waits; previews no file
+// has go after a week.
 func TestKeeperPass(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

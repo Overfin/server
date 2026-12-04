@@ -58,7 +58,8 @@ func TestHealth(t *testing.T) {
 	}
 }
 
-// Paths that look like Jellyfin or Seerr routes must not reach anything.
+// Paths that look like another media server's or Seerr's routes must not
+// reach anything.
 func TestUnknownPathsAre404(t *testing.T) {
 	srv := newTestServer(t)
 	for _, path := range []string{

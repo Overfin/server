@@ -179,13 +179,6 @@ has the `pairing` volume keeps working; the new one's socket replaces it
 can go: `docker volume rm overfin_pairing`). Both images come at that
 version. Until both run it, the site says it's being updated.
 
-From 0.12 or earlier: Overfin no longer runs Jellyfin, so take the new
-release's `compose.yaml`.
-Jellyfin's two volumes are then unused and Overfin doesn't reach them, so
-remove them yourself once the new version runs (a backup made before the
-update still holds `jellyfin-config`, for going back):
-`docker volume rm overfin_jellyfin-config overfin_jellyfin-cache`.
-
 ## Backups
 
 The backend's volumes: `secrets` holds Overfin's secret key, `data`

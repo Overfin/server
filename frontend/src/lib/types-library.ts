@@ -43,7 +43,7 @@ export interface Identified {
   folderName?: string;
   fileName?: string;
   tmdb?: string;
-  jellyfinTmdb?: string;
+  matchedTmdb?: string;
   overridden?: boolean;
   edited?: boolean;
   /** Those Overfin weighed when it wasn't sure of its match, best first. */

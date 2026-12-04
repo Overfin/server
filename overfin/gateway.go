@@ -62,9 +62,9 @@ type shared struct {
 	walker    *walk.Walker
 	// pruneIndex takes removed libraries out of the index.
 	pruneIndex func(context.Context) error
-	maker      *delivery.OwnMaker // nil without the image's ffmpeg
-	copies     *copies.Keeper     // nil without the image's ffmpeg
-	marks      *marks.Keeper      // nil without the image's ffmpeg
+	maker      *delivery.FFmpegMaker // nil without the image's ffmpeg
+	copies     *copies.Keeper        // nil without the image's ffmpeg
+	marks      *marks.Keeper         // nil without the image's ffmpeg
 	// delivery carries out plays of the copy index's copies; nil with
 	// copies.
 	delivery *delivery.Executor

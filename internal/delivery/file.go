@@ -12,10 +12,9 @@ import (
 )
 
 // A file delivery: the copy's file served by Overfin from disk (D3), its
-// bytes as they are, by ranges; Jellyfin isn't asked anything. Each
-// request opens the file again through the path checks (rule 78), and
-// serves it only while it is the very file the playback started with
-// (its real path, size and time).
+// bytes as they are, by ranges. Each request opens the file again through
+// the path checks (rule 78), and serves it only while it is the very file
+// the playback started with (its real path, size and time).
 
 // OpenFile opens a file delivery's file for a request; ErrGone when it
 // changed, moved or went since the playback started.

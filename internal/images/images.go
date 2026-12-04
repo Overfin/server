@@ -1,11 +1,10 @@
 // Package images serves images safely (SECURITY.md rules 16 and 39).
 //
 // Every image is checked against the active profile before it is served,
-// even from cache: Jellyfin's own image endpoints don't check permissions.
-// Every image is then decoded and re-encoded, which strips metadata (GPS
-// included) and anything crafted to exploit image decoders. Dimensions are
-// read from the header first, so a small file claiming to be enormous never
-// gets decoded.
+// even from cache. Every image is then decoded and re-encoded, which
+// strips metadata (GPS included) and anything crafted to exploit image
+// decoders. Dimensions are read from the header first, so a small file
+// claiming to be enormous never gets decoded.
 package images
 
 import (

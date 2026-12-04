@@ -71,7 +71,7 @@ func (pb Playback) copyOf(ctx context.Context, peer msfp.PeerRef, handle string)
 // Describe gives what the catalog doesn't say of a copy (msfp.CopyInfo):
 // no fonts (ASS is served as its text only, this release), and the
 // subtitle tracks not served apart: DVD and DVB pictures, and a track
-// Jellyfin's numbering doesn't map. Jellyfin isn't asked.
+// Overfin can't read (delivery.Readable).
 func (h PeerHost) Describe(ctx context.Context, peer msfp.PeerRef, copy string) (msfp.CopyInfo, error) {
 	pb, err := h.playback()
 	if err != nil {
@@ -143,7 +143,7 @@ func (h PeerHost) Start(ctx context.Context, req msfp.StartRequest) (msfp.Starte
 		}
 	}
 	if req.Purpose != wire.PurposeDownload && req.Purpose != wire.PurposeScan {
-		a.trickplay, a.previews = pb.ownPreviews(ctx, c)
+		a.trickplay, a.previews = pb.previewsOf(ctx, c)
 	}
 	a.creditsMs = pb.credits(ctx, c)
 	mayBurn := h.MayBurn != nil && h.MayBurn()
@@ -365,7 +365,7 @@ func (pb Playback) serveCopySheet(ctx context.Context, peer msfp.PeerRef, handle
 	if err != nil {
 		return err
 	}
-	tp, fp := pb.ownPreviews(ctx, c)
+	tp, fp := pb.previewsOf(ctx, c)
 	if tp == nil || path.Sheet < 0 || path.Sheet >= tp.SheetCount() {
 		return msfp.ErrNotFound
 	}

@@ -21,8 +21,8 @@ import (
 	"github.com/overfin/server/internal/store"
 )
 
-// signedInPanel is a panel with a database and a fake Jellyfin, and a
-// browser already signed in to it.
+// signedInPanel is a panel with a database, a server that records the
+// requests it gets, and a browser already signed in to the panel.
 func signedInPanel(t *testing.T) (*Panel, *browser, *store.Store, *[]string) {
 	t.Helper()
 	p, _ := newPanel(t)
@@ -34,13 +34,13 @@ func signedInPanel(t *testing.T) (*Panel, *browser, *store.Store, *[]string) {
 	t.Cleanup(func() { db.Close() })
 	var mu sync.Mutex
 	var calls []string
-	jfSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		calls = append(calls, r.Method+" "+r.URL.Path)
 		mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	t.Cleanup(jfSrv.Close)
+	t.Cleanup(srv.Close)
 	p.Store = db
 	prov := &provision.Provisioner{Store: db, LogKey: []byte("k"),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
@@ -70,7 +70,7 @@ func TestAccounts(t *testing.T) {
 			t.Errorf("list lacks %s: %s", want, body)
 		}
 	}
-	if strings.Contains(body, `"t"`) || strings.Contains(body, "jellyfinToken") {
+	if strings.Contains(body, `"t"`) {
 		t.Errorf("a token in the list: %s", body)
 	}
 
@@ -123,9 +123,9 @@ func TestAccounts(t *testing.T) {
 	if _, err := db.AccountByID(ctx, acct.ID); err == nil {
 		t.Error("account still there")
 	}
-	// Profiles have no Jellyfin user: nothing to delete there.
+	// Deleting an account asks no other server to delete a user.
 	if strings.Contains(strings.Join(*calls, " "), "DELETE /Users/") {
-		t.Errorf("a Jellyfin user was deleted: %v", *calls)
+		t.Errorf("a user was deleted elsewhere: %v", *calls)
 	}
 }
 

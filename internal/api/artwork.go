@@ -13,10 +13,9 @@ import (
 	"github.com/overfin/server/internal/store"
 )
 
-// Library items' artwork is Overfin's own, from TMDB (catalog.Titles),
-// wherever it has some: a title looks the same wherever it's stored.
-// Jellyfin's own images stay for what TMDB has none of (titles it doesn't
-// know, images placed next to the files).
+// Library items' artwork comes from TMDB (catalog.Titles), or from an
+// admin's upload: a title looks the same wherever it's stored. An episode
+// TMDB has no picture for gets a frame of its video.
 
 var (
 	posterAspect = 2.0 / 3

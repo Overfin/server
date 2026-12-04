@@ -9,12 +9,12 @@ import (
 )
 
 // What each profile sees is Overfin's to decide (rules 41 and 42): kids profiles
-// are held to Overfin's own ratings, from TMDB (each title they see has
+// are held to Overfin's ratings, from TMDB (each title they see has
 // certifications in the server's ratings country, all within the
 // profile's ceiling for its kind), and any profile may be limited to some
-// libraries and have tags hidden from it. Jellyfin limits none of it:
-// everything a profile reaches is checked here, and what Overfin can't
-// check is hidden from a limited profile.
+// libraries and have tags hidden from it. Everything a profile reaches is
+// checked here, and what Overfin can't check is hidden from a limited
+// profile.
 
 // access is what the profile may see; nil when it may see everything.
 func (l Library) access(ctx context.Context, p *store.Profile) (*store.Access, error) {

@@ -2156,7 +2156,7 @@ export class Player {
 
   // jumpHole: a stream that copies the picture starts each part at a
   // keyframe, which may come seconds after where the part says it starts
-  // (Jellyfin cuts such streams of files other than Matroska in equal
+  // (a server may cut such streams of files other than Matroska in equal
   // parts, whatever their keyframes): started or sought there, the video
   // waits (or seeks) in a hole before the first picture. hls.js jumps
   // holes of up to 2 s; the player jumps to the picture when it's near

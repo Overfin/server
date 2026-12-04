@@ -48,7 +48,7 @@ type itemFacts struct {
 }
 
 // FactsOfItems returns the facts of the films and series behind library
-// items (by Jellyfin ID), by title key, each title once. They're the
+// items (by item ID), by title key, each title once. They're the
 // caller's own copies, but share their genres: read only.
 func (s *Store) FactsOfItems(ctx context.Context, itemIDs []string) (map[string]*TitleFacts, error) {
 	items, err := s.libraryFacts(ctx)

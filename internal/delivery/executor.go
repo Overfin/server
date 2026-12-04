@@ -18,17 +18,17 @@ import (
 type Executor struct {
 	// Maker makes remuxes and transcodes; nil: only files are served.
 	Maker Maker
-	// Path is where Jellyfin keeps a version's file. It's only ever opened
-	// through Libraries' checks (rule 78), and never logged or kept but in
-	// the playback's memory.
+	// Path is where a version's file is, as the index lists it. It's only
+	// ever opened through Libraries' checks (rule 78), and never logged or
+	// kept but in the playback's memory.
 	Path func(ctx context.Context, itemID, sourceID string) (string, error)
 	// Libraries are the libraries' folders, the only ones read.
 	Libraries func(ctx context.Context) (files.Libraries, error)
 	// Fingerprint is a version's file's fingerprint (files.Cache's).
 	Fingerprint func(ctx context.Context, itemID, sourceID string, f *files.File) (string, error)
-	// SubtitleFile is where Jellyfin keeps a subtitle file beside a
-	// version (its stream index there): opened, like Path, only through
-	// Libraries' checks, never logged or kept.
+	// SubtitleFile is where a subtitle file beside a version is, as the
+	// index lists it (its stream index there): opened, like Path, only
+	// through Libraries' checks, never logged or kept.
 	SubtitleFile func(ctx context.Context, itemID, sourceID string, index int) (string, error)
 	// Subtitles reads stretches of subtitle tracks (a subtitles.Reader);
 	// nil: none is read.
@@ -108,7 +108,7 @@ func hasPicture(c wire.Copy) bool {
 // original file only when the operator lets players have it, no burned
 // subtitles (never for own players; for peers only with the operator's
 // switch, and no Maker burns yet), HDR to SDR only with tone mapping, an
-// audio track Jellyfin's numbering doesn't map.
+// audio track the copy's map doesn't have.
 func (e *Executor) Plan(ctx context.Context, c store.IndexedCopy, r Request) (*Plan, error) {
 	req := r.Play
 	if req.Transcode != nil && req.Transcode.BurnSubtitle != "" {
@@ -155,7 +155,7 @@ func (e *Executor) Plan(ctx context.Context, c store.IndexedCopy, r Request) (*P
 		p.Kind = KindFile
 		return p, nil
 	case c.Minimal && (served.Video == wire.CodecCopy || served.Audio == wire.CodecCopy):
-		return nil, refused("not-read") // its facts are Jellyfin's: never copied as they are
+		return nil, refused("not-read") // its facts are the listing's: never copied as they are
 	}
 	// A picture whose facts aren't known (a minimal copy) is converted:
 	// to the codec asked, else the baseline's.
@@ -255,7 +255,7 @@ func (e *Executor) convertVideo(v *VideoOrder, codec string, facts wire.Copy, se
 }
 
 // defaultKbps is a converted picture's bitrate when none is asked: what
-// its height needs, within Jellyfin's table of sizes by bitrate.
+// its height needs.
 func defaultKbps(height int) int {
 	switch {
 	case height <= 480:
@@ -394,9 +394,9 @@ func SubtitleServing(format string, readable bool) wire.SubtitleServing {
 }
 
 // Readable says whether Overfin can read a copy's subtitle track: one in
-// the file is (its ID is the file's stream); a file beside it, when
-// Jellyfin's list of them names it (streams, the copy's map), as it's
-// where Overfin learns its path.
+// the file is (its ID is the file's stream); a file beside it, when the
+// index's list of them names it (streams, the copy's map), as it's where
+// Overfin learns its path.
 func Readable(t wire.CopySubtitle, streams map[string]int) bool {
 	_, listed := streams[t.ID]
 	return !t.External || listed
@@ -475,7 +475,7 @@ func (e *Executor) openCopy(ctx context.Context, c store.IndexedCopy) (*files.Fi
 // bytes: text as WebVTT, pictures (PGS) as a .sup stream, read by Overfin
 // itself (package subtitles). The video's file is checked to be the
 // copy's first; a track in it is its stream n (the copy's own probe's
-// numbering), a file beside it is the one Jellyfin's list names.
+// numbering), a file beside it is the one the index's list names.
 func (e *Executor) SubtitleStretch(ctx context.Context, c store.IndexedCopy, id string, from, to float64, max int) ([]byte, error) {
 	var track wire.CopySubtitle
 	found := false

@@ -7,8 +7,8 @@ import (
 	"github.com/overfin/server/internal/store"
 )
 
-// Cache keeps each Jellyfin version's fingerprint (store.PreviewFile, the
-// table the seek-bar previews started), taken again only when the file's
+// Cache keeps each version's fingerprint (store.PreviewFile, the table
+// the seek-bar previews started), taken again only when the file's
 // size or time changes. The previews and the copies share it: a file is
 // fingerprinted once for both.
 type Cache struct {

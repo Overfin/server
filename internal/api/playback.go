@@ -23,7 +23,7 @@ import (
 
 // Playback starts, follows, ends and restores playbacks.
 type Playback struct {
-	Library        Library // for the active profile and Jellyfin access
+	Library        Library // for the active profile and the library's data
 	Tickets        *playback.Tickets
 	MaxBitrateKbps int // the operator's cap; 0 means none
 	// MaxTranscodes in total; 0 means no limit. Streams per account come
@@ -77,8 +77,8 @@ const ProgressSeconds = wire.DefaultProgressSeconds
 // (playback.DefaultPauseLimit); a resume after it starts a new one.
 var IdleTimeout = wire.IdleLimit(ProgressSeconds)
 
-// RunJanitor ends idle playbacks, and their transcodes, until ctx is done.
-// Jellyfin doesn't stop abandoned transcodes by itself (rule 50). current
+// RunJanitor ends idle playbacks, and their transcodes, until ctx is done:
+// an abandoned transcode is stopped here (rule 50). current
 // is the Playback in use now (settings reloads make a new one), whole: an
 // abandoned playback's position is kept like any other's.
 func RunJanitor(ctx context.Context, current func() Playback) {
@@ -127,17 +127,16 @@ func (pb Playback) PingDeliveries(now time.Time) {
 	}
 }
 
-// end stops a playback once: it is forgotten at once, and Jellyfin is told
-// in the background, its transcode included.
+// end stops a playback once: it is forgotten at once, and stopped in the
+// background, its transcode included.
 func (pb Playback) end(s *playback.Stream, reason, by string) {
 	if pb.Tickets.Remove(s, reason, by, time.Now()) {
 		pb.stopped(s, reason)
 	}
 }
 
-// stopped tells Jellyfin a playback, just removed for reason (as
-// Tickets.Remove has it), has ended: where the profile stopped, and its
-// transcode stopped.
+// stopped ends a playback just removed for reason (as Tickets.Remove has
+// it): where the profile stopped is kept, and its transcode stopped.
 func (pb Playback) stopped(s *playback.Stream, reason string) {
 	snap := pb.Tickets.Snapshot(s)
 	if rm := s.Remote; rm != nil {
@@ -169,8 +168,8 @@ func (pb Playback) stopped(s *playback.Stream, reason string) {
 		}
 	}
 	if s.Delivery != nil {
-		// The executor's: no Jellyfin session (rule 5); the plugin's
-		// delivery, if any, is stopped (a file has nothing to stop).
+		// The executor's: its delivery is stopped at its Maker (a file
+		// has nothing to stop).
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
@@ -314,8 +313,7 @@ func (pb Playback) progress(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	// What the executor's delivery makes was checked when it started; no
-	// Jellyfin session to report to (rule 5).
+	// What the executor's delivery makes was checked when it started.
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -396,15 +394,14 @@ func sheetNumber(tp *wire.PreviewLayout, sheet string) (int, bool) {
 }
 
 // serveSheet serves sheet of a playback of this server's copy, its
-// access checked by the caller: Overfin's own previews only (none from
-// Jellyfin, plan decision 4).
+// access checked by the caller.
 func (pb Playback) serveSheet(w http.ResponseWriter, r *http.Request, s *playback.Stream, sheet string) {
-	pb.serveOwnSheet(w, r, s.Previews, s.Trickplay, sheet)
+	pb.serveKeptSheet(w, r, s.Previews, s.Trickplay, sheet)
 }
 
-// serveOwnSheet serves sheet of the previews Overfin made, kept by the
+// serveKeptSheet serves sheet of the previews Overfin made, kept by the
 // fingerprint fp, of the layout tp: a previews ticket's.
-func (pb Playback) serveOwnSheet(w http.ResponseWriter, r *http.Request, fp string, tp *wire.PreviewLayout, sheet string) {
+func (pb Playback) serveKeptSheet(w http.ResponseWriter, r *http.Request, fp string, tp *wire.PreviewLayout, sheet string) {
 	n, ok := sheetNumber(tp, sheet)
 	if !ok || fp == "" || pb.Library.Previews == nil {
 		problem.Send(w, problem.NotFound, "")

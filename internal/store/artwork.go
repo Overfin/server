@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Overfin's own artwork, from TMDB, by title key.
+// Titles' artwork, from TMDB, by title key.
 
 // ArtworkTarget is a film or a series whose artwork is to be fetched, with
 // the seasons the library has of it.
@@ -161,7 +161,7 @@ func (s *Store) Artwork(ctx context.Context, keys []string) (map[string]map[stri
 	return out, nil
 }
 
-// ArtworkItems lists library items (by Jellyfin ID) the image at path
+// ArtworkItems lists library items (by item ID) the image at path
 // (of type typ) belongs to: the titles with that key, and for a series'
 // own image, its seasons and episodes too. At most limit. A text-free
 // poster is a poster; one an admin chose (title_edits), the title's.

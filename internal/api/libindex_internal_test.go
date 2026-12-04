@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// What the index answers, and what goes to Jellyfin.
+// What the index answers, and what it refuses.
 func TestIndexQuery(t *testing.T) {
 	for query, want := range map[string][2]bool{ // [not imported, imported]
 		"kind=movie":                            {true, true},

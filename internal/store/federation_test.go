@@ -580,7 +580,7 @@ func TestCatalogBumpSeq(t *testing.T) {
 }
 
 // Pictures: each item's, from its copy read from its file, kept stepped
-// (the title pages' summary); none from Jellyfin. A new picture is a
+// (the title pages' summary); none from the index. A new picture is a
 // change of the title.
 func TestPictures(t *testing.T) {
 	s, ctx := openTest(t), context.Background()
@@ -604,7 +604,7 @@ func TestPictures(t *testing.T) {
 	if kept != `{"height":1080}` {
 		t.Errorf("kept: %s", kept)
 	}
-	// Indexed again from Jellyfin: the copy's picture stays.
+	// Indexed again: the copy's picture stays.
 	s.PutCatalog(ctx, []CatalogItem{{ID: id(1), Kind: "movie", Name: "Heat", SortName: "heat", TMDB: "949", LibraryID: "lib"}}, 1)
 	s.db.QueryRowContext(ctx, `SELECT coalesce(picture, '') FROM catalog_items WHERE id = ?`, id(1)).Scan(&kept)
 	if kept != `{"height":1080}` {

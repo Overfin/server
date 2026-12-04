@@ -17,17 +17,17 @@ import (
 	"github.com/msfp-io/msfp-go/wire"
 )
 
-// IndexedCopy is a version of a film or an episode (a Jellyfin item and
-// media source) as the copy index keeps it (catalog_copies): its MSFP
-// copy's facts, read from the file by Overfin (package copies), or from
-// Jellyfin's data while it isn't (Minimal).
+// IndexedCopy is a version of a film or an episode (an index item and
+// version) as the copy index keeps it (catalog_copies): its MSFP copy's
+// facts, read from the file by Overfin (package copies), or from the
+// index's data while it isn't (Minimal).
 type IndexedCopy struct {
 	// CopyID is the copy's ID players see (a keyed hash of its file's
 	// fingerprint: the same file in two places has the same, one row
-	// each); ItemID and SourceID, Jellyfin's version, which never leave
-	// Overfin.
+	// each); ItemID and SourceID, the index's item and version, which
+	// never leave Overfin.
 	CopyID, ItemID, SourceID string
-	// Position is the copy's place among its item's (Jellyfin's order).
+	// Position is the copy's place among its item's (by version ID).
 	Position int
 	// Place ranks the places of one copy (the same file at several paths)
 	// by their paths, 0 for the first (package copies).
@@ -40,13 +40,14 @@ type IndexedCopy struct {
 	Size, Modified int64
 	// Facts are the copy without its ID, etag, previews and segments.
 	Facts wire.Copy
-	// Streams maps each MSFP track ID (a<n>, s<n>, "v") to Jellyfin's
-	// stream index.
+	// Streams maps each MSFP track ID (a<n>, s<n>, "v") to the file's
+	// stream index (ffprobe's), or to the number given a subtitle file
+	// beside it.
 	Streams map[string]int
-	// Externals is a hash of the subtitle files beside it, as Jellyfin
+	// Externals is a hash of the subtitle files beside it, as the index
 	// lists them.
 	Externals string
-	// Minimal: built from Jellyfin's data, never played as it is.
+	// Minimal: built from the index's data, never played as it is.
 	Minimal bool
 	// Parts are a stacked film's files; 1 for one file.
 	Parts int
@@ -68,12 +69,12 @@ type CopyLanguages struct {
 }
 
 // maxCopyLanguages is how many languages of each kind a title keeps from
-// its copies, as from Jellyfin.
+// its copies.
 const maxCopyLanguages = 12
 
 const copyColumns = `copy_id, item_id, source_id, position, place,
 	coalesce((SELECT i.library_id FROM catalog_items i WHERE i.id = catalog_copies.item_id), ''), fingerprint, etag, size,
-	modified, facts, jellyfin_streams, externals, minimal, parts, languages, preview_layout, probe_version, coalesce(probed_at, 0)`
+	modified, facts, track_streams, externals, minimal, parts, languages, preview_layout, probe_version, coalesce(probed_at, 0)`
 
 func scanCopy(rows interface{ Scan(...any) error }) (IndexedCopy, error) {
 	var c IndexedCopy
@@ -167,8 +168,8 @@ func (s *Store) ItemCopies(ctx context.Context, itemID string) ([]IndexedCopy, e
 // order: the items', each item's by its place (ItemCopies). The same
 // file in several of their places (two libraries, two folders) is one
 // copy, served through one place: the first library in the operator's
-// order, then the first by its path (Place), then by Jellyfin's IDs; its
-// slot is where the copy first comes.
+// order, then the first by its path (Place), then by item and version
+// IDs; its slot is where the copy first comes.
 func (s *Store) ItemsCopies(ctx context.Context, items []string) ([]IndexedCopy, error) {
 	better, err := s.placeOrder(ctx)
 	if err != nil {
@@ -200,7 +201,7 @@ func (s *Store) ItemsCopies(ctx context.Context, items []string) ([]IndexedCopy,
 
 // placeOrder says which of two places of the same copy it is served
 // through: the first library in the operator's order, then the first by
-// its path (Place), then by Jellyfin's IDs.
+// its path (Place), then by item and version IDs.
 func (s *Store) placeOrder(ctx context.Context) (better func(a, b IndexedCopy) bool, err error) {
 	libs, err := s.Libraries(ctx)
 	if err != nil {
@@ -301,13 +302,13 @@ func (s *Store) PutCopy(ctx context.Context, c IndexedCopy) error {
 	// One row per version; another ID for it (its file's bytes replaced)
 	// is noted as a change of the title (title_changes_copy_update).
 	if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_copies (copy_id, item_id, source_id, position, place, fingerprint,
-			etag, size, modified, duration_ms, facts, jellyfin_streams, externals, minimal, parts, languages, preview_layout,
+			etag, size, modified, duration_ms, facts, track_streams, externals, minimal, parts, languages, preview_layout,
 			probe_version, probed_at, served_hash)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')
 		ON CONFLICT (item_id, source_id) DO UPDATE SET copy_id = excluded.copy_id,
 			position = excluded.position, place = excluded.place, fingerprint = excluded.fingerprint, etag = excluded.etag, size = excluded.size,
 			modified = excluded.modified, duration_ms = excluded.duration_ms, facts = excluded.facts,
-			jellyfin_streams = excluded.jellyfin_streams, externals = excluded.externals, minimal = excluded.minimal,
+			track_streams = excluded.track_streams, externals = excluded.externals, minimal = excluded.minimal,
 			parts = excluded.parts, languages = excluded.languages, preview_layout = excluded.preview_layout,
 			probe_version = excluded.probe_version, probed_at = excluded.probed_at`,
 		c.CopyID, c.ItemID, c.SourceID, c.Position, c.Place, c.Fingerprint, c.ETag, c.Size, c.Modified, facts.DurationMs,
@@ -469,7 +470,7 @@ func rehashCopies(ctx context.Context, tx *sql.Tx, itemID string) error {
 // summarizeCopies sets an item's languages and picture (and those of the
 // episodes its file holds after its first) from its copies read from
 // their files, once one is: their languages merged in the copies' order,
-// the best picture. Without one, the item keeps Jellyfin's.
+// the best picture. Without one, the item keeps the ones it has.
 func summarizeCopies(ctx context.Context, tx *sql.Tx, itemID string) error {
 	q, err := tx.QueryContext(ctx, `SELECT facts, languages FROM catalog_copies
 		WHERE item_id = ? AND minimal = 0 AND languages IS NOT NULL ORDER BY position, copy_id`, itemID)

@@ -1,4 +1,4 @@
-// Package store keeps Overfin's own data in SQLite: accounts, profiles and
+// Package store keeps Overfin's data in SQLite: accounts, profiles and
 // sessions. It holds only what Overfin needs to run (SECURITY.md rule 58).
 //
 // Upstream tokens are sealed before they are written, and sessions are found
@@ -315,8 +315,7 @@ func scanAccount(sc scanner) (*Account, error) {
 	return &a, nil
 }
 
-// Profile is one profile of an account. Profiles have no Jellyfin user of
-// their own: Overfin's one Jellyfin account serves everyone.
+// Profile is one profile of an account.
 type Profile struct {
 	// TextLanguage is its account's language, for titles' texts: set when
 	// a request's caller is known, never stored.
@@ -337,7 +336,7 @@ type Profile struct {
 	// nil, not chosen (off).
 	KidsTitles *bool
 	// Libraries, when not nil, are the only libraries the profile gets
-	// (by Jellyfin ID); BlockedTags are hidden from it.
+	// (by library ID); BlockedTags are hidden from it.
 	Libraries   []string
 	BlockedTags []string
 	HasPIN      bool
@@ -1186,7 +1185,7 @@ func (s *Store) SetFeatures(ctx context.Context, v []byte) error {
 	return err
 }
 
-// ---- Jellyfin -----------------------------------------------------------------
+// ---- Transcoding and previews --------------------------------------------------
 
 // Transcoding is the GPU family chosen for converting video, and its
 // device; "" until one is chosen.
@@ -1210,7 +1209,7 @@ func (s *Store) SetTranscoding(ctx context.Context, family, device string) error
 	return err
 }
 
-// Previews is whether Overfin's Jellyfin makes seek-bar previews: off
+// Previews is whether Overfin makes seek-bar previews: off
 // unless the operator turned them on.
 func (s *Store) Previews(ctx context.Context) (bool, error) {
 	var v []byte
@@ -1221,7 +1220,7 @@ func (s *Store) Previews(ctx context.Context) (bool, error) {
 	return string(v) == "on", err
 }
 
-// SetPreviews saves whether Overfin's Jellyfin makes seek-bar previews.
+// SetPreviews saves whether Overfin makes seek-bar previews.
 func (s *Store) SetPreviews(ctx context.Context, on bool) error {
 	v := "off"
 	if on {

@@ -236,7 +236,7 @@ func TestSharingPanel(t *testing.T) {
 	if !sh.Reachable || len(sh.Theirs) != 1 || sh.Theirs[0].Name != "Films" {
 		t.Fatalf("B sees: %s", rec.Body)
 	}
-	// By the ID A gives it (never Jellyfin's "films"), and one A doesn't
+	// By the ID A gives it (never A's library ID "films"), and one A doesn't
 	// offer.
 	if rec := b.do("PUT", "/admin/api/federation/peers/"+aOnB.ID+"/sharing", `{"offer":[],"want":["`+sh.Theirs[0].ID+`","series"]}`, nil); rec.Code != 204 {
 		t.Fatalf("B wants: %d %s", rec.Code, rec.Body)

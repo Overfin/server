@@ -97,14 +97,14 @@ func (s *Store) SetMediaLibraries(ctx context.Context, libs []MediaLibrary) erro
 }
 
 // Library is a library as the site and federation read it: its ID, and
-// its name and kind as Jellyfin's view of a library writes them (Id,
+// its name and kind as a library item (media.RawItem) writes them (Id,
 // Name, Type CollectionFolder, CollectionType movies or tvshows), as JSON.
 type Library struct {
 	ID   string
 	Item json.RawMessage
 }
 
-// collectionTypes are the libraries' kinds as Jellyfin names them.
+// collectionTypes are the libraries' kinds as a CollectionType.
 var collectionTypes = map[string]string{"films": "movies", "series": "tvshows"}
 
 // Libraries are Overfin's libraries as the site and federation read them,
@@ -125,9 +125,9 @@ func (s *Store) Libraries(ctx context.Context) ([]Library, error) {
 	return out, nil
 }
 
-// LibraryKinds are this server's libraries' kinds as Jellyfin types them
+// LibraryKinds are this server's libraries' kinds as a CollectionType
 // (movies, tvshows), by ID: MSFP sends no library kind (its titles' keys
-// tell it), so the panels name ours by Jellyfin's.
+// tell it), so the panels name ours that way.
 func (s *Store) LibraryKinds(ctx context.Context) (map[string]string, error) {
 	libs, err := s.MediaLibraries(ctx)
 	if err != nil {

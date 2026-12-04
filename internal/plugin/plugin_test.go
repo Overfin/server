@@ -21,7 +21,7 @@ func TestCheckPattern(t *testing.T) {
 		{"GET /items", false},              // outside /api/v1/
 		{"GET /api/items", false},          // unversioned
 		{"GET /api/v1/", false},            // whole subtree
-		{"GET /api/v1/jellyfin/", false},   // whole subtree
+		{"GET /api/v1/library/", false},    // whole subtree
 		{"GET /api/v1/{rest...}", false},   // catch-all
 		{"GET /api/v1/x/{path...}", false}, // catch-all
 	}

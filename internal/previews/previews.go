@@ -1,10 +1,9 @@
-// Package previews makes and keeps seek-bar previews (trickplay) itself,
-// in Jellyfin's format: sheets of thumbnails, one every few seconds. They
-// are kept by each file's fingerprint, not by Jellyfin's item, so a file
-// moved or renamed keeps its previews, and another copy of the same file
-// shares them. The backend reads the files (read-only, where Jellyfin
-// sees them) only for that: their paths are used and forgotten, never
-// kept, logged or served (rule 78).
+// Package previews makes and keeps seek-bar previews (trickplay) itself:
+// sheets of thumbnails, one every few seconds. They are kept by each
+// file's fingerprint, not by its item, so a file moved or renamed keeps
+// its previews, and another copy of the same file shares them. The
+// backend reads the files (read-only) only for that: their paths are used
+// and forgotten, never kept, logged or served (rule 78).
 package previews
 
 import (

@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-// Overfin's own matching of the libraries' films and series to TMDB titles
+// Overfin's matching of the libraries' films and series to TMDB titles
 // (migration 072). An admin's choice (title_fixes) comes first, a
-// match next, Jellyfin's last.
+// match next, the index's (CatalogItem.TMDB) last.
 
 // MatchTarget is a film or a series to match: what its files say.
 type MatchTarget struct {
@@ -22,7 +22,7 @@ type MatchTarget struct {
 	// Audio are the languages of its audio (a series', of its episodes'),
 	// two letters each.
 	Audio []string
-	// IMDb is its IMDb ID, as Jellyfin has it ("" for none); Overridden,
+	// IMDb is its IMDb ID, as the index has it ("" for none); Overridden,
 	// whether an admin chose its title.
 	IMDb       string
 	Overridden bool
@@ -179,10 +179,10 @@ func (s *Store) setMatch(ctx context.Context, tx *sql.Tx, x ItemMatch, at time.T
 		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO title_matches (item_id, tmdb, sure, reasons, candidates, folder_name,
-			file_name, source, matched_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'overfin', ?)
+			file_name, matched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (item_id) DO UPDATE SET tmdb = excluded.tmdb, sure = excluded.sure, reasons = excluded.reasons,
 			candidates = excluded.candidates, folder_name = excluded.folder_name, file_name = excluded.file_name,
-			source = excluded.source, matched_at = excluded.matched_at`,
+			matched_at = excluded.matched_at`,
 		itemID, nullString(m.TMDB), m.Sure, string(reasons), string(candidates), nullString(x.FolderName),
 		nullString(x.FileName), at.Unix()); err != nil {
 		return false, err

@@ -1,5 +1,5 @@
 // Package files is how the backend reads the libraries' files (rule 78):
-// a path Jellyfin gives is resolved to its real path, which must be under
+// a path the index gives is resolved to its real path, which must be under
 // one of the libraries' folders and under none of Overfin's own; the file
 // is opened read-only and checked to be a regular file, the one the real
 // path names. A path is never logged or kept: only what a file holds (its
@@ -25,7 +25,7 @@ import (
 )
 
 // Own are the folders of Overfin's container that are never a library's,
-// whatever Jellyfin says: its database, secrets, settings, caches, local
+// whatever a library's folders say: its database, secrets, settings, caches, local
 // socket, pairing, and temporary files.
 var Own = []string{"/data", "/secrets", "/config", "/cache", "/local", "/pairing", "/tmp"}
 
@@ -47,7 +47,8 @@ type Libraries struct {
 	roots []string
 }
 
-// NewLibraries resolves the libraries' folders as Jellyfin lists them.
+// NewLibraries resolves the libraries' folders as their settings list
+// them.
 func NewLibraries(folders []string) Libraries {
 	var l Libraries
 	for _, f := range folders {
@@ -98,7 +99,7 @@ func (l Libraries) Resolve(path string) (real, root string, err error) {
 		return "", "", ErrOutside
 	}
 	// The deepest folder holding it, so a library inside another's folder
-	// is the file's library whatever order Jellyfin lists them in.
+	// is the file's library whatever order they are listed in.
 	for _, r := range l.roots {
 		if under(real, r) && real != r && len(r) > len(root) {
 			root = r

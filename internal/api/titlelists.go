@@ -13,7 +13,7 @@ import (
 )
 
 // Lists of titles (milestone 5): a library's, what's new, Continue
-// Watching. Every one is answered from Overfin's own data, and gives
+// Watching. Every one is answered from Overfin's data, and gives
 // titles, each once.
 
 type titlePage struct {

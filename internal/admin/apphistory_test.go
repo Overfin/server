@@ -19,7 +19,7 @@ type appHistoryPage struct {
 	Next string
 }
 
-// /apps/v1/history: films and seasons arriving (at Jellyfin's date) and
+// /apps/v1/history: films and seasons arriving (at the index's date) and
 // leaving (a season keeps its series' IDs, even when the series leaves
 // with it); filtered by since and event, in pages; only for a history key.
 func TestAppHistory(t *testing.T) {
@@ -76,7 +76,7 @@ func TestAppHistory(t *testing.T) {
 		t.Fatalf("events:\n%v\nwant\n%v", got, want)
 	}
 	if all.Events[0].At != old.Format(time.RFC3339) {
-		t.Errorf("arrived at %s, want Jellyfin's %s", all.Events[0].At, old.Format(time.RFC3339))
+		t.Errorf("arrived at %s, want the index's %s", all.Events[0].At, old.Format(time.RFC3339))
 	}
 	if left := get(history, "?event=left&since="+before.UTC().Format(time.RFC3339), 200); len(left.Events) != 1 || left.Events[0].Event != "left" {
 		t.Errorf("left since: %+v", left.Events)

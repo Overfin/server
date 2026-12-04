@@ -20,7 +20,7 @@ import (
 	"github.com/msfp-io/msfp-go/describe"
 )
 
-// Format is how previews are made: as Jellyfin makes them by default.
+// Format is how previews are made.
 type Format struct {
 	Width      int // a thumbnail's, in pixels
 	Columns    int // per sheet
@@ -29,8 +29,7 @@ type Format struct {
 	Quality    int // the sheets' JPEG quality
 }
 
-// Default is Jellyfin's own default: 320 pixels wide, every 10 seconds, on
-// sheets of 10 x 10.
+// Default is 320 pixels wide, every 10 seconds, on sheets of 10 x 10.
 var Default = Format{Width: 320, Columns: 10, Rows: 10, IntervalMs: 10_000, Quality: 90}
 
 // Maker makes a file's previews with ffmpeg.

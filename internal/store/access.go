@@ -33,7 +33,7 @@ type Access struct {
 	// Ceiling, when set, holds a kids profile to its ratings.
 	Ceiling *Ceiling
 	// Libraries, when not nil, are the only libraries it gets (by
-	// Jellyfin ID); empty, it gets none.
+	// library ID); empty, it gets none.
 	Libraries []string
 	// BlockedTags are hidden from it, on a title or on its series or
 	// season; matched regardless of case.
@@ -179,7 +179,7 @@ func (a Access) itemAllowed(table string) (string, []any) {
 	return "(" + strings.Join(conds, " AND ") + ")", args
 }
 
-// AllowedItems says which of the library's items (by Jellyfin ID) the
+// AllowedItems says which of the library's items (by item ID) the
 // access allows. Items the index doesn't have aren't in the answer: the
 // caller decides about them.
 func (s *Store) AllowedItems(ctx context.Context, a Access, itemIDs []string) (allowed, indexed map[string]bool, err error) {

@@ -87,7 +87,7 @@ type MenuLibrary struct {
 	ID string
 	// Name is our operator's name for it, else the peer's: "Films (B)".
 	Name string
-	Kind string // movies, tvshows… as Jellyfin's
+	Kind string // movies, tvshows… as LibraryKinds
 }
 
 // MenuLibraries lists the libraries taken from paired servers that hold

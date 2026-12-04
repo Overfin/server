@@ -28,7 +28,7 @@ type Stream struct {
 	ProfileID     string
 	SessionID     string // the browser session that started it (rule 45)
 	Device        string // a readable name, shown when another device takes over
-	ItemID        string // Jellyfin IDs
+	ItemID        string // the index's IDs
 	SourceID      string
 	PlaySessionID string
 	// Delivery is what the executor makes of the copy (package
@@ -87,29 +87,30 @@ type Stream struct {
 	takeover bool
 
 	mu sync.Mutex
-	// files maps the neutral names in rewritten playlists to the real
-	// upstream URLs. It grows as playlists are fetched.
-	files map[string]Upstream
+	// files maps the neutral names in rewritten playlists to the Maker's
+	// segments.
+	files map[string]string
 }
 
 // Over is closed when the playback ends, however it ends (stopped,
 // replaced, idle), so a response still flowing ends with it (rule 45).
 func (s *Stream) Over() <-chan struct{} { return s.over }
 
-// AddFiles records the real URLs behind a rewritten playlist's names.
-func (s *Stream) AddFiles(files map[string]Upstream) {
+// AddFiles records the Maker's segments behind a rewritten playlist's
+// names.
+func (s *Stream) AddFiles(files map[string]string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.files == nil {
-		s.files = map[string]Upstream{}
+		s.files = map[string]string{}
 	}
 	for k, v := range files {
 		s.files[k] = v
 	}
 }
 
-// File returns the real URL behind a neutral name.
-func (s *Stream) File(name string) (Upstream, bool) {
+// File returns the Maker's segment behind a neutral name.
+func (s *Stream) File(name string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	u, ok := s.files[name]

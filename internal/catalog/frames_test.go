@@ -45,16 +45,16 @@ func frameJPEG(t *testing.T, v uint8, ramp bool) []byte {
 	return b.Bytes()
 }
 
-// framesJellyfin is Overfin's frames (frame), for tests: one by the
-// moment asked (seconds, rounded down), and the moments asked, in order;
-// as a server, a Jellyfin with nothing (the images' pipeline's).
-type framesJellyfin struct {
+// fakeFrames is the frames (frame), for tests: one by the moment asked
+// (seconds, rounded down), and the moments asked, in order; as an HTTP
+// server, one with nothing.
+type fakeFrames struct {
 	mu     sync.Mutex
 	frames map[int][]byte // by second; missing: none
 	asked  []int
 }
 
-func (j *framesJellyfin) ServeHTTP(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }
+func (j *fakeFrames) ServeHTTP(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }
 
 // setIntro gives an episode's main version these marks.
 func setIntro(t *testing.T, st *store.Store, item string, segs ...wire.CopySegment) {
@@ -70,7 +70,7 @@ func setIntro(t *testing.T, st *store.Store, item string, segs ...wire.CopySegme
 }
 
 // frame is a frame by the moment asked, as previews.Frame gives it.
-func (j *framesJellyfin) frame(_ context.Context, _ string, at float64) ([]byte, error) {
+func (j *fakeFrames) frame(_ context.Context, _ string, at float64) ([]byte, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.asked = append(j.asked, int(at))
@@ -84,7 +84,7 @@ func (j *framesJellyfin) frame(_ context.Context, _ string, at float64) ([]byte,
 // framesDB reads each test store's database, read only.
 var framesDB = map[*store.Store]*sql.DB{}
 
-func framesSetup(t *testing.T, j *framesJellyfin) (*EpisodeFrames, *store.Store) {
+func framesSetup(t *testing.T, j *fakeFrames) (*EpisodeFrames, *store.Store) {
 	t.Helper()
 	srv := httptest.NewServer(j)
 	t.Cleanup(srv.Close)
@@ -113,7 +113,7 @@ func framesSetup(t *testing.T, j *framesJellyfin) (*EpisodeFrames, *store.Store)
 // fall back.
 func TestFrameMoments(t *testing.T) {
 	ctx := context.Background()
-	j := &framesJellyfin{}
+	j := &fakeFrames{}
 	f, st := framesSetup(t, j)
 	c := store.FrameCandidate{TitleKey: "series/tmdb/1/e2", Item: id(7), Runtime: 30 * time.Minute}
 	want := func(got []time.Duration, w ...time.Duration) {
@@ -170,7 +170,7 @@ func TestFrameChoice(t *testing.T) {
 	c := store.FrameCandidate{TitleKey: "series/tmdb/1/e2", Item: id(7), Runtime: 30 * time.Minute}
 
 	// Black at a fifth, the ramp at a third: the ramp, and half isn't asked.
-	j := &framesJellyfin{frames: map[int][]byte{360: black, 600: ramp, 900: grey}}
+	j := &fakeFrames{frames: map[int][]byte{360: black, 600: ramp, 900: grey}}
 	f, st := framesSetup(t, j)
 	ok, err := f.one(ctx, c)
 	if err != nil || !ok {
@@ -186,7 +186,7 @@ func TestFrameChoice(t *testing.T) {
 	// Only dark and flat frames: the one of most contrast is kept all the
 	// same (flat grey and black are both flat; the brighter edge of
 	// JPEG's blocks aside, either may win), and all three are asked.
-	j2 := &framesJellyfin{frames: map[int][]byte{360: black, 600: grey, 900: black}}
+	j2 := &fakeFrames{frames: map[int][]byte{360: black, 600: grey, 900: black}}
 	f2, st2 := framesSetup(t, j2)
 	if ok, err := f2.one(ctx, c); err != nil || !ok {
 		t.Fatalf("one, nothing good: %v %v", ok, err)
@@ -199,7 +199,7 @@ func TestFrameChoice(t *testing.T) {
 	}
 
 	// No frame at all (ffmpeg fails each time): noted with none.
-	j3 := &framesJellyfin{frames: map[int][]byte{}}
+	j3 := &fakeFrames{frames: map[int][]byte{}}
 	f3, st3 := framesSetup(t, j3)
 	if ok, err := f3.one(ctx, c); err != nil || ok {
 		t.Fatalf("one, no frame: %v %v", ok, err)
@@ -209,7 +209,7 @@ func TestFrameChoice(t *testing.T) {
 	}
 
 	// Garbage from the plugin is passed over like a failure.
-	j4 := &framesJellyfin{frames: map[int][]byte{360: []byte("not an image"), 600: ramp}}
+	j4 := &fakeFrames{frames: map[int][]byte{360: []byte("not an image"), 600: ramp}}
 	f4, _ := framesSetup(t, j4)
 	if ok, err := f4.one(ctx, c); err != nil || !ok {
 		t.Fatalf("one, garbage first: %v %v", ok, err)

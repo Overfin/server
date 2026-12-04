@@ -34,8 +34,8 @@ func probedCopy(item, source, id string, height int, audio ...string) IndexedCop
 
 // The copy index: a copy needs its item; rows come, change as served,
 // and go, each a change of the title (its file's episodes too); the item's
-// languages and picture follow its probed copies, and a catalog read
-// doesn't put Jellyfin's back over them; a deleted item takes its copies.
+// languages and picture follow its probed copies, and indexing it again
+// doesn't put the index's back over them; a deleted item takes its copies.
 func TestCopyIndex(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
@@ -80,13 +80,13 @@ func TestCopyIndex(t *testing.T) {
 	if tags != `["fr-CA","en"]` || langs != `["fr-CA","en"]` || picture != `{"height":2160}` {
 		t.Errorf("the film's languages and picture from its copy: %s %s %s", tags, langs, picture)
 	}
-	// Read again from Jellyfin: its copy's stay.
+	// Indexed again: its copy's stay.
 	if err := s.PutCatalog(ctx, []CatalogItem{film}, 1); err != nil {
 		t.Fatal(err)
 	}
 	read()
 	if tags != `["fr-CA","en"]` || picture != `{"height":2160}` {
-		t.Errorf("Jellyfin's put back: %s %s", tags, picture)
+		t.Errorf("the index's put back: %s %s", tags, picture)
 	}
 
 	// The same copy again: nothing changes; its previews or its segments

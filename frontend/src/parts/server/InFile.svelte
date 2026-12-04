@@ -9,6 +9,6 @@
   {#snippet badge()}<Badge kind="info">Configuration file</Badge>{/snippet}
   <div class="box">
     <div>{text}</div>
-    <div class="hint">Set in Overfin's configuration (its file, or OVERFIN_JELLYFIN_URL): change it there.</div>
+    <div class="hint">Set in Overfin's configuration file: change it there.</div>
   </div>
 </Card>

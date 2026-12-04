@@ -47,8 +47,8 @@ func (s *Store) wantedTitles(ctx context.Context, interests []ProfileTitle, prof
 		}
 		w[key][profile] = true
 	}
-	// An episode's season, by the libraries (its season's number as
-	// Jellyfin has it) or by its own key; and each season's episodes.
+	// An episode's season, by the libraries (its season's number as its
+	// files have it) or by its own key; and each season's episodes.
 	episodeSeason := map[string]string{}
 	seasonEpisodes := map[string]int{}
 	err := s.each(ctx, func(rows *sql.Rows) error {

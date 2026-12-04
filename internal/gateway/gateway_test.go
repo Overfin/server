@@ -151,7 +151,7 @@ func TestDownPages(t *testing.T) {
 	if rec.Code != 503 || !strings.Contains(rec.Body.String(), "server-updating") {
 		t.Errorf("updating, API: %d %s", rec.Code, rec.Body.String())
 	}
-	for _, word := range []string{"Jellyfin", "backend", "media server"} {
+	for _, word := range []string{"backend", "media server"} {
 		if strings.Contains(do(h, "GET", "/", "203.0.113.5:1").Body.String(), word) {
 			t.Errorf("the page names %q", word)
 		}

@@ -10,13 +10,13 @@ func TestSealOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed := box.Seal([]byte("jellyfin-token"), "prof_a")
+	sealed := box.Seal([]byte("secret-token"), "prof_a")
 
-	if bytes.Contains(sealed, []byte("jellyfin-token")) {
+	if bytes.Contains(sealed, []byte("secret-token")) {
 		t.Fatal("plaintext visible in sealed value")
 	}
 	got, err := box.Open(sealed, "prof_a")
-	if err != nil || string(got) != "jellyfin-token" {
+	if err != nil || string(got) != "secret-token" {
 		t.Fatalf("Open = %q, %v", got, err)
 	}
 
@@ -36,7 +36,7 @@ func TestSealOpen(t *testing.T) {
 		t.Errorf("opened with another key: %v", err)
 	}
 	// Same input twice: different output (random nonce).
-	if bytes.Equal(sealed, box.Seal([]byte("jellyfin-token"), "prof_a")) {
+	if bytes.Equal(sealed, box.Seal([]byte("secret-token"), "prof_a")) {
 		t.Error("sealing is deterministic")
 	}
 }

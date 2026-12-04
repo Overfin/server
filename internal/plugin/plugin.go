@@ -20,7 +20,7 @@ import (
 
 // Plugin is one feature of the gateway, such as library browsing or playback.
 type Plugin interface {
-	// Name is a short, unique identifier, like "jellyfin-library".
+	// Name is a short, unique identifier, like "library".
 	Name() string
 	// Register declares every route the plugin serves.
 	Register(r *Registrar) error

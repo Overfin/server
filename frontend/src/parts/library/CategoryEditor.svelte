@@ -100,7 +100,7 @@
     {/if}
     {#if data.tags.length > 0}
       <div class="setting stack">
-        <div><div class="label">Tags</div><div class="hint">Jellyfin's: often TMDB's keywords (christmas, anime, based on novel…).</div></div>
+        <div><div class="label">Tags</div><div class="hint">TMDB's keywords (christmas, anime, based on novel…).</div></div>
         <div>
           {#if data.tags.length > 12}<input type="search" placeholder="Find a tag" aria-label="Find a tag" bind:value={tagSearch} />{/if}
           <div class="checks">

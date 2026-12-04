@@ -25,17 +25,17 @@ import (
 // segments' init segment first, and ends.
 func TestPlaylist(t *testing.T) {
 	got := string(playlist([]float64{0, 6, 12}, 15.5, ".mp4"))
-	for _, want := range []string{"#EXT-X-TARGETDURATION:6\n", "#EXT-X-MAP:URI=\"hls1/main/-1.mp4\"\n", "#EXTINF:6.000000,\nhls1/main/0.mp4\n",
-		"#EXTINF:3.500000,\nhls1/main/2.mp4\n#EXT-X-ENDLIST\n"} {
+	for _, want := range []string{"#EXT-X-TARGETDURATION:6\n", "#EXT-X-MAP:URI=\"-1.mp4\"\n", "#EXTINF:6.000000,\n0.mp4\n",
+		"#EXTINF:3.500000,\n2.mp4\n#EXT-X-ENDLIST\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
 		}
 	}
 }
 
-// ownSetup makes a 20 s video with ffmpeg (a keyframe every 2 s) and a
+// ffmpegSetup makes a 20 s video with ffmpeg (a keyframe every 2 s) and a
 // Maker on the processor; skipped without ffmpeg.
-func ownSetup(t *testing.T) (*OwnMaker, Order) {
+func ffmpegSetup(t *testing.T) (*FFmpegMaker, Order) {
 	t.Helper()
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
@@ -48,7 +48,7 @@ func ownSetup(t *testing.T) (*OwnMaker, Order) {
 	if out, err := gen.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	m := &OwnMaker{FFmpeg: ff, Dir: t.TempDir(),
+	m := &FFmpegMaker{FFmpeg: ff, Dir: t.TempDir(),
 		Path:      func(context.Context, string, string) (string, error) { return in, nil },
 		Libraries: func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{media}), nil },
 		Hardware:  func(context.Context) Hardware { return Hardware{} },
@@ -71,7 +71,7 @@ func ownSetup(t *testing.T) (*OwnMaker, Order) {
 	return m, Order{ItemID: "i", SourceID: "s", Copy: c, Segments: SegmentsTS, Audio: &AudioOrder{Index: 1, Copy: true}}
 }
 
-func segment(t *testing.T, m *OwnMaker, id, name string) int64 {
+func segment(t *testing.T, m *FFmpegMaker, id, name string) int64 {
 	t.Helper()
 	f, err := m.Segment(context.Background(), id, name)
 	if err != nil {
@@ -84,8 +84,8 @@ func segment(t *testing.T, m *OwnMaker, id, name string) int64 {
 
 // A transcode: its playlist of 6 s segments; a segment far past what's
 // made restarts ffmpeg there; stopping deletes its folder.
-func TestOwnMakerTranscode(t *testing.T) {
-	m, o := ownSetup(t)
+func TestFFmpegMakerTranscode(t *testing.T) {
+	m, o := ffmpegSetup(t)
 	o.Video = &VideoOrder{Codec: "h264", MaxHeight: 240, MaxBitrate: 500_000}
 	made, err := m.Start(context.Background(), o)
 	if err != nil {
@@ -116,8 +116,8 @@ func TestOwnMakerTranscode(t *testing.T) {
 
 // A remux: a segment at each keyframe; started further on, its first
 // run begins at the segment holding the start.
-func TestOwnMakerRemux(t *testing.T) {
-	m, o := ownSetup(t)
+func TestFFmpegMakerRemux(t *testing.T) {
+	m, o := ffmpegSetup(t)
 	o.Video = &VideoOrder{Copy: true}
 	o.StartMs = 9000
 	made, err := m.Start(context.Background(), o)
@@ -144,12 +144,12 @@ func TestOwnMakerRemux(t *testing.T) {
 // A remux run started further on begins at its segment's own keyframe,
 // not the one before (ffmpeg's seek steps back a little in a file with
 // B-frames): its segment starts where a run from the beginning's does.
-func TestOwnMakerRemuxStartsAtItsKeyframe(t *testing.T) {
+func TestFFmpegMakerRemuxStartsAtItsKeyframe(t *testing.T) {
 	probe, err := exec.LookPath("ffprobe")
 	if err != nil {
 		t.Skip("no ffprobe")
 	}
-	m, o := ownSetup(t)
+	m, o := ffmpegSetup(t)
 	o.Video = &VideoOrder{Copy: true}
 	firstPicture := func(startMs int64) float64 {
 		o.StartMs = startMs
@@ -273,8 +273,8 @@ func firstPictureTime(t *testing.T, init, seg string) float64 {
 // file's times, as the run from the start's do (the player reads the
 // first run's init segment only, and placed a restarted run's segments,
 // counted from zero, back at the start).
-func TestOwnMakerRemuxMP4KeepsTimes(t *testing.T) {
-	m, o := ownSetup(t)
+func TestFFmpegMakerRemuxMP4KeepsTimes(t *testing.T) {
+	m, o := ffmpegSetup(t)
 	o.Segments = SegmentsMP4
 	o.Video = &VideoOrder{Copy: true}
 	made, err := m.Start(context.Background(), o)
@@ -308,8 +308,8 @@ func TestOwnMakerRemuxMP4KeepsTimes(t *testing.T) {
 // file first and keeps them; a file without any is kept as read, with
 // none, and refused; a read that fails, or past KeyframesWait, is refused,
 // nothing kept.
-func TestOwnMakerReadsKeyframesAtStart(t *testing.T) {
-	m, o := ownSetup(t)
+func TestFFmpegMakerReadsKeyframesAtStart(t *testing.T) {
+	m, o := ffmpegSetup(t)
 	o.Video = &VideoOrder{Copy: true}
 	m.Keyframes = func(context.Context, string) ([]int64, bool, error) { return nil, false, nil }
 	var kept [][]int64
@@ -364,8 +364,8 @@ func TestOwnMakerReadsKeyframesAtStart(t *testing.T) {
 
 // Try converts the first seconds of a copy, as the panel's GPU test, and
 // leaves nothing behind; a picture ffmpeg can't read says why.
-func TestOwnMakerTry(t *testing.T) {
-	m, o := ownSetup(t)
+func TestFFmpegMakerTry(t *testing.T) {
+	m, o := ffmpegSetup(t)
 	name, took, reason, err := m.Try(context.Background(), o.Copy, Hardware{})
 	if err != nil || reason != "" || took <= 0 || name != "film" {
 		t.Fatalf("try: %q %v %q %v", name, took, reason, err)
@@ -383,8 +383,8 @@ func TestOwnMakerTry(t *testing.T) {
 // Only the copy's very file is converted, and only as its sniffed type: a
 // file changed since it was probed, or one that is really a playlist
 // naming other files, is refused before ffmpeg runs.
-func TestOwnMakerChecksTheFile(t *testing.T) {
-	m, o := ownSetup(t)
+func TestFFmpegMakerChecksTheFile(t *testing.T) {
+	m, o := ffmpegSetup(t)
 	o.Video = &VideoOrder{Codec: "h264", MaxHeight: 240, MaxBitrate: 500_000}
 	changed := o
 	changed.Copy.Fingerprint = "1-00000000000000000000000000000000"
@@ -435,8 +435,8 @@ func alive(t *testing.T, pids string) []string {
 
 // Segments a run before left from where a restart begins aren't taken for
 // the new run's: they're gone when it starts.
-func TestOwnMakerRestartForgetsOldSegments(t *testing.T) {
-	m, o := ownSetup(t)
+func TestFFmpegMakerRestartForgetsOldSegments(t *testing.T) {
+	m, o := ffmpegSetup(t)
 	ff, _ := fakeFFmpeg(t)
 	m.FFmpeg = ff
 	o.Video = &VideoOrder{Copy: true}
@@ -471,8 +471,8 @@ func TestOwnMakerRestartForgetsOldSegments(t *testing.T) {
 
 // Two segments asked far ahead at once restart ffmpeg one after the
 // other: every run started is stopped with the delivery, none left.
-func TestOwnMakerRestartsAtOnce(t *testing.T) {
-	m, o := ownSetup(t)
+func TestFFmpegMakerRestartsAtOnce(t *testing.T) {
+	m, o := ffmpegSetup(t)
 	ff, pids := fakeFFmpeg(t)
 	m.FFmpeg = ff
 	o.Video = &VideoOrder{Copy: true}
@@ -507,8 +507,8 @@ func TestOwnMakerRestartsAtOnce(t *testing.T) {
 
 // A paused run whose restart fails leaves no process to resume: the next
 // request is refused, not a crash.
-func TestOwnMakerPausedRestartFails(t *testing.T) {
-	m, o := ownSetup(t)
+func TestFFmpegMakerPausedRestartFails(t *testing.T) {
+	m, o := ffmpegSetup(t)
 	ff, _ := fakeFFmpeg(t)
 	m.FFmpeg = ff
 	o.Video = &VideoOrder{Copy: true}

@@ -498,12 +498,11 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 		return nil, err
 	}
 	// A misspelled key would otherwise be silently ignored. The
-	// [jellyfin] section of files from before Overfin left Jellyfin, and
-	// the [plugins] of files from when features could be switched off,
-	// are passed over.
+	// [plugins] of files from when features could be switched off are
+	// passed over.
 	var unknown []string
 	for _, k := range meta.Undecoded() {
-		if len(k) > 0 && k[0] != "jellyfin" && k[0] != "plugins" {
+		if len(k) > 0 && k[0] != "plugins" {
 			unknown = append(unknown, k.String())
 		}
 	}

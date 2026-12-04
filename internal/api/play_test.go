@@ -65,7 +65,7 @@ func (m *testMaker) Start(_ context.Context, o delivery.Order) (*delivery.Made, 
 		return nil, m.fail
 	}
 	made := &delivery.Made{ID: fmt.Sprintf("%032x", len(m.orders)),
-		Playlist: []byte("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6.0,\nhls1/main/0.ts\n#EXT-X-ENDLIST\n")}
+		Playlist: []byte("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6.0,\n0.ts\n#EXT-X-ENDLIST\n")}
 	if m.playlist != nil {
 		made.Playlist = m.playlist
 	}
@@ -101,7 +101,7 @@ func segmentBody(name string) string {
 }
 
 // Segment serves a delivery's segment from a file of its own, as
-// Overfin's own Maker does; segErr, when set, is what it answers instead.
+// the Maker does; segErr, when set, is what it answers instead.
 func (m *testMaker) Segment(_ context.Context, id, name string) (*os.File, error) {
 	m.mu.Lock()
 	err := m.segErr
@@ -140,7 +140,7 @@ func (m *testMaker) last() delivery.Order {
 // skip markers.
 type played struct {
 	srv      *httptest.Server
-	fake     *fakeJellyfin
+	fake     *fakeState
 	st       *store.Store
 	tickets  *playback.Tickets
 	maker    *testMaker
@@ -175,7 +175,7 @@ func playedServer(t *testing.T, o options) *played {
 		Fingerprint:  func(context.Context, string, string, *files.File) (string, error) { return previewsFP, nil },
 		OriginalFile: func() bool { return *p.original }, Subtitles: fakeSubtitles{p}}
 	o.store, o.tickets = &p.st, &p.tickets
-	// Overfin's own previews of Heat's file: one sheet.
+	// Overfin's previews of Heat's file: one sheet.
 	pvDir := filepath.Join(dir, "previews")
 	pv, err := previews.NewStore(pvDir)
 	if err != nil {

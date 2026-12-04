@@ -21,7 +21,7 @@ import (
 
 // Titles, whether a library has them or not (milestone 5): a film, a
 // series, a season or an episode has one ID, one shape and one page, and
-// everything about it comes from TMDB's data, never Jellyfin's. A library's
+// everything about it comes from TMDB's data. A library's
 // copies of a title only decide whether it can be played.
 
 // titleID is a title's ID in the API: its key, with underscores
@@ -850,7 +850,7 @@ func (l Library) markTitle(w http.ResponseWriter, r *http.Request, on, favorite 
 	} else {
 		item := first(t.Items)
 		if t.Ref.Kind == "episode" && item != "" {
-			item = st.RealItem(ctx, item) // a later episode's row isn't a Jellyfin item: its file is
+			item = st.RealItem(ctx, item) // a later episode's row isn't a library item: its file is
 		}
 		titles := map[string]string{key: item}
 		episodes, eerr := l.episodesOf(ctx, t)

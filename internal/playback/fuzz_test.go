@@ -5,15 +5,15 @@ import (
 	"testing"
 )
 
-// Whatever Jellyfin's playlists hold, what reaches clients names only
-// Overfin's neutral files, each mapped to an allowed route: no address, no
-// key, no way out of the playback's own folder.
+// Whatever a Maker's playlist holds, what reaches clients names only
+// Overfin's neutral files, each mapped to one of the Maker's segments: no
+// address, no key, no way out of the playback's own folder.
 func FuzzRewrite(f *testing.F) {
 	f.Add(variant)
 	f.Add("#EXTM3U\n../../../Users/x/main.m3u8\n")
 	f.Fuzz(func(t *testing.T, body string) {
 		{
-			r, err := RewriteVariant([]byte(body), variantUp)
+			r, err := RewriteVariant([]byte(body))
 			if err != nil {
 				return
 			}
@@ -30,9 +30,9 @@ func FuzzRewrite(f *testing.F) {
 					}
 				}
 			}
-			for name, up := range r.Files {
-				if strings.ContainsAny(name, "/?#\\") || !allowedRoute.MatchString(up.Path) || strings.Contains(up.Path, "..") {
-					t.Fatalf("file %q -> %+v", name, up)
+			for name, segment := range r.Files {
+				if strings.ContainsAny(name, "/?#\\") || !segmentURI.MatchString(segment) {
+					t.Fatalf("file %q -> %q", name, segment)
 				}
 			}
 		}

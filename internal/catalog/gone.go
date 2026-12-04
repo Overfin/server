@@ -12,15 +12,14 @@ import (
 // retire handles a library title TMDB no longer has (kind/tmdb old): two
 // entries for one film or series merged into the other. It finds the one
 // that took over by the old title's own IMDb ID, as its page last gave it
-// (one request), never the files' (Jellyfin's or an .nfo's, which may be
-// the very title an admin fixed); or else by matching each file again
-// without the old ID. It moves the library's items to it: an admin's
-// choice only when the old title's IMDb ID names exactly one title (a
-// merge doesn't change which film it is), the others each by its own
-// match (its doubts kept). Then it moves what people did and asked under
-// the old ID (Store.MoveGone), history included. Nobody is told: the log
-// says it. Without a sure new ID, the old one is kept as gone, and the
-// Identification page says so.
+// (one request), never the files' (which may be the very title an admin
+// fixed); or else by matching each file again without the old ID. It moves
+// the library's items to it: an admin's choice only when the old title's
+// IMDb ID names exactly one title (a merge doesn't change which film it
+// is), the others each by its own match (its doubts kept). Then it moves
+// what people did and asked under the old ID (Store.MoveGone), history
+// included. Nobody is told: the log says it. Without a sure new ID, the
+// old one is kept as gone, and the Identification page says so.
 func (a *Titles) retire(ctx context.Context, src TitleSource, kind, old string) error {
 	items, err := a.Store.GoneItems(ctx, kind, old)
 	if err != nil || len(items) == 0 {

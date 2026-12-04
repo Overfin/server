@@ -607,7 +607,7 @@ func run(logger *slog.Logger) error {
 			Files:     indexedFiles(db, &indexReady),
 			Libraries: libraryFolders, Layout: layout}
 		// Plays of those copies: the file from disk, or remuxed and
-		// transcoded by Overfin's own ffmpeg (package delivery).
+		// transcoded by Overfin's ffmpeg (package delivery).
 		versionPath := func(ctx context.Context, item, source string) (string, error) {
 			f, err := indexedVersion(ctx, db, item, source)
 			return f.Path, err
@@ -616,8 +616,8 @@ func run(logger *slog.Logger) error {
 		if cacheRoot == "" {
 			cacheRoot = filepath.Join(os.TempDir(), "overfin")
 		}
-		sh.maker = &delivery.OwnMaker{FFmpeg: ffmpegPath(), Dir: filepath.Join(cacheRoot, "deliveries"),
-			Path: versionPath, Libraries: libraryFolders, Hardware: ownHardware(db), Keyframes: db.Keyframes,
+		sh.maker = &delivery.FFmpegMaker{FFmpeg: ffmpegPath(), Dir: filepath.Join(cacheRoot, "deliveries"),
+			Path: versionPath, Libraries: libraryFolders, Hardware: hardware(db), Keyframes: db.Keyframes,
 			ReadKeyframes: subtitles.Keyframes,
 			SaveKeyframes: func(ctx context.Context, fingerprint string, times []int64) error {
 				return db.SetKeyframes(ctx, fingerprint, times, time.Now())
@@ -696,9 +696,9 @@ func run(logger *slog.Logger) error {
 			return watchlist.Add(ctx, wl, profileID, titleID)
 		}
 	}
-	// The index: Overfin's own reading of its libraries (packages walk and
+	// The index: Overfin's reading of its libraries (packages walk and
 	// index): the files its walk finds, identified by reelid with
-	// Overfin's own TMDB data.
+	// Overfin's TMDB data.
 	reelidToken := func(ctx context.Context) string {
 		if cfg.Secrets.TMDBToken != "" {
 			return cfg.Secrets.TMDBToken
@@ -1122,9 +1122,9 @@ func clearDeliveries(ctx context.Context, e *delivery.Executor, logger *slog.Log
 // "" without one: Overfin then converts, probes and previews nothing.
 func ffmpegPath() string { return os.Getenv("OVERFIN_FFMPEG") }
 
-// ownHardware is where Overfin's own ffmpeg converts pictures: the GPU the
+// hardware is where Overfin's ffmpeg converts pictures: the GPU the
 // control panel names (hardwareOf).
-func ownHardware(db *store.Store) func(ctx context.Context) delivery.Hardware {
+func hardware(db *store.Store) func(ctx context.Context) delivery.Hardware {
 	return func(ctx context.Context) delivery.Hardware {
 		family, _, err := db.Transcoding(ctx)
 		if err != nil {
@@ -1135,7 +1135,7 @@ func ownHardware(db *store.Store) func(ctx context.Context) delivery.Hardware {
 	}
 }
 
-// hardwareOf is where Overfin's own ffmpeg converts pictures on family f:
+// hardwareOf is where Overfin's ffmpeg converts pictures on family f:
 // an NVIDIA GPU (NVENC), else the processor (the transcoder plan: NVIDIA
 // and the processor first).
 func hardwareOf(f gpu.Family) delivery.Hardware {

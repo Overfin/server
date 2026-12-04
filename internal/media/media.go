@@ -1,6 +1,6 @@
 // Package media holds the records Overfin's index and site speak in:
-// items in the shape the site's API has always had (Jellyfin's), a
-// version's file and its streams.
+// items in the shape the site's API has always had, a version's file and
+// its streams.
 package media
 
 import (
@@ -9,8 +9,7 @@ import (
 	"strings"
 )
 
-// RawItem is an item as Overfin's index and site speak of it (the shape
-// of Jellyfin's item objects, which the site's API kept).
+// RawItem is an item as Overfin's index and site speak of it.
 type RawItem struct {
 	Id                string
 	Name              string

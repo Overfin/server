@@ -11,10 +11,10 @@ import (
 
 // Related titles: those of the library's films (or series) that have the
 // most in common with one, by what Overfin knows of each: TMDB's genres,
-// its keywords (Jellyfin's tags), the people Jellyfin lists (cast and
-// crew), the original language and the year. What they share counts by how
-// rare it is in the library: two films sharing "Drama" have little in
-// common, two sharing a director or "time travel" much. The same title
+// its keywords, its first billed cast, the original language and the
+// year. What they share counts by how rare it is in the library: two
+// films sharing "Drama" have little in common, two sharing an actor or
+// "time travel" much. The same title
 // always gets the same list. The library's facts, no one's, are kept in
 // memory a few minutes (relatedFor).
 

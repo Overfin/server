@@ -45,7 +45,7 @@ type Keeper struct {
 	wakeOnce sync.Once
 
 	DB *store.Store
-	// Files lists the libraries' files (jellyfin.Client.VideoFiles).
+	// Files lists the libraries' files (the index's versions).
 	Files func(ctx context.Context, each func(media.VideoFile) bool) error
 	// Libraries are the libraries' folders (rule 78).
 	Libraries func(ctx context.Context) (files.Libraries, error)

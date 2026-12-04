@@ -43,8 +43,7 @@ type Keeper struct {
 	CopyKey, EtagKey []byte
 	// Prober reads the files; nil keeps minimal copies only.
 	Prober *describe.Prober
-	// Files lists the libraries' files (jellyfin.Client.VideoFiles, with
-	// an administrator's key).
+	// Files lists the libraries' files (the index's versions).
 	Files func(ctx context.Context, each func(media.VideoFile) bool) error
 	// Libraries are the libraries' folders: no file outside is read.
 	Libraries func(ctx context.Context) (files.Libraries, error)
@@ -96,8 +95,7 @@ func (k *Keeper) Wake() {
 }
 
 // failedWait is how long a failed pass waits for the next: a minute, not
-// Every (Jellyfin still starting answers late, and the index stays empty
-// until a pass gets through).
+// Every (the copy index stays empty until a pass gets through).
 func (k *Keeper) failedWait() time.Duration {
 	if k.retry > 0 {
 		return k.retry
@@ -291,9 +289,9 @@ func (k *Keeper) keyframes(ctx context.Context, libs files.Libraries, listed []v
 	return nil
 }
 
-// distinct keeps one version of each file: a file Jellyfin lists twice
-// (an alternate version, under its own item and its film's) is kept
-// under its own item (item and source the same), else the first by IDs.
+// distinct keeps one version of each file: a file listed twice (under
+// two items) is kept under the item whose ID is its version's (item and
+// source the same), else the first by IDs.
 // The same bytes at two paths stay two places of one copy (places).
 func distinct(listed []version) []version {
 	best := map[string]int{}
@@ -359,7 +357,7 @@ func (k *Keeper) refresh(ctx context.Context, v version, failed map[string]bool)
 	canProbe := k.Prober != nil && !failed[v.fingerprint]
 	same := ok && old.CopyID == v.copyID && old.Fingerprint == v.fingerprint && old.Position == v.position && old.Place == v.place &&
 		old.Externals == extHash && old.Parts == max(v.f.Parts, 1)
-	// A minimal copy is made again when Jellyfin's data says more of it
+	// A minimal copy is made again when the listing says more of it
 	// (an older Overfin's, without its dynamic range).
 	m := k.minimal(v, layout, extHash)
 	stale := ok && old.Minimal && !sameFacts(old.Facts, m.Facts)

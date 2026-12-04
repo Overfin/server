@@ -65,12 +65,12 @@ func TestExportMyData(t *testing.T) {
 			t.Errorf("export lacks %s: %s", want, body)
 		}
 	}
-	// Nothing is read from Jellyfin for it: profiles have no user there.
+	// The profile's titles are its history: no watch history beside them.
 	if strings.Contains(body, "watchHistory") {
-		t.Errorf("export reads a Jellyfin history: %s", body)
+		t.Errorf("export has a watch history: %s", body)
 	}
 	// Never secrets (rule 75).
-	for _, secret := range []string{token, "pin_hash", "jellyfinToken", "of-test"} {
+	for _, secret := range []string{token, "pin_hash", "of-test"} {
 		if strings.Contains(body, secret) {
 			t.Errorf("export contains %q", secret)
 		}

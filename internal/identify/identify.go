@@ -1,5 +1,5 @@
 // Package identify tells which films and series of the libraries may not
-// be the TMDB title they're taken for (Jellyfin matched them wrong), and
+// be the TMDB title they're taken for (reelid matched them wrong), and
 // says why, for the control panel's Identification. Each reason is a sign,
 // not a proof: an admin looks, and fixes or confirms.
 package identify

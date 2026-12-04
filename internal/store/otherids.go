@@ -10,7 +10,7 @@ import (
 // IMDb ("imdb", tt0133093) or TheTVDB ("tvdb", 81189) ID, up to five: the
 // films and series TMDB gave it with their pages (the libraries', the
 // paired servers', those someone opened), then the libraries' own titles
-// as Jellyfin has them, then the episodes TMDB gave it. None when it's
+// as the index has them, then the episodes TMDB gave it. None when it's
 // kept with no title: TMDB is to be asked.
 func (s *Store) KeysByOtherID(ctx context.Context, source, id string) ([]string, error) {
 	var q string

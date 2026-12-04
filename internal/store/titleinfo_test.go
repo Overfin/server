@@ -38,7 +38,7 @@ func TestTitleInfos(t *testing.T) {
 	id := func(n int) string { return strings.Repeat("0", 31) + string(rune('a'+n)) }
 	n := func(i int) *int { return &i }
 	s.PutCatalog(ctx, []CatalogItem{
-		{ID: id(0), Kind: "series", Name: "Jellyfin's name", SortName: "a", TMDB: "1399"},
+		{ID: id(0), Kind: "series", Name: "The file's name", SortName: "a", TMDB: "1399"},
 		{ID: id(1), Kind: "season", Name: "S1", SortName: "s", SeriesID: id(0), SeasonNumber: n(1)},
 		{ID: id(2), Kind: "episode", Name: "E1", SortName: "e", SeriesID: id(0), SeasonID: id(1), SeasonNumber: n(1), EpisodeNumber: n(1)},
 		{ID: id(3), Kind: "episode", Name: "E2", SortName: "e", SeriesID: id(0), SeasonID: id(1), SeasonNumber: n(1), EpisodeNumber: n(2)},

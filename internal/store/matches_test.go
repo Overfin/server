@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// The upgrade keeps Jellyfin's matches as Overfin's: nothing is matched
-// again but what had none.
+// The upgrade keeps the items' TMDB IDs as their matches: nothing is
+// matched again but what had none.
 func TestMatchesUpgrade(t *testing.T) {
 	s := openAt(t, 71)
 	ctx := context.Background()
@@ -32,8 +32,8 @@ func TestMatchesUpgrade(t *testing.T) {
 }
 
 // A match gives the item its title, after an admin's choice and before
-// Jellyfin's, holds when Jellyfin is read again, moves what profiles did
-// with it, and is made again only when the item's names change.
+// the index's, holds when the item is indexed again, moves what profiles
+// did with it, and is made again only when the item's names change.
 func TestSetMatch(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
@@ -61,11 +61,11 @@ func TestSetMatch(t *testing.T) {
 	if st, _ := s.PersonalStates(ctx, prof.ID, []string{"series/tmdb/38527/s1/e1"}); !st["series/tmdb/38527/s1/e1"].Played {
 		t.Errorf("the mark didn't move: %v", st)
 	}
-	// Jellyfin read again (still saying 61546): the match holds.
+	// Indexed again (still saying 61546): the match holds.
 	s.PutCatalog(ctx, items, 2)
 	s.RefreshTitleKeys(ctx)
 	if keys, _ := s.TitleKeys(ctx, []string{id(0)}); keys[id(0)] != "series/tmdb/38527" {
-		t.Errorf("after Jellyfin: %v", keys)
+		t.Errorf("indexed again: %v", keys)
 	}
 	got, ok, err := s.MatchOf(ctx, id(0))
 	if err != nil || !ok || got.Sure || len(got.Candidates) != 2 || got.Reasons[0].Code != "several" {

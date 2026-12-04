@@ -27,7 +27,7 @@ const (
 // they happened; everything when left out), event (arrived or left; both
 // when left out), in the order they were recorded, pages of limit (500,
 // at most 1000), the next one at the cursor given. What arrived before
-// Overfin kept this history is there, at the date Jellyfin added it.
+// Overfin kept this history is there, at the date the index added it.
 func (p *Panel) appHistory(w http.ResponseWriter, r *http.Request) {
 	if p.appKey(w, r, "history") == nil {
 		return

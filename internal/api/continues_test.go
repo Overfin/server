@@ -134,7 +134,7 @@ func TestPlayContinuesRefused(t *testing.T) {
 
 	// Differing playlists: a delivery of other segments.
 	p.maker.mu.Lock()
-	p.maker.playlist = []byte("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:4.0,\nhls1/main/0.ts\n#EXT-X-ENDLIST\n")
+	p.maker.playlist = []byte("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:4.0,\n0.ts\n#EXT-X-ENDLIST\n")
 	p.maker.mu.Unlock()
 	code, a, raw := play(t, p.srv, heatRemux(`,"replaces":"`+old.ID+`","continues":"`+old.Ticket+`"`))
 	if code != 201 || a.Ticket == old.Ticket {

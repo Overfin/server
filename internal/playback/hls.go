@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"net/url"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,72 +19,43 @@ import (
 // ErrBadPlaylist: a playlist Overfin can't vouch for.
 var ErrBadPlaylist = errors.New("playback: unexpected playlist content")
 
-var (
-	// URIs as Makers write them (Jellyfin's form), relative to the
-	// playlist.
-	segmentURI = regexp.MustCompile(`^hls1/([A-Za-z0-9_-]{1,32})/(-?[0-9]{1,6})\.(mp4|m4s|ts|aac|mp3)$`)
-	mapURI     = regexp.MustCompile(`^#EXT-X-MAP:URI="([^"]*)"$`)
-	// Where those URIs may lead on Jellyfin.
-	allowedRoute = regexp.MustCompile(`(?i)^/(videos|audio)/[0-9a-f-]{32,36}/([A-Za-z0-9_-]{1,32}\.m3u8|hls1/[A-Za-z0-9_-]{1,32}/-?[0-9]{1,6}\.(mp4|m4s|ts|aac|mp3))$`)
-)
+// segmentURI is a segment as the Maker names it in its playlist (<n> and
+// its extension, the initialization segment -1.mp4): nothing else, no
+// path, no query.
+var segmentURI = regexp.MustCompile(`^(-?[0-9]{1,6})\.(mp4|m4s|ts|aac|mp3)$`)
 
-// Rewritten is a playlist safe to send, and the real URL behind each
-// neutral name in it.
+var mapURI = regexp.MustCompile(`^#EXT-X-MAP:URI="([^"]*)"$`)
+
+// Rewritten is a playlist safe to send, and the Maker's segment behind
+// each neutral name in it.
 type Rewritten struct {
 	Body  []byte
-	Files map[string]Upstream
+	Files map[string]string
 }
 
 // RewriteVariant rewrites a variant playlist. Segments become seg0.mp4,
-// seg1.mp4... and the initialization segment init.mp4.
-func RewriteVariant(body []byte, upstream Upstream) (*Rewritten, error) {
-	return rewrite(body, upstream, wire.MediaSubset, func(uri string, n int) (string, *regexp.Regexp) {
-		m := segmentURI.FindStringSubmatch(stripQuery(uri))
-		if m == nil {
-			return "", segmentURI
-		}
-		if m[2] == "-1" {
-			return "init." + m[3], segmentURI
-		}
-		return "seg" + m[2] + "." + m[3], segmentURI
-	})
-}
-
-func stripQuery(uri string) string {
-	p, _, _ := strings.Cut(uri, "?")
-	return p
-}
-
-// rewrite does the work for both kinds. name gives the neutral name for the
-// nth URI and the pattern the URI's path must match. Overfin only renames
-// here: what is sent is then checked as MSFP checks a paired server's
-// media playlist (wire.FilterPlaylist), the one check of playlists, for
-// this server's players as for its peers.
-func rewrite(body []byte, upstream Upstream, tags []string,
-	name func(uri string, n int) (string, *regexp.Regexp)) (*Rewritten, error) {
-
-	// As read, before any token is taken out.
+// seg1.mp4... and the initialization segment init.mp4. Overfin only
+// renames here: what is sent is then checked as MSFP checks a paired
+// server's media playlist (wire.FilterPlaylist), the one check of
+// playlists, for this server's players as for its peers.
+func RewriteVariant(body []byte) (*Rewritten, error) {
 	if len(body) > wire.MaxPlaylist {
 		return nil, ErrBadPlaylist
 	}
-	out := Rewritten{Files: map[string]Upstream{}}
+	out := Rewritten{Files: map[string]string{}}
 	var b bytes.Buffer
-	count := 0
-	// resolve turns a URI from the playlist into a checked upstream URL and
-	// records it under its neutral name.
+	// resolve gives a segment of the playlist its neutral name, and
+	// records the Maker's under it.
 	resolve := func(uri string) (string, error) {
-		neutral, pattern := name(uri, count)
-		u, err := url.Parse(uri)
-		if err != nil || neutral == "" || u.IsAbs() || u.Host != "" || u.User != nil || u.Fragment != "" ||
-			!pattern.MatchString(u.Path) {
+		m := segmentURI.FindStringSubmatch(uri)
+		if m == nil {
 			return "", ErrBadPlaylist
 		}
-		target := path.Join(path.Dir(upstream.Path), u.Path)
-		if !allowedRoute.MatchString(target) || strings.Contains(u.Path, "..") {
-			return "", ErrBadPlaylist
+		neutral := "seg" + m[1] + "." + m[2]
+		if m[1] == "-1" {
+			neutral = "init." + m[2]
 		}
-		out.Files[neutral] = Upstream{Path: target, Query: u.Query()}
-		count++
+		out.Files[neutral] = uri
 		return neutral, nil
 	}
 
@@ -97,7 +66,7 @@ func rewrite(body []byte, upstream Upstream, tags []string,
 			continue
 		case strings.HasPrefix(line, "#"):
 			tag, _, _ := strings.Cut(line, ":")
-			if !slices.Contains(tags, tag) {
+			if !slices.Contains(wire.MediaSubset, tag) {
 				continue // comments and tags outside the subset are dropped
 			}
 			switch tag {
@@ -113,7 +82,7 @@ func rewrite(body []byte, upstream Upstream, tags []string,
 				line = `#EXT-X-MAP:URI="` + neutral + `"`
 			case "#EXTINF":
 				// The duration only (checked below): a segment's title is
-				// free text, Jellyfin's to write.
+				// free text.
 				d, _, _ := strings.Cut(line, ",")
 				line = d + ","
 			}
@@ -126,7 +95,7 @@ func rewrite(body []byte, upstream Upstream, tags []string,
 			b.WriteString(neutral + "\n")
 		}
 	}
-	checked, err := wire.FilterPlaylist(b.Bytes(), tags, nil)
+	checked, err := wire.FilterPlaylist(b.Bytes(), wire.MediaSubset, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadPlaylist, err)
 	}

@@ -10,11 +10,11 @@ import (
 )
 
 // Titles an admin identified by hand (migration 147): the TMDB title a
-// film or a series really is, over the one Jellyfin or Overfin's matching
-// gave it. Overfin keeps the choice with the files, by their
-// fingerprints, never with Jellyfin's item: the same file added again
-// (a new item) keeps it, a file replaced by another is identified afresh.
-// Jellyfin isn't told, and its scans can't undo it.
+// film or a series really is, over the one Overfin's matching gave it.
+// Overfin keeps the choice with the files, by their fingerprints, never
+// with the index's item: the same file added again (a new item) keeps
+// it, a file replaced by another is identified afresh. The index's walks
+// can't undo it.
 
 // fixesOf selects the hand fixes (id, tmdb, set_at) of the film or the
 // series whose ID is the SQL expression item: those its files carry (a
@@ -68,7 +68,7 @@ func fixFiles(ctx context.Context, tx *sql.Tx, fix int64, itemID string) error {
 	return err
 }
 
-// SetOverride makes a film or a series (by Jellyfin item ID) the TMDB
+// SetOverride makes a film or a series (by item ID) the TMDB
 // title tmdb, kept with its files' fingerprints (waiting by the item
 // while none is read). What profiles did with its files (watched, where
 // they stopped, favourites, their tracks) moves to the title it really
@@ -177,9 +177,9 @@ func (s *Store) fixFollows(ctx context.Context, tx *sql.Tx, itemID string, had b
 	return false, nil
 }
 
-// ClearOverride gives a film or a series back the TMDB title Jellyfin
-// gave it, to check (Identification), its files' fix forgotten; what
-// profiles did with it moves back the same way.
+// ClearOverride gives a film or a series back the TMDB title Overfin
+// matched it to, to check (Identification), its files' fix forgotten;
+// what profiles did with it moves back the same way.
 func (s *Store) ClearOverride(ctx context.Context, itemID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -187,9 +187,9 @@ func (s *Store) ClearOverride(ctx context.Context, itemID string) error {
 	}
 	defer tx.Rollback()
 	var kind string
-	var oldKey, jellyfinTMDB sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT kind, title_key, jellyfin_tmdb FROM catalog_items
-		WHERE id = ? AND kind IN ('movie', 'series')`, itemID).Scan(&kind, &oldKey, &jellyfinTMDB)
+	var oldKey, matchedTMDB sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT kind, title_key, matched_tmdb FROM catalog_items
+		WHERE id = ? AND kind IN ('movie', 'series')`, itemID).Scan(&kind, &oldKey, &matchedTMDB)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -199,27 +199,25 @@ func (s *Store) ClearOverride(ctx context.Context, itemID string) error {
 	if err := dropFixes(ctx, tx, itemID); err != nil {
 		return err
 	}
-	// The item goes back to Jellyfin's title, to check: Jellyfin's ID is
-	// often the very title the admin fixed, so it's never taken as sure.
-	// Overfin's match says that title from now on (kept as it was, the
-	// next pass would put the item back on it, foundTMDB reading matches
-	// before Jellyfin's, leaving what profiles did on a title no item
-	// would be), with the doubts and candidates it had, else one saying
-	// the fix was undone; for the same names, it isn't matched again.
+	// The item goes back to the title Overfin matched it to, to check:
+	// it's often the very title the admin fixed, so it's never taken as
+	// sure. The match keeps that title, with the doubts and candidates it
+	// had, else one saying the fix was undone; for the same names, it
+	// isn't matched again.
 	undone, err := json.Marshal([]MatchReason{{Code: "undone",
 		Text: "The title chosen by hand was undone: check which title this is."}})
 	if err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO title_matches (item_id, tmdb, sure, reasons, candidates, folder_name,
-			file_name, source, matched_at)
-		SELECT id, jellyfin_tmdb, 0, ?, '[]', folder_name, file_name, 'overfin', ? FROM catalog_items WHERE id = ?
-		ON CONFLICT (item_id) DO UPDATE SET tmdb = excluded.tmdb, sure = 0, source = 'overfin',
+			file_name, matched_at)
+		SELECT id, matched_tmdb, 0, ?, '[]', folder_name, file_name, ? FROM catalog_items WHERE id = ?
+		ON CONFLICT (item_id) DO UPDATE SET tmdb = excluded.tmdb, sure = 0,
 			reasons = CASE WHEN title_matches.reasons IN ('', '[]') THEN excluded.reasons ELSE title_matches.reasons END`,
 		string(undone), s.now().Unix(), itemID); err != nil {
 		return err
 	}
-	if err := s.retitle(ctx, tx, itemID, kind, jellyfinTMDB.String, oldKey.String); err != nil {
+	if err := s.retitle(ctx, tx, itemID, kind, matchedTMDB.String, oldKey.String); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

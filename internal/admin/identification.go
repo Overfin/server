@@ -24,18 +24,18 @@ import (
 // Confirming a suspect is choosing the title it already has.
 
 type identifiedJSON struct {
-	ItemID       string `json:"itemId"`
-	Kind         string `json:"kind"`
-	LibraryID    string `json:"libraryId,omitempty"`
-	Name         string `json:"name"`
-	FolderName   string `json:"folderName,omitempty"`
-	FileName     string `json:"fileName,omitempty"`
-	RuntimeMin   int    `json:"runtimeMin,omitempty"`
-	Episodes     int    `json:"episodes,omitempty"`
-	TMDB         string `json:"tmdb,omitempty"`
-	JellyfinTMDB string `json:"jellyfinTmdb,omitempty"`
-	Overridden   bool   `json:"overridden"`
-	Edited       bool   `json:"edited"`
+	ItemID      string `json:"itemId"`
+	Kind        string `json:"kind"`
+	LibraryID   string `json:"libraryId,omitempty"`
+	Name        string `json:"name"`
+	FolderName  string `json:"folderName,omitempty"`
+	FileName    string `json:"fileName,omitempty"`
+	RuntimeMin  int    `json:"runtimeMin,omitempty"`
+	Episodes    int    `json:"episodes,omitempty"`
+	TMDB        string `json:"tmdb,omitempty"`
+	MatchedTMDB string `json:"matchedTmdb,omitempty"`
+	Overridden  bool   `json:"overridden"`
+	Edited      bool   `json:"edited"`
 	// Candidates are those Overfin weighed when it wasn't sure, best first.
 	Candidates   []store.MatchCandidate `json:"candidates,omitempty"`
 	TMDBName     string                 `json:"tmdbName,omitempty"`
@@ -56,7 +56,7 @@ func (p *Panel) identification(w http.ResponseWriter, r *http.Request, _ *sessio
 	for _, t := range all {
 		j := identifiedJSON{ItemID: t.ItemID, Kind: t.Kind, LibraryID: t.LibraryID, Name: t.Name,
 			FolderName: t.FolderName, FileName: t.FileName, RuntimeMin: int(t.RuntimeMs / 60_000),
-			TMDB: t.TMDB, JellyfinTMDB: t.JellyfinTMDB, Overridden: t.Overridden, Edited: t.Edited,
+			TMDB: t.TMDB, MatchedTMDB: t.MatchedTMDB, Overridden: t.Overridden, Edited: t.Edited,
 			TMDBName: t.TMDBName, TMDBYear: t.TMDBYear, OriginalName: t.Details.OriginalName, Language: t.Details.Language,
 			Reasons: identify.Reasons(t)}
 		if t.Unsure != nil {
@@ -138,7 +138,7 @@ func (p *Panel) identificationSearch(w http.ResponseWriter, r *http.Request, _ *
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
-// itemIDPattern is a Jellyfin item ID as the index keeps them.
+// itemIDPattern is an item ID as the index keeps them.
 var itemIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // identify makes a film or a series the TMDB title the admin chose; the
@@ -161,7 +161,7 @@ func (p *Panel) identify(w http.ResponseWriter, r *http.Request, s *session) {
 	p.retitled(w, r, s, id, req.TMDB, p.Store.SetOverride(r.Context(), id, req.TMDB, p.clock()))
 }
 
-// unidentify gives a film or a series back the title Jellyfin gave it.
+// unidentify gives a film or a series back the title Overfin matched it to.
 func (p *Panel) unidentify(w http.ResponseWriter, r *http.Request, s *session) {
 	id := r.PathValue("id")
 	if !itemIDPattern.MatchString(id) {
@@ -183,7 +183,7 @@ func (p *Panel) retitled(w http.ResponseWriter, r *http.Request, s *session, id,
 	if tmdbID != "" {
 		p.Logger.Info("a title was identified in the control panel", "item", id, "tmdb", tmdbID, "by", s.logID)
 	} else {
-		p.Logger.Info("a title went back to Jellyfin's identification", "item", id, "by", s.logID)
+		p.Logger.Info("a title went back to Overfin's match", "item", id, "by", s.logID)
 	}
 	// The new title's page and artwork are fetched now.
 	if p.OnRetitled != nil {

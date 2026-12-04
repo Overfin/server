@@ -1,15 +1,14 @@
 // Package copies keeps the copy index (catalog_copies): every version of
 // a film or an episode as an MSFP copy (video sections 3.2 to 3.6), read
 // by Overfin itself from the file's headers with msfp-go's describe, or
-// built from Jellyfin's data until it is (a minimal copy, played as the
-// baseline only).
+// built from what the index knows of the file until it is (a minimal
+// copy, played as the baseline only).
 //
-// What is Overfin's own lives here: which files may be read (package
-// files, rule 78), the copy's ID and etag (keyed hashes of the file's
-// fingerprint, under two keys), the subtitle files beside
-// a video as Jellyfin lists them, the map from MSFP's track IDs to
-// Jellyfin's stream indexes, and the raw probes, kept by fingerprint
-// without paths, for the identifier.
+// Also here: which files may be read (package files, rule 78), the copy's
+// ID and etag (keyed hashes of the file's fingerprint, under two keys),
+// the subtitle files beside a video as the index lists them, the map from
+// MSFP's track IDs to ffprobe's stream indexes, and the raw probes, kept
+// by fingerprint without paths, for the identifier.
 package copies
 
 import (
@@ -53,7 +52,7 @@ func mac(key []byte, parts ...string) []byte {
 // renamed keeps it; its bytes replaced give another. The same file in
 // two places (two libraries, two folders, hardlinked twins) is one copy:
 // the index keeps each place, players and peers see it once
-// (store.ItemsCopies). It doesn't depend on Jellyfin's IDs.
+// (store.ItemsCopies). It doesn't depend on the index's item IDs.
 func CopyID(key []byte, fingerprint string) string {
 	return "v" + strings.ToLower(idEncoding.EncodeToString(mac(key, "file", fingerprint)[:16]))
 }
@@ -83,7 +82,7 @@ func ETag(key []byte, fingerprint string) string {
 
 // shapeVersion is how copies are shaped, folded into the subtitle files'
 // hash: a new one shapes every copy again, from its kept probe (2: track
-// IDs map to ffprobe's stream indexes, no longer Jellyfin's; 3: a track's
+// IDs map to ffprobe's stream indexes; 3: a track's
 // language with the variant its title says, "VFQ").
 const shapeVersion = "shape 3"
 
@@ -107,7 +106,7 @@ func externals(f media.VideoFile) ([]media.MediaStream, string) {
 	return out, hex.EncodeToString(h.Sum(nil))[:32]
 }
 
-// subtitleFormat is a Jellyfin subtitle codec as the registry's token.
+// subtitleFormat is a subtitle file's codec as the registry's token.
 func subtitleFormat(codec string) string {
 	c := strings.ToLower(codec)
 	switch c {
@@ -136,8 +135,9 @@ func describeExternals(ext []media.MediaStream) []describe.External {
 	return out
 }
 
-// embedded are a version's streams in its file, as Jellyfin lists them,
-// by type (Video, Audio, Subtitle), each in Jellyfin's order.
+// embedded are a version's streams in its file, as its listing
+// (media.VideoFile) gives them, by type (Video, Audio, Subtitle), each by
+// stream index.
 func embedded(f media.VideoFile) map[string][]media.MediaStream {
 	out := map[string][]media.MediaStream{}
 	for _, s := range f.Streams {
@@ -153,7 +153,7 @@ func embedded(f media.VideoFile) map[string][]media.MediaStream {
 
 // Shape is the copy a probe describes (describe.Shape, with the subtitle
 // files beside it), the map of its track IDs to the streams they are
-// (ffprobe's stream index in the file, Overfin's own ffmpeg's; a subtitle
+// (ffprobe's stream index in the file, the one ffmpeg maps; a subtitle
 // file's index among the version's), and its languages as the catalog
 // keeps them. The copy's ID, etag, previews and segments are left to the
 // caller.
@@ -269,13 +269,15 @@ func textSubtitle(codec string) bool {
 	return false
 }
 
-// Minimal is the copy Jellyfin's data describes, for a file not probed
-// yet or whose probe failed (video section 3.2): its size, duration,
-// container as a media type, picture size, codec and dynamic range, and audio tracks
-// with their languages, without codecs strings, so it is never played as
-// it is (the baseline plays it). Its track IDs are file indexes as
-// Jellyfin's suggest them. Its size is Jellyfin's; the caller sets the
-// file's own when it has it.
+// Minimal is the copy a version's listing (media.VideoFile) describes,
+// for a file not probed yet or whose probe failed (video section 3.2):
+// its size, duration, container as a media type, picture size, codec and
+// dynamic range, and audio tracks with their languages, as far as the
+// listing has them (the index's has the size, the container and the
+// parts), without codecs strings, so it is never played as it is (the
+// baseline plays it). Its track IDs are file indexes as the listing's
+// suggest them. Its size is the listing's; the caller sets the file's own
+// when it has it.
 func Minimal(f media.VideoFile) (wire.Copy, map[string]int) {
 	c := wire.Copy{Size: max(f.Size, 0), AudioTracks: []wire.CopyAudio{}}
 	if ms := f.RunTimeTicks / 10_000; ms > 0 && ms <= wire.MaxCopyDurationMs {
@@ -286,8 +288,9 @@ func Minimal(f media.VideoFile) (wire.Copy, map[string]int) {
 	}
 	jf := embedded(f)
 	ext, _ := externals(f)
-	// Jellyfin numbers the files beside a video first, then the file's
-	// own streams after them; else from 0.
+	// A listing that numbers the files beside a video first, then the
+	// file's own streams after them, is counted from the first of those;
+	// else from 0.
 	offset := 0
 	if len(ext) > 0 && len(f.Streams) > len(ext) {
 		lowest := -1
@@ -311,8 +314,7 @@ func Minimal(f media.VideoFile) (wire.Copy, map[string]int) {
 			streams["v"] = v[0].Index
 		}
 	}
-	// Jellyfin hasn't read its streams yet: a film's or an episode's file
-	// is a video.
+	// No streams listed: a film's or an episode's file is a video.
 	if len(f.Streams) == 0 && !f.NoVideo {
 		picture = true
 	}
@@ -336,11 +338,11 @@ func Minimal(f media.VideoFile) (wire.Copy, map[string]int) {
 	return c, streams
 }
 
-// rangeOf is the dynamic range Jellyfin read of a picture, as the
+// rangeOf is the dynamic range a listing gives of a picture, as the
 // transfer that makes it (video section 3.6): HLG, else PQ for any other
 // high range (HDR10, HDR10+, Dolby Vision); nil when SDR or unknown. A
-// converted copy is then tone mapped, as Jellyfin does (the delivery
-// checks what it made against that).
+// converted copy is then tone mapped (the delivery checks what it made
+// against that).
 func rangeOf(s media.MediaStream) *wire.VideoColour {
 	if s.VideoRange != "HDR" {
 		return nil

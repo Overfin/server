@@ -34,8 +34,8 @@ var (
 // that is shared.
 var notVideo = []string{"music", "books", "photos", "playlists", "livetv"}
 
-// Libraries lists the index's libraries of video, by Jellyfin's IDs (the
-// engine gives them their public IDs: Jellyfin's never leaves).
+// Libraries lists the index's libraries of video, by their IDs here (the
+// engine gives them their public IDs: these never leave).
 func (c MSFPCatalog) Libraries(ctx context.Context) ([]msfp.Library, error) {
 	libs, err := c.S.Libraries(ctx)
 	if err != nil {
@@ -69,8 +69,8 @@ func (c MSFPCatalog) Titles(ctx context.Context, libraries []string, after strin
 // the file is), served through a place of one of the libraries offered
 // to that server (msfp.PeerRef.Libraries), never through another: the
 // one the catalog lists it by (ItemsCopies: the first library in the
-// operator's order, then the first by its path, then by Jellyfin's IDs).
-// ok is false when the copy is in none of them.
+// operator's order, then the first by its path, then by item and version
+// IDs). ok is false when the copy is in none of them.
 func (s *Store) CopyByHandle(ctx context.Context, copyID string, libraries []string) (c IndexedCopy, ok bool, err error) {
 	libs, err := json.Marshal(libraries)
 	if err != nil {

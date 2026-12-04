@@ -35,7 +35,7 @@ type TitleSource interface {
 // in Overfin's database: its page (name, year, overview, genres, runtime,
 // cast), its images, and each of its seasons with their episodes, by title
 // key, refreshed in the background within TMDB's six months. Everything
-// people see about a title comes from here, never from Jellyfin.
+// people see about a title comes from here.
 type Titles struct {
 	// Source is the current source, nil when there's none.
 	Source func() TitleSource

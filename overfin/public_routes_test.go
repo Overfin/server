@@ -31,8 +31,6 @@ func TestPublicRoutesMatchSpecification(t *testing.T) {
 	dbPath := filepath.Join(dir, "overfin.db")
 	cfgPath := filepath.Join(dir, "overfin.toml")
 	content := `
-[jellyfin]
-url = "http://192.0.2.10:8096"
 [identity]
 mode = "managed"
 [site]

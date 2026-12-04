@@ -478,7 +478,7 @@ func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 // makes it a standard profile again, and changes the libraries it gets and
 // the tags hidden from it. Only the owner can, with the owner's PIN if
 // there is one. It writes the problem and returns false on failure.
-// Overfin holds kids profiles to their age itself: Jellyfin isn't told.
+// A kids profile is held to its age by its access (Library.access).
 func (p Profiles) changeLimits(w http.ResponseWriter, r *http.Request, c *Caller, pr *store.Profile, req profileRequest) bool {
 	ctx := r.Context()
 	if pr.Owner {
@@ -661,7 +661,7 @@ func (p Profiles) removePIN(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// remove deletes a profile and, with its Jellyfin user, its watch history.
+// remove deletes a profile and, with it, its watch history.
 // Owner only, never the owner profile itself, and only after a fresh login.
 func (p Profiles) remove(w http.ResponseWriter, r *http.Request) {
 	c := p.Sessions.Current(w, r)

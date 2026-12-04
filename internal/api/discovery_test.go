@@ -64,7 +64,7 @@ func TestDiscover(t *testing.T) {
 	var st *store.Store
 	s := fakeTMDB{}
 	srv, _ := newServerWith(t, options{discovery: true, store: &st})
-	// The library has film 949: item 3 (which the fake Jellyfin serves).
+	// The library has film 949: item 3.
 	if err := st.PutCatalog(context.Background(), []store.CatalogItem{
 		{ID: fmt.Sprintf("%032x", 3), Kind: "movie", Name: "Heat", SortName: "Heat", TMDB: "949"},
 	}, 1); err != nil {

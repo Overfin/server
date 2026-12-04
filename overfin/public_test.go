@@ -111,7 +111,7 @@ func TestPublicRoutesAreRule55s(t *testing.T) {
 		dir := t.TempDir()
 		dbPath := filepath.Join(dir, "overfin.db")
 		cfgPath := filepath.Join(dir, "overfin.toml")
-		file := "[jellyfin]\nurl = \"http://192.0.2.10:8096\"\n[storage]\npath = \"" + dbPath + "\"\n[identity]\n" + identity + "\n"
+		file := "[storage]\npath = \"" + dbPath + "\"\n[identity]\n" + identity + "\n"
 		if err := os.WriteFile(cfgPath, []byte(file), 0o600); err != nil {
 			t.Fatal(err)
 		}

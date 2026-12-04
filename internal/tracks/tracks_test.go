@@ -120,7 +120,7 @@ func TestSubtitles(t *testing.T) {
 	}
 }
 
-// Inception's separate "….es-MX.srt": Jellyfin gives it no language, and
+// Inception's separate "….es-MX.srt", listed with no language and
 // "es-MX" as its title. A title that's more than a code says nothing.
 func TestLanguageFromTitle(t *testing.T) {
 	_, subs, _ := Read([]media.MediaStream{

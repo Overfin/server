@@ -205,9 +205,9 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	kbps := ask.req.BitrateCap(pb.MaxBitrateKbps, 0)
 	a := deliveryArgs{lim: lim, device: device, accountID: p.AccountID, profileID: p.ID, sessionID: caller.Session.ID,
 		reason: ask.reason, replaces: old}
-	// Seek-bar previews, Overfin's own (a bonus), under the playback's
+	// Seek-bar previews (a bonus), under the playback's
 	// ticket; the final credits, for when it's watched.
-	a.trickplay, a.previews = pb.ownPreviews(ctx, c)
+	a.trickplay, a.previews = pb.previewsOf(ctx, c)
 	a.creditsMs = pb.credits(ctx, c)
 	s, ok := pb.openDelivery(w, r, c, delivery.Request{Play: ask.req, CapKbps: kbps, Own: true}, a)
 	if !ok {
@@ -326,7 +326,8 @@ func (pb Playback) limitsOf(ctx context.Context, tmpl store.Template, accountID 
 // servedSubtitles are the copy's subtitle tracks served apart (MSFP video
 // section 5.3): text as WebVTT, PGS as pictures; ASS as its text only,
 // for now (no styled rendering, no fonts); DVD and DVB pictures not
-// apart (rule 17). A track Jellyfin's numbering doesn't map isn't served.
+// apart (rule 17). A track Overfin can't read (delivery.Readable) isn't
+// served.
 func servedSubtitles(s *playback.Stream, c store.IndexedCopy) []wire.ServedSubtitle {
 	var out []wire.ServedSubtitle
 	for _, t := range c.Facts.SubtitleTracks {
@@ -345,19 +346,19 @@ func servedSubtitles(s *playback.Stream, c store.IndexedCopy) []wire.ServedSubti
 	return out
 }
 
-// ownPreviews are a copy's seek-bar previews when Overfin made some for
-// its file (never Jellyfin's): their layout and the fingerprint they're
-// kept by; nil and "" otherwise.
-func (pb Playback) ownPreviews(ctx context.Context, c store.IndexedCopy) (*wire.PreviewLayout, string) {
+// previewsOf are a copy's seek-bar previews when Overfin made some for
+// its file: their layout and the fingerprint they're kept by; nil and ""
+// otherwise.
+func (pb Playback) previewsOf(ctx context.Context, c store.IndexedCopy) (*wire.PreviewLayout, string) {
 	if c.PreviewLayout == nil {
 		return nil, ""
 	}
-	fp, own, ok := pb.Library.Previews.ForVersion(ctx, c.ItemID, c.SourceID)
+	fp, set, ok := pb.Library.Previews.ForVersion(ctx, c.ItemID, c.SourceID)
 	if !ok {
 		return nil, ""
 	}
-	tp := &wire.PreviewLayout{TileWidth: own.Width, TileHeight: own.Height, Columns: own.Columns, Rows: own.Rows,
-		TileCount: own.Count, IntervalMs: own.IntervalMs}
+	tp := &wire.PreviewLayout{TileWidth: set.Width, TileHeight: set.Height, Columns: set.Columns, Rows: set.Rows,
+		TileCount: set.Count, IntervalMs: set.IntervalMs}
 	if tp.SheetCount() == 0 {
 		return nil, ""
 	}
@@ -429,7 +430,7 @@ func (pb Playback) startPreviews(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := copies[i]
-	tp, fp := pb.ownPreviews(ctx, c)
+	tp, fp := pb.previewsOf(ctx, c)
 	if tp == nil {
 		problem.Send(w, problem.NotFound, "")
 		return

@@ -9,8 +9,8 @@ import (
 )
 
 // The folder chooser lists the folders Overfin sees, but files and the
-// backend image's own folders (Overfin's data and secrets, Jellyfin's
-// settings): they aren't media.
+// backend image's own folders (Overfin's data, secrets and settings):
+// they aren't media.
 func TestBrowseLeavesOutBackendFolders(t *testing.T) {
 	root := t.TempDir()
 	own := map[string]bool{}

@@ -5,10 +5,10 @@ import (
 )
 
 // transform is how every image Overfin keeps is made: raw (untrusted: from
-// TMDB, Jellyfin, an upload) checked and decoded (decodeChecked), then
-// encoded again as contentType at each of widths (0: as wide as it is;
-// never wider than it is). It also gives the original's width. ErrUnsafe
-// when raw isn't an image Overfin takes.
+// TMDB, an upload, a frame of a file) checked and decoded (decodeChecked),
+// then encoded again as contentType at each of widths (0: as wide as it
+// is; never wider than it is). It also gives the original's width.
+// ErrUnsafe when raw isn't an image Overfin takes.
 //
 // In process by default; the backend has it run in worker processes of
 // its own (SetTransformer, Workers), so a picture built to exhaust memory

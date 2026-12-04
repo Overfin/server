@@ -701,7 +701,7 @@ func (p *Panel) catalog(w http.ResponseWriter, r *http.Request, s *session) {
 	writeJSON(w, http.StatusOK, st)
 }
 
-// ratingsJSON is where Overfin's own ratings stand: the ratings country,
+// ratingsJSON is where Overfin's ratings stand: the ratings country,
 // those TMDB has scales for, and how many of the library's titles have
 // their certifications fetched. Without a source for TMDB's data, kids
 // profiles see nothing.

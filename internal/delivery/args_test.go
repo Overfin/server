@@ -36,8 +36,8 @@ func has(t *testing.T, got string, parts ...string) {
 }
 
 // On an NVIDIA GPU, a picture of a codec it decodes is decoded, filtered
-// and encoded there, as Jellyfin does; a keyframe every 6 s
-// of the file's time; an HDR picture tone mapped by CUDA.
+// and encoded there; a keyframe every 6 s of the file's time; an HDR
+// picture tone mapped by CUDA.
 func TestArgsNVIDIA(t *testing.T) {
 	o := Order{Segments: SegmentsTS, Video: &VideoOrder{Codec: "h264", MaxHeight: 720, MaxBitrate: 3_605_960},
 		Audio: &AudioOrder{Index: 2, Codec: "aac", Channels: 2}}

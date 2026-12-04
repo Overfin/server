@@ -54,7 +54,7 @@ func served(t *testing.T, c wire.Copy) wire.Copy {
 	return got
 }
 
-// Jellyfin's view of handmade-dv-atmos: a subtitle file beside it first
+// A listing of handmade-dv-atmos: a subtitle file beside it first
 // (index 0), the file's streams after it, the cover art as an image.
 func atmosFile() media.VideoFile {
 	return media.VideoFile{ItemID: "item", SourceID: "item", Container: "mkv", Parts: 1, Streams: []media.MediaStream{
@@ -145,7 +145,7 @@ func mapsEqual(a, b map[string]int) bool {
 	return true
 }
 
-// A minimal copy, from Jellyfin's data alone: size, duration, media type
+// A minimal copy, from the listing alone: size, duration, media type
 // from the container, the picture's codec and size, audio tracks with
 // their languages and file indexes; no codecs strings, so it never plays
 // as it is.
@@ -672,7 +672,7 @@ func TestKeeperProbes(t *testing.T) {
 	}
 }
 
-// A failed pass (Jellyfin still starting) is tried again soon, not an
+// A failed pass (the libraries unreadable) is tried again soon, not an
 // Every later.
 func TestKeeperRetriesFailedPass(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -693,9 +693,9 @@ func TestKeeperRetriesFailedPass(t *testing.T) {
 	}
 }
 
-// A minimal copy carries the dynamic range Jellyfin read, so a converted
-// HDR picture is ordered tone mapped; an older minimal copy without it is
-// made again, one already right is left.
+// A minimal copy carries the dynamic range the listing gives, so a
+// converted HDR picture is ordered tone mapped; an older minimal copy
+// without it is made again, one already right is left.
 func TestMinimalRange(t *testing.T) {
 	for _, c := range []struct {
 		rng, typ string

@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// Overfin's own content ratings, from TMDB: each country's scales of
+// Overfin's content ratings, from TMDB: each country's scales of
 // certifications, each title's certifications, and the rule a kids
 // profile is held to (SECURITY.md rules 40 and 41).
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -138,9 +137,9 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 	}
 	var media []byte
 	if started.Protocol == "hls" {
-		// The segments' URLs stay here, behind neutral names (rule 14),
-		// under the version's one fixed playlist path (rule 10).
-		rw, err := playback.RewriteVariant(started.Made.Playlist, playback.Upstream{Path: "/Videos/" + c.ItemID + "/main.m3u8"})
+		// The Maker's segments stay here, behind neutral names (rules 10
+		// and 14).
+		rw, err := playback.RewriteVariant(started.Made.Playlist)
 		if err != nil {
 			pb.Logger.Warn("refused a delivery's media playlist", "playback", s.ID, "err", err)
 			stopMade()
@@ -199,7 +198,7 @@ func (pb Playback) sendRefusal(w http.ResponseWriter, err error) {
 }
 
 // serveDelivery serves what a delivery's stream holds: the file from
-// disk, Overfin's own master playlist, the media playlist, its segments.
+// disk, Overfin's master playlist, the media playlist, its segments.
 func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playback.Stream, name string) {
 	d, pb := st.Delivery, s.Playback
 	switch {
@@ -226,7 +225,7 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 	case name == delivery.MediaPlaylist:
 		writePlaylist(w, st.MediaPlaylist)
 	default:
-		up, ok := st.File(name)
+		segment, ok := st.File(name)
 		if !ok {
 			problem.Send(w, problem.NotFound, "")
 			return
@@ -235,12 +234,12 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 		if strings.HasSuffix(name, ".ts") {
 			contentType = "video/mp2t"
 		}
-		// Overfin's own Maker serves its segments from its folder.
+		// The Maker serves its segments from its folder.
 		if pb.Delivery == nil {
 			problem.Send(w, problem.NotFound, "")
 			return
 		}
-		f, served, err := pb.Delivery.Segment(r.Context(), d, path.Base(up.Path))
+		f, served, err := pb.Delivery.Segment(r.Context(), d, segment)
 		switch {
 		case !served:
 			problem.Send(w, problem.NotFound, "")

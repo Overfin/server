@@ -6,11 +6,11 @@ import (
 	"time"
 )
 
-// A database from before profiles lost their Jellyfin user columns (none
-// set, as every profile had been imported) migrates with its profiles and
+// A database from before profiles lost their old user columns (none set,
+// as every profile had been imported) migrates with its profiles and
 // everything pointing at them: sessions, what they did with titles, the
 // access triggers.
-func TestProfilesLoseJellyfinUsers(t *testing.T) {
+func TestProfilesLoseOldUserColumns(t *testing.T) {
 	s := openAt(t, 138)
 	ctx := context.Background()
 	acct, prof, err := s.CreateAccount(ctx, "subject-1", owner("1"))
@@ -39,7 +39,7 @@ func TestProfilesLoseJellyfinUsers(t *testing.T) {
 	s.db.QueryRowContext(ctx, `SELECT count(*) FROM profiles WHERE jellyfin_user_id IS NULL
 		AND jellyfin_username IS NULL AND jellyfin_token IS NULL`).Scan(&nulls)
 	if nulls != 2 {
-		t.Fatalf("before: %d profiles without a Jellyfin user", nulls)
+		t.Fatalf("before: %d profiles without an old user", nulls)
 	}
 
 	if err := s.migrate(ctx); err != nil {

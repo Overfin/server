@@ -144,8 +144,8 @@ func (r TitleRef) TMDB() string {
 	return ""
 }
 
-// TitleInfo is a title as Overfin shows it: what TMDB says about it (never
-// what Jellyfin does), and which copies the library has.
+// TitleInfo is a title as Overfin shows it: what TMDB says about it, and
+// which copies the library has.
 type TitleInfo struct {
 	Ref      TitleRef
 	Name     string
@@ -165,7 +165,7 @@ type TitleInfo struct {
 	// SeriesName is a season's or an episode's series'; SeasonName, an
 	// episode's season's ("" when TMDB doesn't name it).
 	SeriesName, SeasonName string
-	// Items are the library's copies, by Jellyfin ID: for a series or a
+	// Items are the library's copies, by item ID: for a series or a
 	// season, its own items (to check access), not its episodes.
 	Items []string
 	// Peers are the paired servers holding it for us (ROADMAP.md

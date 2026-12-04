@@ -31,8 +31,8 @@ type CategoryRules struct {
 	Kinds     []string `json:"kinds,omitempty"`     // movie, series
 	Genres    []int    `json:"genres,omitempty"`    // TMDB's genre IDs
 	Languages []string `json:"languages,omitempty"` // original languages (ISO 639-1)
-	Libraries []string `json:"libraries,omitempty"` // Jellyfin library IDs
-	Tags      []string `json:"tags,omitempty"`      // Jellyfin tags, regardless of case
+	Libraries []string `json:"libraries,omitempty"` // library IDs
+	Tags      []string `json:"tags,omitempty"`      // TMDB keywords, regardless of case
 	// MaxAge: titles for that age at most (TitleAge); nil for no limit.
 	MaxAge *int `json:"maxAge,omitempty"`
 	// Except leaves out the titles of these categories (by ID), as their
@@ -421,9 +421,9 @@ func (s *Store) TitleCategories(ctx context.Context, keys []string) (map[string]
 	return out, nil
 }
 
-// ReplaceLibraryID gives what names a library by its ID its new one (a
-// library renamed: Jellyfin's ID comes from the name): profiles' libraries,
-// categories' rules, what's offered to paired servers.
+// ReplaceLibraryID gives what names a library by its ID a new one:
+// profiles' libraries, categories' rules, what's offered to paired
+// servers.
 func (s *Store) ReplaceLibraryID(ctx context.Context, old, new string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

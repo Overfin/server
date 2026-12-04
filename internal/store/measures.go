@@ -42,8 +42,8 @@ func (s *Store) LibraryMeasures(ctx context.Context, now time.Time, days int) (M
 	since := now.AddDate(0, 0, -days).Unix()
 
 	// Each episode the libraries have, by its title key: its season's key
-	// (series/tmdb/N/sK, the season's number as Jellyfin has it, like the
-	// history's) and how many episodes that season has.
+	// (series/tmdb/N/sK, the season's number as its files have it, like
+	// the history's) and how many episodes that season has.
 	episodeSeason := map[string]string{}
 	seasonEpisodes := map[string]int{}
 	err := s.each(ctx, func(rows *sql.Rows) error {

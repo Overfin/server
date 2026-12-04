@@ -42,7 +42,7 @@ func TestTitles(t *testing.T) {
 	n := func(i int) *int { return &i }
 	// The library has a series' first two episodes, and a film.
 	st.PutCatalog(ctx, []store.CatalogItem{
-		{ID: id(1), Kind: "series", Name: "Jellyfin's name", SortName: "a", TMDB: "1399"},
+		{ID: id(1), Kind: "series", Name: "The file's name", SortName: "a", TMDB: "1399"},
 		{ID: id(2), Kind: "season", Name: "S1", SortName: "s", SeriesID: id(1), SeasonNumber: n(1)},
 		{ID: id(3), Kind: "episode", Name: "E1", SortName: "e", SeriesID: id(1), SeasonID: id(2), SeasonNumber: n(1), EpisodeNumber: n(1)},
 		{ID: id(4), Kind: "episode", Name: "E2", SortName: "e", SeriesID: id(1), SeasonID: id(2), SeasonNumber: n(1), EpisodeNumber: n(2)},

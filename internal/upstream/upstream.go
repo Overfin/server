@@ -10,10 +10,9 @@ import (
 
 // Plain is a failed request's error without its URL. Go's HTTP client
 // writes the whole address into its errors, query included, which can
-// carry a token (Jellyfin's stream URLs) or what someone searched for;
-// logs never get either (SECURITY.md rules 54 and 71). What went wrong
-// stays, and errors.Is still sees through it (a cancelled request, a
-// deadline).
+// carry a token or what someone searched for; logs never get either
+// (SECURITY.md rules 54 and 71). What went wrong stays, and errors.Is
+// still sees through it (a cancelled request, a deadline).
 func Plain(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {

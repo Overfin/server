@@ -13,7 +13,7 @@
     t.fileName && ['File', t.fileName],
     t.runtimeMin && ['Length', `${t.runtimeMin} min`],
     t.episodes && ['Episodes here', String(t.episodes)],
-    ['TMDB', t.tmdb ? `${t.tmdb}${t.overridden && t.jellyfinTmdb !== t.tmdb ? ` (Jellyfin said ${t.jellyfinTmdb || 'none'})` : ''}` : 'none'],
+    ['TMDB', t.tmdb ? `${t.tmdb}${t.overridden && t.matchedTmdb !== t.tmdb ? ` (Overfin's match: ${t.matchedTmdb || 'none'})` : ''}` : 'none'],
     t.originalName && ['Original title', `${t.originalName}${t.language ? ` (${languageName(t.language)})` : ''}`],
   ].filter(Boolean) as [string, string][]);
 
@@ -41,8 +41,8 @@
   }
 
   async function back() {
-    if (t.edited && t.jellyfinTmdb !== t.tmdb && !(await ask('Its texts or artwork were changed here. They stay with the title it is now, and come back if it\'s identified as that title again.', { title: 'Back to Jellyfin\'s title?', yes: 'Go back' }))) return;
-    await act('DELETE', undefined, 'Back to Jellyfin\'s title.');
+    if (t.edited && t.matchedTmdb !== t.tmdb && !(await ask('Its texts or artwork were changed here. They stay with the title it is now, and come back if it\'s identified as that title again.', { title: 'Back to Overfin\'s match?', yes: 'Go back' }))) return;
+    await act('DELETE', undefined, 'Back to Overfin\'s match.');
   }
 
   // A series' episode orders: they arrange the episodes the files are, and
@@ -109,7 +109,7 @@
 {#if (t.reasons.length && t.tmdb) || t.overridden}
   <div class="actions-row">
     {#if t.reasons.length && t.tmdb}<Busy action={() => act('PUT', { tmdb: t.tmdb }, 'Kept as it is.')}>It's right</Busy>{/if}
-    {#if t.overridden}<Busy action={back}>Back to Jellyfin's</Busy>{/if}
+    {#if t.overridden}<Busy action={back}>Back to Overfin's match</Busy>{/if}
   </div>
 {/if}
 {#if t.candidates?.length}

@@ -479,10 +479,6 @@ func TestNoFileAndHTTPS(t *testing.T) {
 		t.Errorf("no file: %+v %+v %q", cfg.Identity, cfg.HTTPS, cfg.Site.URL)
 	}
 	delete(vars, "OVERFIN_DOMAIN")
-	// A file from before Overfin left Jellyfin: its [jellyfin] passed over.
-	if _, err := Load(writeFile(t, "[jellyfin]\nurl = \"http://192.0.2.10:8096\"\n"), env(vars)); err != nil {
-		t.Errorf("an old file: %v", err)
-	}
 	for file, want := range map[string]string{
 		"[https]\ndomain = \"192.0.2.10\"\n":                                                     "https.domain",
 		"[https]\ndomain = \"localhost\"\n":                                                      "https.domain",

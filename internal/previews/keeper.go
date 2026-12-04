@@ -23,8 +23,7 @@ const retryAfter = 7 * 24 * time.Hour
 const newFor = 7 * 24 * time.Hour
 
 // Keeper keeps every file's previews: it fingerprints the libraries'
-// files, takes over the previews Jellyfin made (moved into the store),
-// makes those missing, the new arrivals first then the most valued, while
+// files, makes those missing, the new arrivals first then the most valued, while
 // the operator has seek-bar previews on, and deletes those no file has had
 // for a week.
 type Keeper struct {
@@ -86,8 +85,7 @@ func (k *Keeper) Wake() {
 }
 
 // failedWait is how long a failed pass waits for the next: a minute, not
-// Every (Jellyfin still starting answers late, and the index stays empty
-// until a pass gets through).
+// Every (nothing is made until a pass gets through).
 func (k *Keeper) failedWait() time.Duration {
 	if k.retry > 0 {
 		return k.retry
@@ -114,8 +112,8 @@ type todo struct {
 	added    bool // a new arrival
 }
 
-// pass fingerprints every file, takes Jellyfin's previews over, makes the
-// missing ones (while on), and deletes the long unused.
+// pass fingerprints every file, makes the missing ones (while on), and
+// deletes the long unused.
 func (k *Keeper) pass(ctx context.Context) error {
 	start := k.clock()
 	on, err := k.On(ctx)

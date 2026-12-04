@@ -58,26 +58,22 @@ const (
 	partnerToken = "partner-token"
 )
 
-// fakeJellyfin is what tests give the server's fakes: the PGS track the
+// fakeState is what tests give the server's fakes: the PGS track the
 // subtitle reader extracts (subtitle 4), and the stretches it read.
-type fakeJellyfin struct {
+type fakeState struct {
 	mu        sync.Mutex
 	pgs       []byte   // the PGS track it extracts (subtitle 4)
 	stretches []string // subtitle stretches read: "track from to"
 }
 
-// unindexedTag is a Primary image tag of items 7 and 8, which the index
-// doesn't have.
-var unindexedTag = fmt.Sprintf("%032x", 0x7a9)
-
 // tsSegment is Heat's delivery's first segment, as the fake serves it.
 const tsSegment = "TS-SEGMENT-ZERO-0123456789"
 
-func newServer(t *testing.T) (*httptest.Server, *fakeJellyfin) {
+func newServer(t *testing.T) (*httptest.Server, *fakeState) {
 	return newServerLimited(t, 0)
 }
 
-func newServerLimited(t *testing.T, maxStreams int) (*httptest.Server, *fakeJellyfin) {
+func newServerLimited(t *testing.T, maxStreams int) (*httptest.Server, *fakeState) {
 	t.Helper()
 	return newServerWith(t, options{maxStreams: maxStreams})
 }
@@ -160,10 +156,10 @@ type options struct {
 	previews func(*store.Store) *previews.Keeper
 }
 
-func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
+func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 	maxStreams := o.maxStreams
 	t.Helper()
-	fake := &fakeJellyfin{}
+	fake := &fakeState{}
 
 	box, _ := seal.New(bytes.Repeat([]byte{1}, 32))
 	dbFile := filepath.Join(t.TempDir(), "t.db")
@@ -206,7 +202,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeJellyfin) {
 		t.Fatal(err)
 	}
 
-	// The libraries, Overfin's own: films (0xf1) and series (0xf2).
+	// The libraries: films (0xf1) and series (0xf2).
 	if err := st.SetMediaLibraries(context.Background(), []store.MediaLibrary{
 		{ID: fmt.Sprintf("%032x", 0xf1), Name: "Films", Kind: "films", Folders: []string{"/media/films"}},
 		{ID: fmt.Sprintf("%032x", 0xf2), Name: "Series", Kind: "series", Folders: []string{"/media/series"}},

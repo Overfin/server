@@ -2,7 +2,7 @@ package library
 
 import "testing"
 
-// A library's kind from Jellyfin's collection type, as the menu shows it;
+// A library's kind from its collection type, as the menu shows it;
 // one it doesn't know, or none, mixed. A paired server's library by its
 // ID here (32 hex digits) and its name, plain.
 func TestLibraryKinds(t *testing.T) {

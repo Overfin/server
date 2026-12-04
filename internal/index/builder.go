@@ -1,8 +1,8 @@
-// Package index builds Overfin's own index of its libraries (leaving
-// Jellyfin, parts 2 and 3): from the files Overfin's walk finds (package
-// walk), reelid says what each is (a film, a series' episode, a version,
-// a part) and which TMDB title (with Overfin's own TMDB data, Source),
-// and the index (catalog_items, index_files) is written.
+// Package index builds Overfin's index of its libraries: from the files
+// Overfin's walk finds (package walk), reelid says what each is (a film,
+// a series' episode, a version, a part) and which TMDB title (with
+// Overfin's TMDB data, Source), and the index (catalog_items,
+// index_files) is written.
 //
 // An item's ID is given once and kept: an item stays the same as long as
 // it holds one of its files or its folder: nothing that names it changes
@@ -32,7 +32,7 @@ import (
 	"github.com/overfin/server/internal/walk"
 )
 
-// TMDB is reelid's source of TMDB data (Source, Overfin's own), and a way
+// TMDB is reelid's source of TMDB data (Source, Overfin's), and a way
 // to have a season's English names kept.
 type TMDB interface {
 	rtmdb.Source
@@ -79,7 +79,7 @@ func (b *Builder) Again(library string) []string {
 }
 
 // newID is a new item's or version's ID: 32 lowercase hexadecimal digits,
-// as Jellyfin's were, so every format that checks one takes it.
+// the form every check of an ID takes.
 func newID() string {
 	b := make([]byte, 16)
 	rand.Read(b)
