@@ -1944,7 +1944,8 @@ paths:
       operationId: activateProfile
       summary: Switch this session to a profile ("Who's watching?")
       description: Needs the profile's PIN when it has one, unless the session
-        already uses that profile.
+        already uses that profile. From a kids profile, a standard profile
+        without a PIN is refused (`profile-needs-pin`).
       tags: [profiles]
       requestBody:
         content:

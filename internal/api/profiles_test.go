@@ -180,12 +180,18 @@ func TestSwitchingNeedsThePIN(t *testing.T) {
 	owner := ownerID(t, srv)
 	put(t, srv, "PUT", "/api/v1/profiles/"+owner+"/pin", `{"pin":"1234"}`)
 	_, body := post(t, srv, "/api/v1/profiles", `{"name":"Kid","kind":"kids","maxAge":0}`)
-	var kid struct{ ID string }
+	var kid, partner struct{ ID string }
 	json.Unmarshal([]byte(body), &kid)
+	_, body = post(t, srv, "/api/v1/profiles", `{"name":"Partner","kind":"standard"}`)
+	json.Unmarshal([]byte(body), &partner)
 
 	// Into an unprotected profile: no PIN.
 	if code, body := post(t, srv, "/api/v1/profiles/"+kid.ID+"/activate", `{}`); code != 200 {
 		t.Fatalf("activate kid: %d %s", code, body)
+	}
+	// From a kids profile, a standard one without a PIN is refused.
+	if code, body := post(t, srv, "/api/v1/profiles/"+partner.ID+"/activate", `{}`); code != 403 || !strings.Contains(body, "profile-needs-pin") {
+		t.Errorf("kid to an unprotected standard profile: %d %s", code, body)
 	}
 	// A kids profile can't lock itself, nor manage another's PIN.
 	if code, _ := put(t, srv, "PUT", "/api/v1/profiles/"+kid.ID+"/pin", `{"pin":"5555"}`); code != 403 {

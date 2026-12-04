@@ -39,6 +39,10 @@ func TestProfileRemovalForwardAuth(t *testing.T) {
 	if code, body := put(t, srv, "PATCH", "/api/v1/profiles/"+kid, `{"name":"Partner"}`); code != http.StatusConflict {
 		t.Errorf("renaming to a taken name: %d %s", code, body)
 	}
+	// The owner's PIN, so the kid can come back to it (rule 32).
+	if code, body := put(t, srv, "PUT", "/api/v1/profiles/"+owner+"/pin", `{"pin":"1234"}`); code != 204 {
+		t.Fatalf("owner's PIN: %d %s", code, body)
+	}
 	if code, body := post(t, srv, "/api/v1/profiles/"+kid+"/activate", `{}`); code != 200 {
 		t.Fatalf("activate kid: %d %s", code, body)
 	}
@@ -48,7 +52,9 @@ func TestProfileRemovalForwardAuth(t *testing.T) {
 	if code, _ := put(t, srv, "DELETE", "/api/v1/profiles/"+partner, ""); code != 403 {
 		t.Errorf("the kid removed the partner: %d", code)
 	}
-	post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{}`)
+	if code, body := post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{"pin":"1234"}`); code != 200 {
+		t.Fatalf("back to the owner: %d %s", code, body)
+	}
 	if code, _ := put(t, srv, "DELETE", "/api/v1/profiles/"+owner, ""); code != http.StatusBadRequest {
 		t.Errorf("removing the owner profile: %d", code)
 	}

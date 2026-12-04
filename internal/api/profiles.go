@@ -694,7 +694,8 @@ func (p Profiles) remove(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// activate switches this session to a profile, with its PIN if it has one.
+// activate switches this session to a profile, with its PIN if it has one;
+// from a kids profile, never to a standard one without a PIN.
 func (p Profiles) activate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		PIN string `json:"pin"`
@@ -712,6 +713,12 @@ func (p Profiles) activate(w http.ResponseWriter, r *http.Request) {
 	pr, err := p.Store.Profile(ctx, c.Account.ID, id)
 	if err != nil {
 		problem.Send(w, problem.NotFound, "")
+		return
+	}
+	// A kids profile leaves for another kind only through a PIN (decided
+	// 2026-12-03).
+	if c.Profile != nil && c.Profile.Kind == "kids" && pr.Kind != "kids" && !pr.HasPIN {
+		problem.Send(w, problem.ProfileNeedsPIN, "")
 		return
 	}
 	if (c.Profile == nil || id != c.Profile.ID) && !p.checkPIN(w, ctx, c.Account.ID, id, req.PIN) {
