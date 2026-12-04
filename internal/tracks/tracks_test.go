@@ -39,15 +39,14 @@ func same[T comparable](a, b []T) bool {
 // the pictures; English, the pictures (none in text), for the hard of
 // hearing since there's nothing else; the forced French, apart, from text.
 func TestPredator(t *testing.T) {
-	audio, subs, forced := Read([]media.MediaStream{
-		{Index: 0, Type: "Video"},
-		{Index: 1, Type: "Audio", Language: "fre", Title: "FR VFQ : DD+ 5.1", Channels: 6, IsDefault: true},
-		{Index: 2, Type: "Audio", Language: "eng", Title: "ENG : TrueHD Atmos 7.1", Channels: 8},
-		{Index: 3, Type: "Subtitle", Language: "fre", Title: "FR Forced : SRT", IsForced: true, IsTextSubtitleStream: true},
-		{Index: 4, Type: "Subtitle", Language: "fre", Title: "FR Full : SRT", IsTextSubtitleStream: true},
-		{Index: 5, Type: "Subtitle", Language: "fre", Title: "FR Forced : PGS", IsForced: true, Codec: "PGSSUB"},
-		{Index: 6, Type: "Subtitle", Language: "fre", Title: "FR Full : PGS", Codec: "PGSSUB"},
-		{Index: 7, Type: "Subtitle", Language: "eng", Title: "ENG Full SDH : PGS", Codec: "PGSSUB"},
+	audio, subs, forced := Read([]media.Stream{
+		{Index: 1, Kind: "audio", Language: "fre", Title: "FR VFQ : DD+ 5.1", Channels: 6, Default: true},
+		{Index: 2, Kind: "audio", Language: "eng", Title: "ENG : TrueHD Atmos 7.1", Channels: 8},
+		{Index: 3, Kind: "subtitle", Language: "fre", Title: "FR Forced : SRT", Forced: true, Text: true},
+		{Index: 4, Kind: "subtitle", Language: "fre", Title: "FR Full : SRT", Text: true},
+		{Index: 5, Kind: "subtitle", Language: "fre", Title: "FR Forced : PGS", Forced: true, Codec: "PGSSUB"},
+		{Index: 6, Kind: "subtitle", Language: "fre", Title: "FR Full : PGS", Codec: "PGSSUB"},
+		{Index: 7, Kind: "subtitle", Language: "eng", Title: "ENG Full SDH : PGS", Codec: "PGSSUB"},
 	})
 	if !same(names(audio), []string{"Français (Canada)", "English"}) || audio[0].Language != "fr-CA" || audio[1].Channels != 8 {
 		t.Errorf("audio: %+v", audio)
@@ -65,18 +64,18 @@ func TestPredator(t *testing.T) {
 // a commentary and an audio description apart, never merged with the
 // film's sound.
 func TestAudio(t *testing.T) {
-	audio, _, _ := Read([]media.MediaStream{
-		{Index: 1, Type: "Audio", Language: "fre", Title: "[VFQ] Stéréo", Channels: 2},
-		{Index: 2, Type: "Audio", Language: "fre", Title: "VFQ 5.1", Channels: 6},
-		{Index: 3, Type: "Audio", Language: "fre", Title: "VFF 5.1", Channels: 6},
-		{Index: 4, Type: "Audio", Language: "eng", Channels: 6},
-		{Index: 5, Type: "Audio", Language: "eng", Title: "Director's Commentary", Channels: 2},
-		{Index: 6, Type: "Audio", Language: "fre", Title: "Audiodescription (VFQ)", Channels: 2},
-		{Index: 7, Type: "Audio", Language: "spa", Title: "Latino", Channels: 6},
-		{Index: 8, Type: "Audio", Language: "spa", Title: "Castellano", Channels: 6},
-		{Index: 9, Type: "Audio", Language: "und", Channels: 2},
+	audio, _, _ := Read([]media.Stream{
+		{Index: 1, Kind: "audio", Language: "fre", Title: "[VFQ] Stéréo", Channels: 2},
+		{Index: 2, Kind: "audio", Language: "fre", Title: "VFQ 5.1", Channels: 6},
+		{Index: 3, Kind: "audio", Language: "fre", Title: "VFF 5.1", Channels: 6},
+		{Index: 4, Kind: "audio", Language: "eng", Channels: 6},
+		{Index: 5, Kind: "audio", Language: "eng", Title: "Director's Commentary", Channels: 2},
+		{Index: 6, Kind: "audio", Language: "fre", Title: "Audiodescription (VFQ)", Channels: 2},
+		{Index: 7, Kind: "audio", Language: "spa", Title: "Latino", Channels: 6},
+		{Index: 8, Kind: "audio", Language: "spa", Title: "Castellano", Channels: 6},
+		{Index: 9, Kind: "audio", Language: "und", Channels: 2},
 		// Its tag says France, its title Quebec: the tag wins; 7.1 over 5.1.
-		{Index: 10, Type: "Audio", Language: "fr-FR", Title: "VFQ", Channels: 8},
+		{Index: 10, Kind: "audio", Language: "fr-FR", Title: "VFQ", Channels: 8},
 	})
 	if !same(indexes(audio), []int{2, 10, 4, 5, 6, 7, 8, 9}) {
 		t.Fatalf("kept: %v %v", indexes(audio), names(audio))
@@ -108,12 +107,12 @@ func TestMarkers(t *testing.T) {
 // Subtitles: text before pictures, whole before for the hard of hearing;
 // DVD pictures left out (Overfin can't show them).
 func TestSubtitles(t *testing.T) {
-	_, subs, forced := Read([]media.MediaStream{
-		{Index: 1, Type: "Subtitle", Language: "eng", Title: "SDH", IsTextSubtitleStream: true},
-		{Index: 2, Type: "Subtitle", Language: "eng", IsTextSubtitleStream: true},
-		{Index: 3, Type: "Subtitle", Language: "ger", Codec: "dvdsub"},
-		{Index: 4, Type: "Subtitle", Language: "fre", Codec: "pgssub"},
-		{Index: 5, Type: "Subtitle", Language: "fre", Title: "Forcés", Codec: "pgssub"},
+	_, subs, forced := Read([]media.Stream{
+		{Index: 1, Kind: "subtitle", Language: "eng", Title: "SDH", Text: true},
+		{Index: 2, Kind: "subtitle", Language: "eng", Text: true},
+		{Index: 3, Kind: "subtitle", Language: "ger", Codec: "dvdsub"},
+		{Index: 4, Kind: "subtitle", Language: "fre", Codec: "pgssub"},
+		{Index: 5, Kind: "subtitle", Language: "fre", Title: "Forcés", Codec: "pgssub"},
 	})
 	if !same(indexes(subs), []int{2, 4}) || !same(indexes(forced), []int{5}) {
 		t.Errorf("subtitles %v, forced %v", indexes(subs), indexes(forced))
@@ -123,10 +122,10 @@ func TestSubtitles(t *testing.T) {
 // Inception's separate "….es-MX.srt", listed with no language and
 // "es-MX" as its title. A title that's more than a code says nothing.
 func TestLanguageFromTitle(t *testing.T) {
-	_, subs, _ := Read([]media.MediaStream{
-		{Index: 0, Type: "Subtitle", Title: "es-MX", IsTextSubtitleStream: true},
-		{Index: 5, Type: "Subtitle", Language: "eng", Title: "ENG Full", IsTextSubtitleStream: true},
-		{Index: 9, Type: "Subtitle", Title: "FR Full", IsTextSubtitleStream: true},
+	_, subs, _ := Read([]media.Stream{
+		{Index: 0, Kind: "subtitle", Title: "es-MX", Text: true},
+		{Index: 5, Kind: "subtitle", Language: "eng", Title: "ENG Full", Text: true},
+		{Index: 9, Kind: "subtitle", Title: "FR Full", Text: true},
 	})
 	langs := map[int]string{}
 	for _, s := range subs {
@@ -135,7 +134,7 @@ func TestLanguageFromTitle(t *testing.T) {
 	if langs[0] != "es-MX" || langs[5] != "en" || langs[9] != "" {
 		t.Errorf("languages %v", langs)
 	}
-	if got := Audio(media.MediaStream{Index: 1, Type: "Audio", Title: "fra"}).Language; got != "fr" {
+	if got := Audio(media.Stream{Index: 1, Kind: "audio", Title: "fra"}).Language; got != "fr" {
 		t.Errorf("audio titled fra: %q", got)
 	}
 }

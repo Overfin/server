@@ -40,17 +40,17 @@ type Track struct {
 
 // Read sorts a file's streams into the audio tracks and the subtitles the
 // player offers, and the forced subtitles it shows by itself.
-func Read(streams []media.MediaStream) (audio, subtitles, forced []Track) {
+func Read(streams []media.Stream) (audio, subtitles, forced []Track) {
 	for _, s := range streams {
-		switch s.Type {
-		case "Audio":
+		switch s.Kind {
+		case "audio":
 			audio = append(audio, Audio(s))
-		case "Subtitle":
-			if !s.IsTextSubtitleStream && !IsPGS(s.Codec) {
+		case "subtitle":
+			if !s.Text && !IsPGS(s.Codec) {
 				continue // pictures in a format Overfin can't show (DVD)
 			}
 			t := track(s)
-			t.Forced, t.HearingImpaired, t.Text = s.IsForced || mentions(s.Title, "forced", "forcé", "forcés", "forcée", "forcées"), s.IsHearingImpaired || isSDH(s.Title), s.IsTextSubtitleStream
+			t.Forced, t.HearingImpaired, t.Text = s.Forced || mentions(s.Title, "forced", "forcé", "forcés", "forcée", "forcées"), s.HearingImpaired || isSDH(s.Title), s.Text
 			if t.Forced {
 				forced = append(forced, t)
 			} else {
@@ -63,7 +63,7 @@ func Read(streams []media.MediaStream) (audio, subtitles, forced []Track) {
 
 // Audio is one audio stream as Read would list it, before any is merged:
 // its language with its region, its name, its role.
-func Audio(s media.MediaStream) Track {
+func Audio(s media.Stream) Track {
 	t := track(s)
 	t.Channels, t.Role = s.Channels, role(s)
 	return t
@@ -71,7 +71,7 @@ func Audio(s media.MediaStream) Track {
 
 // track is what audio and subtitles share: the language, its name, whether
 // it's the file's default.
-func track(s media.MediaStream) Track {
+func track(s media.Stream) Track {
 	language := lang.Tag(s.Language)
 	// A track listed with no language may carry it as its title: a
 	// separate subtitle file named "Film.es-MX.srt" may come with no
@@ -83,7 +83,7 @@ func track(s media.MediaStream) Track {
 	if r := region(language, s.Title); r != "" {
 		language = r
 	}
-	return Track{Index: s.Index, Language: language, Name: lang.Name(cmp.Or(language, s.Language)), Default: s.IsDefault}
+	return Track{Index: s.Index, Language: language, Name: lang.Name(cmp.Or(language, s.Language)), Default: s.Default}
 }
 
 // markers are the words in a track's title that say its language's
@@ -127,7 +127,7 @@ func region(language, title string) string {
 
 // role is what an audio track is for: the film's sound, a commentary, an
 // audio description.
-func role(s media.MediaStream) string {
+func role(s media.Stream) string {
 	switch {
 	case mentions(s.Title, "commentary", "commentaire", "comentario", "kommentar", "commento"):
 		return Commentary
@@ -217,9 +217,9 @@ const MaxLanguages = 12
 // then those of its main audio tracks and of its subtitles as Read lists
 // them (with a region when known, "fr-CA"; forced subtitles aside), each
 // once, at most MaxLanguages of each.
-func Languages(streams []media.MediaStream) (audioLanguages, audioTags, subtitleTags []string) {
+func Languages(streams []media.Stream) (audioLanguages, audioTags, subtitleTags []string) {
 	for _, s := range streams {
-		if l := lang.Base(s.Language); s.Type == "Audio" && l != "" && !slices.Contains(audioLanguages, l) &&
+		if l := lang.Base(s.Language); s.Kind == "audio" && l != "" && !slices.Contains(audioLanguages, l) &&
 			len(audioLanguages) < MaxLanguages {
 			audioLanguages = append(audioLanguages, l)
 		}

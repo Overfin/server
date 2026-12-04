@@ -152,9 +152,9 @@ func (k *Keeper) pass(ctx context.Context) error {
 		if _, ok := k.Store.Get(fp); ok {
 			return true
 		}
-		// A file without a picture (sound only, a broken release) has
-		// nothing to show: passed over, quietly.
-		if !failed[fp] && !f.NoVideo {
+		// A file ffmpeg failed on (sound only, a broken release) waits
+		// retryAfter.
+		if !failed[fp] {
 			queue = append(queue, todo{fp: fp, path: real, itemID: f.ItemID, added: newFile})
 		}
 		return true

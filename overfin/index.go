@@ -120,9 +120,8 @@ func versionsOf(files map[string]store.IndexFile) []media.VideoFile {
 			}
 			index := externalIndex + n
 			n++
-			vf.Streams = append(vf.Streams, media.MediaStream{Index: index, Type: "Subtitle", Codec: codec, Language: sub.Language,
-				IsDefault: sub.Default, IsForced: sub.Forced, IsHearingImpaired: sub.HearingImpaired, IsExternal: true,
-				IsTextSubtitleStream: codec != "hdmv_pgs_subtitle"})
+			vf.Subtitles = append(vf.Subtitles, media.Stream{Index: index, Kind: "subtitle", Codec: codec, Language: sub.Language,
+				Default: sub.Default, Forced: sub.Forced, HearingImpaired: sub.HearingImpaired, Text: codec != "hdmv_pgs_subtitle"})
 			if vf.SubtitleFiles == nil {
 				vf.SubtitleFiles = map[int]string{}
 			}

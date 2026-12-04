@@ -1,5 +1,6 @@
-// Package media holds a version's file and its streams, as Overfin's
-// index has them, and the check of an item's ID.
+// Package media holds a version's file and the subtitle files beside it,
+// as Overfin's index has them, a stream as Overfin reads it, and the
+// check of an item's ID.
 package media
 
 import (
@@ -8,31 +9,23 @@ import (
 	"strings"
 )
 
-// MediaStream is one stream of a version's file.
-type MediaStream struct {
-	Index    int
-	Type     string
+// Stream is an audio or subtitle stream of a version: one of its file's
+// (as ffprobe reads it), or a subtitle file beside it.
+type Stream struct {
+	// Index is ffprobe's stream index in the file; a subtitle file's
+	// is past any of the file's (10 000, then on).
+	Index int
+	// Kind is "audio" or "subtitle".
+	Kind     string
 	Codec    string
 	Language string
-	// Title is the track's own, as the file names it ("VFQ", "Commentary");
-	// DisplayTitle, made of its language and format.
-	Title                string
-	DisplayTitle         string
-	Channels             int
-	IsDefault            bool
-	IsForced             bool
-	IsHearingImpaired    bool
-	IsTextSubtitleStream bool
-	// IsExternal: a subtitle file beside the video, not one of its streams.
-	IsExternal bool
-	Width      int
-	Height     int
-	VideoRange string
-	// For the player's information: SDR, HDR10, HDR10Plus, DOVIWithHDR10…
-	VideoRangeType string
-	Profile        string
-	BitDepth       int
-	BitRate        int // bits per second
+	// Title is the track's own, as the file names it ("VFQ",
+	// "Commentary").
+	Title    string
+	Channels int
+	// Default, Forced and HearingImpaired are its flags; Text, a
+	// subtitle of text, not pictures.
+	Default, Forced, HearingImpaired, Text bool
 }
 
 // MaxImageBytes bounds an image read from TMDB.
@@ -45,19 +38,15 @@ type VideoFile struct {
 	ItemID, SourceID string
 	Path             string
 	Size             int64
-	RunTimeTicks     int64
-	// NoVideo: its streams were read and none is a video (a broken file,
-	// sound only); false while they haven't been.
-	NoVideo bool
 	// Container is its file's extension ("mkv", "mp4").
 	Container string
-	// Streams are the subtitle files beside it (IsExternal).
-	Streams []MediaStream
+	// Subtitles are the subtitle files beside it.
+	Subtitles []Stream
 	// Parts are a stacked film's files (CD1, CD2): its first is Path; 1
 	// for one file.
 	Parts int
 	// SubtitleFiles are the paths of the subtitle files beside it, by
-	// their stream index in Streams. Like Path, never logged or kept.
+	// their index in Subtitles. Like Path, never logged or kept.
 	SubtitleFiles map[int]string
 }
 

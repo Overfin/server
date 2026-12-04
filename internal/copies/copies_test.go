@@ -54,19 +54,10 @@ func served(t *testing.T, c wire.Copy) wire.Copy {
 	return got
 }
 
-// A listing of handmade-dv-atmos: a subtitle file beside it first
-// (index 0), the file's streams after it, the cover art as an image.
+// A listing of handmade-dv-atmos: a subtitle file beside it.
 func atmosFile() media.VideoFile {
-	return media.VideoFile{ItemID: "item", SourceID: "item", Container: "mkv", Parts: 1, Streams: []media.MediaStream{
-		{Index: 0, Type: "Subtitle", Codec: "srt", Language: "spa", IsExternal: true, IsTextSubtitleStream: true},
-		{Index: 1, Type: "Video", Codec: "hevc", Width: 3840, Height: 2160},
-		{Index: 2, Type: "Audio", Codec: "eac3", Language: "eng"},
-		{Index: 3, Type: "Audio", Codec: "truehd", Language: "eng"},
-		{Index: 4, Type: "Audio", Codec: "dts", Language: "fre"},
-		{Index: 5, Type: "Audio", Codec: "aac", Language: "eng"},
-		{Index: 6, Type: "Subtitle", Codec: "PGSSUB", Language: "fre"},
-		{Index: 7, Type: "Subtitle", Codec: "subrip", Language: "eng"},
-		{Index: 9, Type: "EmbeddedImage", Codec: "mjpeg"},
+	return media.VideoFile{ItemID: "item", SourceID: "item", Container: "mkv", Parts: 1, Subtitles: []media.Stream{
+		{Index: 0, Kind: "subtitle", Codec: "srt", Language: "spa", Text: true},
 	}}
 }
 
@@ -118,7 +109,7 @@ func TestShapeVariants(t *testing.T) {
 		}
 	}
 	f := atmosFile()
-	f.Streams[0].Title = "Latino"
+	f.Subtitles[0].Title = "Latino"
 	c, _, _ := Shape(pr, f)
 	c = served(t, c)
 	got := map[string]string{}
@@ -145,32 +136,21 @@ func mapsEqual(a, b map[string]int) bool {
 	return true
 }
 
-// A minimal copy, from the listing alone: size, duration, media type
-// from the container, the picture's codec and size, audio tracks with
-// their languages and file indexes; no codecs strings, so it never plays
-// as it is.
+// A minimal copy, from the listing alone: its size, its parts, the
+// container's media type, a video's even with a subtitle file beside it;
+// no tracks, so it never plays as it is.
 func TestMinimal(t *testing.T) {
 	f := atmosFile()
-	f.Size, f.RunTimeTicks = 1000, 81_600_430_000
+	f.Size, f.Parts = 1000, 2
 	c, streams := Minimal(f)
 	c = served(t, c)
-	if c.MediaType != "video/matroska" || c.Size != 1000 || c.DurationMs != 8_160_043 || c.Video == nil ||
-		c.Video.Codecs != "" || c.Video.Height != 2160 || len(c.AudioTracks) != 4 {
-		t.Fatalf("minimal: %+v", c)
+	if c.MediaType != "video/matroska" || c.Size != 1000 || c.Parts != 2 || c.Video != nil || len(c.AudioTracks) != 0 ||
+		len(c.SubtitleTracks) != 0 || len(streams) != 0 {
+		t.Fatalf("minimal: %+v %v", c, streams)
 	}
-	a := c.AudioTracks[2]
-	if a.ID != "a3" || a.Language != "fr" || a.Codecs != "" || streams["a3"] != 4 || streams["v"] != 1 {
-		t.Errorf("audio track: %+v, map %v", a, streams)
-	}
-	if wire.RequiresCodecs(c.Video.Codec) && c.Video.Codecs == "" {
-		// what makes a viewer's server never play it as it is
-	} else {
-		t.Error("a minimal copy could play as it is")
-	}
-	// Nothing read yet: still a copy, of the container's type.
 	c, _ = Minimal(media.VideoFile{Container: "mp4", Size: 1})
-	if c = served(t, c); c.MediaType != "video/mp4" || len(c.AudioTracks) != 0 {
-		t.Errorf("nothing known: %+v", c)
+	if c = served(t, c); c.MediaType != "video/mp4" || c.Parts != 0 {
+		t.Errorf("one mp4 file: %+v", c)
 	}
 }
 
@@ -442,7 +422,7 @@ func TestKeeperPass(t *testing.T) {
 	list := fakeFiles{
 		{ItemID: id(0), SourceID: id(0), Path: filepath.Join(mediaDir, "a.mkv"), Container: "mkv", Size: 6, Parts: 1},
 		{ItemID: id(0), SourceID: id(2), Path: filepath.Join(mediaDir, "alt.mkv"), Container: "mp4", Parts: 1},
-		{ItemID: id(1), SourceID: id(1), Path: filepath.Join(mediaDir, "b.mkv"), Container: "mkv", Streams: atmos.Streams, Parts: 1},
+		{ItemID: id(1), SourceID: id(1), Path: filepath.Join(mediaDir, "b.mkv"), Container: "mkv", Subtitles: atmos.Subtitles, Parts: 1},
 		{ItemID: id(2), SourceID: id(2), Path: filepath.Join(mediaDir, "alt.mkv"), Container: "mp4", Parts: 1},
 		{ItemID: id(3), SourceID: id(3), Path: filepath.Join(mediaDir, "link.mkv"), Container: "mkv", Parts: 1},
 	}
@@ -499,8 +479,8 @@ func TestKeeperPass(t *testing.T) {
 	}
 
 	// A second subtitle file beside b: shaped again, not probed.
-	list[2].Streams = append(slices.Clone(list[2].Streams), media.MediaStream{Index: 10, Type: "Subtitle", Codec: "ass",
-		Language: "ita", IsExternal: true})
+	list[2].Subtitles = append(slices.Clone(list[2].Subtitles), media.Stream{Index: 10, Kind: "subtitle", Codec: "ass",
+		Language: "ita", Text: true})
 	if err := k.pass(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -690,59 +670,6 @@ func TestKeeperRetriesFailedPass(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("pass %d never came", i+1)
 		}
-	}
-}
-
-// A minimal copy carries the dynamic range the listing gives, so a
-// converted HDR picture is ordered tone mapped; an older minimal copy
-// without it is made again, one already right is left.
-func TestMinimalRange(t *testing.T) {
-	for _, c := range []struct {
-		rng, typ string
-		want     int
-	}{{"HDR", "HDR10", wire.TransferPQ}, {"HDR", "DOVIWithHDR10", wire.TransferPQ}, {"HDR", "HLG", wire.TransferHLG},
-		{"SDR", "SDR", 0}, {"", "", 0}} {
-		f := atmosFile()
-		f.Size = 1000
-		f.Streams[1].VideoRange, f.Streams[1].VideoRangeType = c.rng, c.typ
-		m, _ := Minimal(f)
-		m = served(t, m)
-		got := 0
-		if m.Video.Colour != nil && m.Video.Colour.Transfer != nil {
-			got = *m.Video.Colour.Transfer
-		}
-		if got != c.want || m.Video.HighDynamicRange() != (c.want != 0) {
-			t.Errorf("%s/%s: transfer %d, want %d", c.rng, c.typ, got, c.want)
-		}
-	}
-
-	ctx := context.Background()
-	k, db, mediaDir := keeperSetup(t)
-	write(t, filepath.Join(mediaDir, "hdr.mkv"), []byte("an hdr film"))
-	f := atmosFile()
-	f.ItemID, f.SourceID, f.Path = id(0), id(0), filepath.Join(mediaDir, "hdr.mkv")
-	k.Files = fakeFiles{f}.list
-	if err := k.pass(ctx); err != nil {
-		t.Fatal(err)
-	}
-	c, ok, _ := db.CopyOf(ctx, id(0), id(0))
-	if !ok || !c.Minimal || c.Facts.Video == nil || c.Facts.Video.HighDynamicRange() {
-		t.Fatalf("sdr minimal copy: %+v %v", c, ok)
-	}
-	f.Streams[1].VideoRange, f.Streams[1].VideoRangeType = "HDR", "HDR10"
-	k.Files = fakeFiles{f}.list
-	if err := k.pass(ctx); err != nil {
-		t.Fatal(err)
-	}
-	c, _, _ = db.CopyOf(ctx, id(0), id(0))
-	if !c.Minimal || c.Facts.Video == nil || !c.Facts.Video.HighDynamicRange() {
-		t.Fatalf("minimal copy not made again with its range: %+v", c.Facts.Video)
-	}
-	// As kept, the same as made: not made again at each pass.
-	m, _ := Minimal(f)
-	m.Size = c.Facts.Size
-	if !sameFacts(c.Facts, m) {
-		t.Errorf("kept %+v, made %+v", c.Facts, m)
 	}
 }
 

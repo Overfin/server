@@ -89,19 +89,14 @@ const shapeVersion = "shape 3"
 // externals are the subtitle files beside a version, in the index's
 // order, and a hash of them and of shapeVersion: when it changes, the
 // copy is shaped again.
-func externals(f media.VideoFile) ([]media.MediaStream, string) {
-	var out []media.MediaStream
-	for _, s := range f.Streams {
-		if s.IsExternal && s.Type == "Subtitle" {
-			out = append(out, s)
-		}
-	}
-	slices.SortStableFunc(out, func(a, b media.MediaStream) int { return a.Index - b.Index })
+func externals(f media.VideoFile) ([]media.Stream, string) {
+	out := slices.Clone(f.Subtitles)
+	slices.SortStableFunc(out, func(a, b media.Stream) int { return a.Index - b.Index })
 	h := sha256.New()
 	h.Write([]byte(shapeVersion + "\n"))
 	for _, s := range out {
 		h.Write([]byte(strings.Join([]string{strconv.Itoa(s.Index), s.Codec, s.Language, s.Title,
-			strconv.FormatBool(s.IsDefault), strconv.FormatBool(s.IsForced), strconv.FormatBool(s.IsHearingImpaired)}, "\x00") + "\n"))
+			strconv.FormatBool(s.Default), strconv.FormatBool(s.Forced), strconv.FormatBool(s.HearingImpaired)}, "\x00") + "\n"))
 	}
 	return out, hex.EncodeToString(h.Sum(nil))[:32]
 }
@@ -126,27 +121,11 @@ func subtitleFormat(codec string) string {
 }
 
 // describeExternals are the subtitle files as describe numbers them.
-func describeExternals(ext []media.MediaStream) []describe.External {
+func describeExternals(ext []media.Stream) []describe.External {
 	var out []describe.External
 	for _, s := range ext {
-		out = append(out, describe.External{Language: s.Language, Format: subtitleFormat(s.Codec), Default: s.IsDefault,
-			Forced: s.IsForced, HearingImpaired: s.IsHearingImpaired})
-	}
-	return out
-}
-
-// embedded are a version's streams in its file, as its listing
-// (media.VideoFile) gives them, by type (Video, Audio, Subtitle), each by
-// stream index.
-func embedded(f media.VideoFile) map[string][]media.MediaStream {
-	out := map[string][]media.MediaStream{}
-	for _, s := range f.Streams {
-		if !s.IsExternal {
-			out[s.Type] = append(out[s.Type], s)
-		}
-	}
-	for _, l := range out {
-		slices.SortStableFunc(l, func(a, b media.MediaStream) int { return a.Index - b.Index })
+		out = append(out, describe.External{Language: s.Language, Format: subtitleFormat(s.Codec), Default: s.Default,
+			Forced: s.Forced, HearingImpaired: s.HearingImpaired})
 	}
 	return out
 }
@@ -238,20 +217,14 @@ func Shape(pr *describe.Probe, f media.VideoFile) (wire.Copy, map[string]int, *s
 	}
 	// Its languages, by the rules the player lists tracks with (a region
 	// from the track's title, "VFQ"), from the file's own tags.
-	var ms []media.MediaStream
+	var ms []media.Stream
 	for _, s := range pr.Streams {
-		m := media.MediaStream{Index: s.Index, Codec: s.CodecName, Language: s.Tags.Get("language"), Title: s.Tags.Get("title"),
-			Channels: s.Channels, IsDefault: s.Disposition.Default == 1, IsForced: s.Disposition.Forced == 1,
-			IsHearingImpaired: s.Disposition.HearingImpaired == 1}
-		switch s.CodecType {
-		case "audio":
-			m.Type = "Audio"
-		case "subtitle":
-			m.Type, m.IsTextSubtitleStream = "Subtitle", textSubtitle(s.CodecName)
-		default:
+		if s.CodecType != "audio" && s.CodecType != "subtitle" {
 			continue
 		}
-		ms = append(ms, m)
+		ms = append(ms, media.Stream{Index: s.Index, Kind: s.CodecType, Codec: s.CodecName, Language: s.Tags.Get("language"),
+			Title: s.Tags.Get("title"), Channels: s.Channels, Default: s.Disposition.Default == 1, Forced: s.Disposition.Forced == 1,
+			HearingImpaired: s.Disposition.HearingImpaired == 1, Text: s.CodecType == "subtitle" && textSubtitle(s.CodecName)})
 	}
 	ms = append(ms, ext...)
 	var l store.CopyLanguages
@@ -271,87 +244,17 @@ func textSubtitle(codec string) bool {
 
 // Minimal is the copy a version's listing (media.VideoFile) describes,
 // for a file not probed yet or whose probe failed (video section 3.2):
-// its size, duration, container as a media type, picture size, codec and
-// dynamic range, and audio tracks with their languages, as far as the
-// listing has them (the index's has the size, the container and the
-// parts), without codecs strings, so it is never played as it is (the
-// baseline plays it). Its track IDs are file indexes as the listing's
-// suggest them. Its size is the listing's; the caller sets the file's own
+// its size, its container as a media type (a video's) and its parts,
+// without tracks or codecs, so it is never played as it is (the baseline
+// plays it). Its size is the listing's; the caller sets the file's own
 // when it has it.
 func Minimal(f media.VideoFile) (wire.Copy, map[string]int) {
-	c := wire.Copy{Size: max(f.Size, 0), AudioTracks: []wire.CopyAudio{}}
-	if ms := f.RunTimeTicks / 10_000; ms > 0 && ms <= wire.MaxCopyDurationMs {
-		c.DurationMs = ms
-	}
+	c := wire.Copy{Size: max(f.Size, 0), AudioTracks: []wire.CopyAudio{},
+		MediaType: describe.AudioOrVideo(describe.ContainerType(f.Container), true)}
 	if f.Parts > 1 {
 		c.Parts = min(f.Parts, wire.MaxCopyParts)
 	}
-	jf := embedded(f)
-	ext, _ := externals(f)
-	// A listing that numbers the files beside a video first, then the
-	// file's own streams after them, is counted from the first of those;
-	// else from 0.
-	offset := 0
-	if len(ext) > 0 && len(f.Streams) > len(ext) {
-		lowest := -1
-		for _, l := range jf {
-			for _, s := range l {
-				if lowest < 0 || s.Index < lowest {
-					lowest = s.Index
-				}
-			}
-		}
-		if lowest >= len(ext) && ext[len(ext)-1].Index < lowest {
-			offset = len(ext)
-		}
-	}
-	streams := map[string]int{}
-	picture := false
-	if v := jf["Video"]; len(v) > 0 && v[0].Width > 0 && v[0].Height > 0 && v[0].Width <= wire.MaxVideoSide && v[0].Height <= wire.MaxVideoSide {
-		picture = true
-		if codec := strings.ToLower(v[0].Codec); wire.Token(codec) {
-			c.Video = &wire.VideoStream{Codec: codec, Width: v[0].Width, Height: v[0].Height, Colour: rangeOf(v[0])}
-			streams["v"] = v[0].Index
-		}
-	}
-	// No streams listed: a film's or an episode's file is a video.
-	if len(f.Streams) == 0 && !f.NoVideo {
-		picture = true
-	}
-	c.MediaType = describe.AudioOrVideo(describe.ContainerType(f.Container), picture)
-	for _, s := range jf["Audio"] {
-		codec := strings.ToLower(s.Codec)
-		if codec == "dca" {
-			codec = "dts"
-		}
-		if !wire.Token(codec) || s.Index-offset < 0 || len(c.AudioTracks) == wire.MaxAudioTracks {
-			continue
-		}
-		a := wire.CopyAudio{ID: "a" + strconv.Itoa(s.Index-offset), Codec: codec, Default: s.IsDefault, Forced: s.IsForced}
-		a.Language, _ = wire.SentTag(s.Language)
-		if s.Channels >= 1 && s.Channels <= 64 {
-			a.Channels = s.Channels
-		}
-		c.AudioTracks = append(c.AudioTracks, a)
-		streams[a.ID] = s.Index
-	}
-	return c, streams
-}
-
-// rangeOf is the dynamic range a listing gives of a picture, as the
-// transfer that makes it (video section 3.6): HLG, else PQ for any other
-// high range (HDR10, HDR10+, Dolby Vision); nil when SDR or unknown. A
-// converted copy is then tone mapped (the delivery checks what it made
-// against that).
-func rangeOf(s media.MediaStream) *wire.VideoColour {
-	if s.VideoRange != "HDR" {
-		return nil
-	}
-	t := wire.TransferPQ
-	if strings.Contains(s.VideoRangeType, "HLG") {
-		t = wire.TransferHLG
-	}
-	return &wire.VideoColour{Transfer: &t}
+	return c, map[string]int{}
 }
 
 // ---- Raw probes ----------------------------------------------------------------

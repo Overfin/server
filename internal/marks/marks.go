@@ -164,7 +164,7 @@ func (k *Keeper) pass(ctx context.Context) error {
 		v := store.Version{ItemID: f.ItemID, SourceID: f.SourceID}
 		// Only files the copy index probed: their media type sniffed, never
 		// a playlist or a script (SECURITY.md rule 141).
-		if !ok || f.NoVideo || !probed[v] {
+		if !ok || !probed[v] {
 			return true
 		}
 		fl, err := libs.Open(f.Path)
