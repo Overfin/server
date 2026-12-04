@@ -1,6 +1,5 @@
 <!-- What an admin can do about someone who signs in here: a setup link
-     (a new account, or they forgot their password), the admin mark, the
-     lock (no password change, no deleting the account), and,
+     (a new account, or they forgot their password), the admin mark, and,
      before they have an account, removing them. -->
 <script lang="ts">
   import { Badge, Busy, ask, toast, day } from '@overfin/ui';
@@ -34,16 +33,6 @@
     reload();
   }
 
-  async function toggleLock() {
-    const question = x.locked
-      ? `Unlock ${x.email}'s account? They can change its password and delete it again.`
-      : `Lock ${x.email}'s account? They can't change its password nor delete it, until you unlock it.`;
-    if (!(await ask(question, { yes: x.locked ? 'Unlock' : 'Lock' }))) return;
-    await api('PATCH', `/admin/api/people/${x.id}`, { locked: !x.locked });
-    toast(x.locked ? `${x.email}'s account is unlocked.` : `${x.email}'s account is locked.`);
-    reload();
-  }
-
   async function remove() {
     if (!(await ask(`Remove ${x.email}? They can't sign in any more.`, { yes: 'Remove', danger: true }))) return;
     await api('DELETE', `/admin/api/people/${x.id}`);
@@ -56,7 +45,6 @@
   {x.email}
   {#if x.admin}{' '}<Badge kind="info">Admin</Badge>{/if}
   {#if x.disabled}{' '}<Badge kind="err">Disabled</Badge>{/if}
-  {#if x.locked}{' '}<Badge kind="info">Locked</Badge>{/if}
 </div>
 {#if standing}<div class="hint">{standing}</div>{/if}
 {#if x.setupExpires}<div class="hint">{`A setup link works until ${day(x.setupExpires)}.`}</div>{/if}
@@ -64,7 +52,6 @@
   <button type="button" class="small" onclick={() => (linkOpen = true)}>{x.waitingSetup ? 'Send a setup link' : 'A new password: setup link'}</button>
   {#if x.setupExpires}<Busy small action={cancel}>Cancel the link</Busy>{/if}
   <Busy small action={toggleAdmin}>{x.admin ? 'Remove admin' : 'Make admin'}</Busy>
-  <Busy small action={toggleLock}>{x.locked ? 'Unlock' : 'Lock'}</Busy>
   {#if !x.accountId}<Busy small kind="danger" action={remove}>Remove</Busy>{/if}
 </div>
 

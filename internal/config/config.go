@@ -351,6 +351,12 @@ type Site struct {
 	// padding). Empty, the default: Overfin connects to its own address
 	// and reads it there.
 	Certificates []string `toml:"certificates"`
+	// Demo is demo mode, for a public demo whose accounts visitors share:
+	// nobody changes a password, deletes an account, changes or adds
+	// profiles or their PINs, the account's language, or signs other
+	// devices out; the wishlist is offered, its wishes going nowhere.
+	// Restart to change it.
+	Demo bool `toml:"demo"`
 }
 
 // DefaultCSP is the site's Content-Security-Policy unless the operator sets

@@ -225,7 +225,9 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	if sh.source() != nil {
 		disc = &api.Discovery{Library: lib, Store: db}
 	}
-	sessions.Offers = api.Offers{Discovery: disc != nil, Wishes: cfg.Wishes.To != ""}
+	// In demo mode, the wishlist shows, its wishes going nowhere.
+	sessions.Offers = api.Offers{Discovery: disc != nil, Wishes: cfg.Wishes.To != "" || cfg.Site.Demo}
+	sessions.Demo = cfg.Site.Demo
 	pb := api.Playback{Library: lib, Tickets: sh.tickets,
 		MaxBitrateKbps:  cfg.Limits.MaxBitrateKbps,
 		MaxTranscodes:   cfg.Limits.MaxTranscodesTotal,
@@ -276,7 +278,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		plugins = append(plugins, disc)
 	}
 	// Wishlists, when the operator chose where wishes go.
-	if cfg.Wishes.To != "" {
+	if cfg.Wishes.To != "" || cfg.Site.Demo {
 		plugins = append(plugins, api.Wishes{Library: lib})
 	}
 	// Modules go behind the same guards as the core's own routes.
@@ -909,6 +911,9 @@ func restartOnly(old, new *config.Config) []string {
 	}
 	if old.HTTPS != new.HTTPS || old.Site.URL != new.Site.URL {
 		changed = append(changed, "https, site.url")
+	}
+	if old.Site.Demo != new.Site.Demo {
+		changed = append(changed, "site.demo")
 	}
 	if old.Connector != new.Connector || old.Secrets.ConnectorToken != new.Secrets.ConnectorToken {
 		changed = append(changed, "connector")

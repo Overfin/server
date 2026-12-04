@@ -116,6 +116,8 @@ type options struct {
 	artworkDir string
 	// wishes offers wishlists.
 	wishes bool
+	// demo is demo mode (site.demo), which offers wishlists too.
+	demo bool
 	// library, when set, receives the routes' Library.
 	library *api.Library
 	// adminGroup, when set, is the control panel's group, sent in the
@@ -259,7 +261,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 	if o.discovery {
 		extra = append(extra, &api.Discovery{Library: lib, Store: st})
 	}
-	if o.wishes {
+	if o.wishes || o.demo {
 		extra = append(extra, api.Wishes{Library: lib})
 	}
 	if o.library != nil {
@@ -337,7 +339,8 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 		mounts[i].Peers = mounts
 		extra = append(extra, mounts[i])
 	}
-	sessions.Offers = api.Offers{Discovery: o.discovery, Wishes: o.wishes}
+	sessions.Offers = api.Offers{Discovery: o.discovery, Wishes: o.wishes || o.demo}
+	sessions.Demo = o.demo
 	if managed != nil {
 		managed.Mounts = mounts
 	}

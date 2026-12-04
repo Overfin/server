@@ -60,6 +60,12 @@ spa_fallback = false
 # reach its own address (a router without hairpin NAT). Then list the pins of
 # the certificates the address serves (see docs/federation.md):
 # certificates = ["<43 characters>"]
+# Demo mode, for a public demo whose accounts visitors share: nobody can
+# change a password, delete an account, add, change or remove profiles or
+# their PINs, change the account's language, or sign other devices out (the
+# site shows those greyed out). The wishlist is shown, wishes going nowhere.
+# Changes need a restart.
+# demo = false
 
 [identity]
 # How users log in:

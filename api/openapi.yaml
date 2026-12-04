@@ -64,6 +64,12 @@ info:
     the account's owner profile answer `owner-only` (403) to other profiles.
     An account the operator disabled answers `account-not-allowed` (403),
     and one whose access has ended `account-expired` (403), to every request.
+    On a demo server (`demo` in `/me`), what would change the demo for the
+    visitors who share its accounts answers `demo-mode` (403): changing a
+    password (signed in, at sign-in or by a reset link, which isn't sent),
+    deleting the account, changing its language, adding, changing or
+    removing a profile (a profile's own theme and languages excepted) or a
+    PIN, a profile's wishing, and ending sessions.
     Any endpoint answers `invalid-request` (400) to a request it can't take,
     and `rate-limited` (429) over its limits. Requests from another site
     (`Sec-Fetch-Site` other than `same-origin` or `none`) get
@@ -325,8 +331,7 @@ paths:
       summary: Delete the account and everything Overfin holds about it
       description: Owner profile only, and needs a fresh login. Everything
         Overfin holds about the account goes, watch history and wishlists
-        included. An account an admin locked can't be deleted
-        (`account-locked`).
+        included.
       tags: [account]
       responses:
         "204":
@@ -335,7 +340,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/StepUpOwnerOnlyOrLocked"
+          $ref: "#/components/responses/StepUpOrOwnerOnly"
 
     post:
       operationId: createAccount
@@ -857,8 +862,7 @@ paths:
       description: For the person signed in whose password an admin set,
         before anything else; it ends their other logins. It follows the
         password rules. Someone with no new password to choose gets `next`
-        and nothing changes; an account an admin locked keeps its password
-        (`account-locked`).
+        and nothing changes.
       tags: [account]
       security: []
       requestBody:
@@ -887,8 +891,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-        "403":
-          $ref: "#/components/responses/AccountLocked"
         "429":
           $ref: "#/components/responses/RateLimited"
 
@@ -1088,8 +1090,7 @@ paths:
       summary: Choose a new password, from the link sent by email
       description: The link (`/reset#reset=…`), once, within an hour, and a
         password following the rules. It ends every other login and signs
-        the person in. An account an admin locked keeps its password
-        (`account-locked`), and asking for a link sends none.
+        the person in.
       tags: [account]
       security: []
       requestBody:
@@ -1118,8 +1119,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-        "403":
-          $ref: "#/components/responses/AccountLocked"
         "429":
           $ref: "#/components/responses/RateLimited"
 
@@ -1456,9 +1455,7 @@ paths:
       description: With managed sign-in only, for the account owner's
         profile (`owner-only` otherwise). Their email, whether they have a
         password, whether a forgotten one can be reset by email (`reset`),
-        the rules a new password follows (the operator's), and whether an
-        admin locked the account (`locked`, so its password can't be changed
-        nor the account deleted).
+        and the rules a new password follows (the operator's).
       tags: [account]
       responses:
         "200":
@@ -1467,15 +1464,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [email, hasPassword, reset, rules, locked]
+                required: [email, hasPassword, reset, rules]
                 properties:
                   email:
                     type: string
                   hasPassword:
                     type: boolean
                   reset:
-                    type: boolean
-                  locked:
                     type: boolean
                   rules:
                     type: object
@@ -1554,8 +1549,7 @@ paths:
         just made counts; otherwise `step-up-required`), from the account
         owner's profile (`owner-only` otherwise). It follows the password
         rules, the person's other logins end, and links asked to choose a
-        new password stop working. An account an admin locked keeps its
-        password (`account-locked`).
+        new password stop working.
       tags: [account]
       requestBody:
         required: true
@@ -1592,7 +1586,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/StepUpOwnerOnlyOrLocked"
+          $ref: "#/components/responses/StepUpOrOwnerOnly"
 
   /gate:
     get:
@@ -4661,7 +4655,7 @@ components:
 
     Me:
       type: object
-      required: [accountId, language, languages, limits, home, tastes, offers]
+      required: [accountId, language, languages, limits, home, tastes, offers, demo]
       properties:
         accountId:
           type: string
@@ -4739,14 +4733,20 @@ components:
           description: >-
             What the server offers that depends on its setup: discovery
             (with TMDB) and wishlists (when the operator chose where
-            wishes go). Clients show only those, without asking and getting
-            "not found". Since 0.5; wishes since 0.8, when requests went.
+            wishes go, or on a demo server, where they go nowhere). Clients
+            show only those, without asking and getting "not found". Since
+            0.5; wishes since 0.8, when requests went.
           required: [discovery, wishes]
           properties:
             discovery:
               type: boolean
             wishes:
               type: boolean
+        demo:
+          type: boolean
+          description: The server is a demo whose visitors share its
+            accounts (`site.demo`); what would change it for the others
+            answers `demo-mode`, and clients show it unavailable.
         activeProfile:
           description: Absent while this session has no profile chosen; the
             site then shows the profile list.
@@ -5932,21 +5932,6 @@ components:
         (`step-up-required`, `pin-required`, `pin-incorrect`, `pin-locked`),
         or only the
         account's owner profile may do this (`owner-only`).
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
-    StepUpOwnerOnlyOrLocked:
-      description: Either a fresh confirmation is needed
-        (`step-up-required`, `pin-required`, `pin-incorrect`, `pin-locked`),
-        or only the account's owner profile may do this (`owner-only`), or
-        an admin locked the account (`account-locked`).
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
-    AccountLocked:
-      description: An admin locked the account (`account-locked`).
       content:
         application/problem+json:
           schema:

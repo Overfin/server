@@ -106,22 +106,6 @@ func TestPeople(t *testing.T) {
 	if code, out := do("PATCH", "/admin/api/people/"+id, map[string]any{"admin": true}); code != 200 || out["admin"] != true {
 		t.Errorf("making Bob an admin: %d %v", code, out)
 	}
-	// Locking keeps the admin mark as it is, and the list shows it.
-	if code, out := do("PATCH", "/admin/api/people/"+id, map[string]any{"locked": true}); code != 200 || out["locked"] != true || out["admin"] != true {
-		t.Errorf("locking Bob: %d %v", code, out)
-	}
-	if u, _ := db.UserByEmail(context.Background(), "bob@example.org"); !u.Locked || !u.Admin {
-		t.Errorf("Bob, locked: %+v", u)
-	}
-	if code, out := do("GET", "/admin/api/people", nil); code != 200 || !strings.Contains(fmt.Sprint(out["items"]), "locked:true") {
-		t.Errorf("the list, Bob locked: %d %v", code, out)
-	}
-	if code, out := do("PATCH", "/admin/api/people/"+id, map[string]any{"locked": false}); code != 200 || out["locked"] != false {
-		t.Errorf("unlocking Bob: %d %v", code, out)
-	}
-	if code, _ := do("PATCH", "/admin/api/people/"+id, map[string]any{}); code != 400 {
-		t.Errorf("no change: %d", code)
-	}
 	// The setup link: copied, or emailed; not emailed without email.
 	if code, out := do("POST", "/admin/api/people/"+id+"/setup-link", map[string]any{}); code != 200 || out["link"] != "https://media.example.org/setup#setup=x" ||
 		out["sent"] != false || out["expires"] == nil {

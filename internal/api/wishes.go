@@ -466,6 +466,9 @@ func (wl Wishes) wishing(w http.ResponseWriter, r *http.Request) {
 // setWishing switches a profile's wishing on or off; its wishes are kept,
 // and wait while it's off.
 func (wl Wishes) setWishing(w http.ResponseWriter, r *http.Request) {
+	if wl.Library.Sessions.InDemo(w) {
+		return
+	}
 	var body struct {
 		On *bool `json:"on"`
 	}

@@ -97,6 +97,10 @@ export interface Me {
   /** What the server offers that depends on its setup: discovery (TMDB)
    * and wishlists (since 0.8, when requests went). Absent before 0.5. */
   offers?: { discovery: boolean; wishes?: boolean };
+  /** A demo server, its accounts shared by visitors: changing a password,
+   * deleting the account, its language, profiles and their PINs, a
+   * profile's wishing and ending sessions answer 'demo-mode'. */
+  demo?: boolean;
 }
 
 /** What an account says it likes, for what the server keeps and gets. */
@@ -742,7 +746,7 @@ export class Overfin {
   setTastes(tastes: { prefer?: 'series' | 'movies' | 'both'; genres?: number[] }): Promise<Tastes>;
   logout(): Promise<{ logoutUrl?: string }>;
   /** With Overfin's own sign-in: the email, and whether a forgotten password can be reset by email. */
-  signinInfo(): Promise<{ email: string; hasPassword: boolean; reset: boolean; rules: { minLength: number; digit: boolean; special: boolean }; locked: boolean }>;
+  signinInfo(): Promise<{ email: string; hasPassword: boolean; reset: boolean; rules: { minLength: number; digit: boolean; special: boolean } }>;
   /** With Overfin's own sign-in: the email, and whether it still needs confirming. */
   addressInfo(): Promise<{ email: string; unconfirmed: boolean }>;
   /** Emails the link that confirms the address. */

@@ -28,7 +28,9 @@ const CookieName = "overfin"
 // session remembers which profile this device is using.
 type Sessions struct {
 	// Offers is what the server offers beyond the library, for /me.
-	Offers      Offers
+	Offers Offers
+	// Demo is demo mode (site.demo): see InDemo.
+	Demo        bool
 	Provisioner *provision.Provisioner
 	Store       *store.Store
 	Logger      *slog.Logger
@@ -74,6 +76,18 @@ func (s *Sessions) RequireFresh(w http.ResponseWriter, c *Caller) bool {
 	}
 	problem.Write(w, p)
 	return false
+}
+
+// InDemo refuses, in demo mode, what would change the demo for the
+// visitors who share its accounts: a password, an account deleted,
+// profiles and their PINs, the account's language, other devices signed
+// out. It writes demo-mode and returns true then.
+func (s *Sessions) InDemo(w http.ResponseWriter) bool {
+	if !s.Demo {
+		return false
+	}
+	problem.Send(w, problem.DemoMode, "")
+	return true
 }
 
 // Caller is who is making a request: account, session, active profile.

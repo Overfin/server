@@ -36,22 +36,19 @@ type User struct {
 	// sign in, but their address isn't proven yet.
 	SetupPending bool
 	Unverified   bool
-	// Locked: an admin keeps the account as it is; its person can't change
-	// its password nor delete it.
-	Locked bool
 }
 
 // ErrEmailTaken: another person has that email.
 var ErrEmailTaken = errors.New("store: email already used")
 
 const userColumns = `subject, email, coalesce(password_hash, ''), admin, disabled_at IS NOT NULL, created_at,
-	confirmed, must_change, registered, setup_pending, unverified, locked`
+	confirmed, must_change, registered, setup_pending, unverified`
 
 func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	var p User
 	var created int64
 	err := sc.Scan(&p.Subject, &p.Email, &p.PasswordHash, &p.Admin, &p.Disabled, &created, &p.Confirmed, &p.MustChange, &p.Registered,
-		&p.SetupPending, &p.Unverified, &p.Locked)
+		&p.SetupPending, &p.Unverified)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -179,12 +176,6 @@ func (s *Store) SetEmail(ctx context.Context, subject, email string) error {
 // SetUserAdmin makes someone an admin, or not.
 func (s *Store) SetUserAdmin(ctx context.Context, subject string, admin bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE users SET admin = ? WHERE subject = ?`, boolInt(admin), subject)
-	return oneRow(res, err)
-}
-
-// SetUserLocked locks someone's account, or unlocks it.
-func (s *Store) SetUserLocked(ctx context.Context, subject string, locked bool) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET locked = ? WHERE subject = ?`, boolInt(locked), subject)
 	return oneRow(res, err)
 }
 

@@ -35,10 +35,10 @@ const (
 	InvitationRequired Type = "invitation-required"
 	// AccountExpired: the operator set an end to this account's access.
 	AccountExpired Type = "account-expired"
-	AccountExists  Type = "account-exists"
-	// AccountLocked: an admin locked this account; its password can't be
-	// changed nor the account deleted by its person.
-	AccountLocked Type = "account-locked"
+	// DemoMode: the server is a demo (site.demo), whose visitors share its
+	// accounts; this would change the demo for the others.
+	DemoMode      Type = "demo-mode"
+	AccountExists Type = "account-exists"
 	// SigninFailed: a wrong password or code, or an unusable link, never
 	// saying whether the email has an account.
 	SigninFailed     Type = "signin-failed"
@@ -113,7 +113,7 @@ var registry = map[Type]info{
 	AccountSetupRequired: {http.StatusNotFound, "No account yet"},
 	AccountExists:        {http.StatusConflict, "This account already exists"},
 	AccountExpired:       {http.StatusForbidden, "Access to this account has ended"},
-	AccountLocked:        {http.StatusForbidden, "An administrator locked this account"},
+	DemoMode:             {http.StatusForbidden, "Not available in this demo"},
 	InvitationRequired:   {http.StatusForbidden, "An invitation is needed to join"},
 	SigninFailed:         {http.StatusUnauthorized, "Sign-in failed"},
 	CrossSiteRequest:     {http.StatusForbidden, "Cross-site requests are not allowed"},

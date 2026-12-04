@@ -123,6 +123,9 @@ type meJSON struct {
 	// it answered (or chose not to).
 	Tastes meTastesJSON `json:"tastes"`
 	Offers Offers       `json:"offers"`
+	// Demo: the server is a demo (site.demo); what would change it for
+	// others is refused (demo-mode), and shown so.
+	Demo bool `json:"demo"`
 }
 
 type meTastesJSON struct {
@@ -177,6 +180,9 @@ func (a Account) create(w http.ResponseWriter, r *http.Request) {
 // change changes the account's language, among those offered. It's the
 // whole account's: the owner profile's to change (SECURITY.md rule 38).
 func (a Account) change(w http.ResponseWriter, r *http.Request) {
+	if a.Sessions.InDemo(w) {
+		return
+	}
 	c := a.Sessions.Current(w, r)
 	if c == nil {
 		return
@@ -290,7 +296,7 @@ func (s *Sessions) me(r *http.Request, acct *store.Account, prof *store.Profile)
 		}
 		acct.Language = tag
 	}
-	out := meJSON{AccountID: acct.ID, Language: def, Languages: []lang.Choice{}, Offers: s.Offers,
+	out := meJSON{AccountID: acct.ID, Language: def, Languages: []lang.Choice{}, Offers: s.Offers, Demo: s.Demo,
 		Limits: meLimitsJSON{MaxProfiles: acct.Template.ProfileLimit(), MaxStreams: acct.Template.MaxStreams,
 			ReservedStreams: acct.Template.ReserveStreams, SharedStreams: acct.Template.MaxStreams}}
 	if acct.Template.ReserveStreams {

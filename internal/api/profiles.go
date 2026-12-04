@@ -317,6 +317,9 @@ func (p Profiles) tags(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p Profiles) create(w http.ResponseWriter, r *http.Request) {
+	if p.Sessions.InDemo(w) {
+		return
+	}
 	var req profileRequest
 	if !decode(r, &req) || req.Name == nil || !tidyName(req.Name) || req.PIN != "" ||
 		(req.Theme != nil && *req.Theme != "" && *req.Theme != "light" && *req.Theme != "dark") {
@@ -419,6 +422,10 @@ func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 	ownLook := (req.Theme != nil || req.KidsTitles.Set || req.AudioLanguage != nil || req.SubtitleLanguage != nil) && req.Name == nil && req.Kind == nil &&
 		req.MaxAge == nil && !req.Libraries.Set && !req.BlockedTags.Set && !req.Categories.Set &&
 		c.Profile != nil && c.Profile.ID == pr.ID
+	// In demo mode, only that.
+	if !ownLook && p.Sessions.InDemo(w) {
+		return
+	}
 	if !c.IsOwner() && !ownLook {
 		problem.Send(w, problem.OwnerOnly, "")
 		return
@@ -585,6 +592,9 @@ func pinAllowed(c *Caller, pr *store.Profile) bool {
 // setPIN gives a profile a PIN. Changing an existing one needs a fresh login
 // (rule 31) instead of the owner's PIN.
 func (p Profiles) setPIN(w http.ResponseWriter, r *http.Request) {
+	if p.Sessions.InDemo(w) {
+		return
+	}
 	var req struct {
 		PIN      string `json:"pin"`
 		OwnerPIN string `json:"ownerPin"`
@@ -634,6 +644,9 @@ func (p Profiles) setPIN(w http.ResponseWriter, r *http.Request) {
 
 // removePIN needs a fresh login (rule 31).
 func (p Profiles) removePIN(w http.ResponseWriter, r *http.Request) {
+	if p.Sessions.InDemo(w) {
+		return
+	}
 	c := p.Sessions.Current(w, r)
 	if c == nil {
 		return
@@ -664,6 +677,9 @@ func (p Profiles) removePIN(w http.ResponseWriter, r *http.Request) {
 // remove deletes a profile and, with it, its watch history.
 // Owner only, never the owner profile itself, and only after a fresh login.
 func (p Profiles) remove(w http.ResponseWriter, r *http.Request) {
+	if p.Sessions.InDemo(w) {
+		return
+	}
 	c := p.Sessions.Current(w, r)
 	if c == nil {
 		return
@@ -780,6 +796,9 @@ func (p Profiles) sessions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p Profiles) endSession(w http.ResponseWriter, r *http.Request) {
+	if p.Sessions.InDemo(w) {
+		return
+	}
 	c := p.Sessions.Current(w, r)
 	if c == nil {
 		return
@@ -822,6 +841,9 @@ func (p Profiles) findSession(r *http.Request, c *Caller, id string) (*store.Ses
 }
 
 func (p Profiles) endOtherSessions(w http.ResponseWriter, r *http.Request) {
+	if p.Sessions.InDemo(w) {
+		return
+	}
 	c := p.Sessions.Current(w, r)
 	if c == nil {
 		return
