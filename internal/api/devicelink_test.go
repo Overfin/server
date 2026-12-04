@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/overfin/server/internal/password"
 	"github.com/overfin/server/internal/store"
@@ -179,7 +180,7 @@ func TestDeviceCodeOwnerOnly(t *testing.T) {
 	_, got := signinPost(t, tv, srv, "/api/v1/device/start", checked(t, srv, map[string]any{"return": "/"}))
 	code, _ := got["code"].(string)
 
-	// The owner's PIN, to come back to it from the kid (rule 32).
+	// The owner's PIN, asked too when coming back to it from the kid.
 	pinReq, _ := http.NewRequest("PUT", srv.URL+"/api/v1/profiles/"+owner.ID+"/pin", strings.NewReader(`{"pin":"1234"}`))
 	pinReq.Header.Set("Content-Type", "application/json")
 	if res, err := b.Do(pinReq); err != nil || res.StatusCode != 204 {
@@ -199,6 +200,7 @@ func TestDeviceCodeOwnerOnly(t *testing.T) {
 		t.Fatalf("the screen after the kid tried: %d %v", c, out)
 	}
 
+	loggedInAgain(t, st, ann.Subject, time.Now())
 	if c, out := signinPost(t, b, srv, "/api/v1/profiles/"+owner.ID+"/activate", map[string]any{"pin": "1234"}); c != 200 {
 		t.Fatalf("back to the owner: %d %v", c, out)
 	}

@@ -19,7 +19,8 @@ import (
 // owner's removals need a fresh login, which forward auth can't confirm
 // (rule 31): refused, asking to log in again, nothing removed.
 func TestProfileRemovalForwardAuth(t *testing.T) {
-	srv, _ := newServer(t)
+	var st *store.Store
+	srv, _ := newServerWith(t, options{store: &st})
 	owner := ownerID(t, srv)
 	make := func(body string) string {
 		t.Helper()
@@ -39,7 +40,7 @@ func TestProfileRemovalForwardAuth(t *testing.T) {
 	if code, body := put(t, srv, "PATCH", "/api/v1/profiles/"+kid, `{"name":"Partner"}`); code != http.StatusConflict {
 		t.Errorf("renaming to a taken name: %d %s", code, body)
 	}
-	// The owner's PIN, so the kid can come back to it (rule 32).
+	// The owner's PIN, asked too when the kid comes back to it.
 	if code, body := put(t, srv, "PUT", "/api/v1/profiles/"+owner+"/pin", `{"pin":"1234"}`); code != 204 {
 		t.Fatalf("owner's PIN: %d %s", code, body)
 	}
@@ -52,9 +53,12 @@ func TestProfileRemovalForwardAuth(t *testing.T) {
 	if code, _ := put(t, srv, "DELETE", "/api/v1/profiles/"+partner, ""); code != 403 {
 		t.Errorf("the kid removed the partner: %d", code)
 	}
+	// Back to the owner: a login confirmed then, an hour ago by now.
+	loggedInAgain(t, st, subject, time.Now())
 	if code, body := post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{"pin":"1234"}`); code != 200 {
 		t.Fatalf("back to the owner: %d %s", code, body)
 	}
+	loggedInAgain(t, st, subject, time.Now().Add(-time.Hour))
 	if code, _ := put(t, srv, "DELETE", "/api/v1/profiles/"+owner, ""); code != http.StatusBadRequest {
 		t.Errorf("removing the owner profile: %d", code)
 	}

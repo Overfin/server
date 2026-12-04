@@ -214,11 +214,11 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 31. These need a fresh login (the password again with Overfin's own
     sign-in; a new login at the provider otherwise): deleting a profile or
     the account, exporting the whole account, changing or removing a PIN,
-    changing one's password.
+    changing one's password, switching from a kids profile to a standard
+    one (then that profile's PIN too, if it has one; kids to kids needs
+    neither).
 32. These need a PIN:
     - switching to a PIN-protected profile: that profile's;
-    - switching from a kids profile to a standard one: that profile's,
-      and a standard profile with no PIN is refused;
     - setting another profile's first PIN, or changing a profile's kind,
       age, categories, libraries or hidden tags: the owner profile's;
     - a standard profile exporting its own data: its own, if it has one.

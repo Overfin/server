@@ -211,7 +211,10 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 	logger := slog.New(slog.NewTextHandler(cmp.Or[io.Writer](o.log, debugLog()), nil))
 	prov := &provision.Provisioner{Store: st, LogKey: []byte("k"), Logger: logger,
 		AdminGroup: o.adminGroup}
-	sessions := &api.Sessions{Provisioner: prov, Store: st, Logger: logger, Lifetime: time.Hour}
+	// Step-up is offered as on any server; tests confirm a login with
+	// loggedInAgain.
+	sessions := &api.Sessions{Provisioner: prov, Store: st, Logger: logger, Lifetime: time.Hour,
+		StepUpURL: api.StepUpPath, FreshFor: 5 * time.Minute}
 	extra := []plugin.Plugin{}
 	identify := identitytest.Middleware
 	if o.provider != nil {
@@ -378,6 +381,27 @@ var (
 
 // client returns one browser-like client per user and server: it trusts the
 // test server's certificate and keeps cookies, like a browser would.
+// loggedInAgain marks the live sessions of who's account as having
+// confirmed a login at (what the step-up's return does); an hour ago is
+// no longer fresh.
+func loggedInAgain(t *testing.T, st *store.Store, who string, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	acct, err := st.AccountBySubject(ctx, who)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := st.Sessions(ctx, acct.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range sessions {
+		if err := st.SetFreshLogin(ctx, acct.ID, s.ID, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func client(srv *httptest.Server, who string) *http.Client {
 	clientsMu.Lock()
 	defer clientsMu.Unlock()

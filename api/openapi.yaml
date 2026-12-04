@@ -1955,8 +1955,9 @@ paths:
       operationId: activateProfile
       summary: Switch this session to a profile ("Who's watching?")
       description: Needs the profile's PIN when it has one, unless the session
-        already uses that profile. From a kids profile, a standard profile
-        without a PIN is refused (`profile-needs-pin`).
+        already uses that profile. From a kids profile to a standard one, a
+        fresh login to the account comes first (`step-up-required`), then
+        the PIN; between kids profiles, no fresh login.
       tags: [profiles]
       requestBody:
         content:

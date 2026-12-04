@@ -387,7 +387,7 @@ func TestLimitsInRecommendedAndSimilar(t *testing.T) {
 	}
 	var kid struct{ ID string }
 	json.Unmarshal([]byte(body), &kid)
-	// The owner's PIN, to come back to it from the kid (rule 32).
+	// The owner's PIN, asked too when coming back to it from the kid.
 	if code, body := put(t, srv, "PUT", "/api/v1/profiles/"+owner+"/pin", `{"pin":"1234"}`); code != 204 {
 		t.Fatalf("owner's PIN: %d %s", code, body)
 	}
@@ -398,6 +398,7 @@ func TestLimitsInRecommendedAndSimilar(t *testing.T) {
 	// has.
 	family := &store.Category{Names: map[string]string{"en": "Family"}, Rules: store.CategoryRules{Tags: []string{"family"}}}
 	st.SaveCategory(ctx, family)
+	loggedInAgain(t, st, subject, time.Now())
 	code, body = post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{"pin":"1234"}`)
 	if code != 200 {
 		t.Fatalf("back to the owner: %d %s", code, body)

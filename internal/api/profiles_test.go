@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/overfin/server/internal/store"
 )
 
 func TestSessionCookie(t *testing.T) {
@@ -174,28 +176,56 @@ func TestKidsProfiles(t *testing.T) {
 	}
 }
 
+// Switching takes the profile's PIN; from a kids profile to a standard
+// one, a fresh login to the account first (decided 2026-12-04); between
+// kids profiles, nothing.
 func TestSwitchingNeedsThePIN(t *testing.T) {
-	srv, _ := newServer(t)
+	var st *store.Store
+	srv, _ := newServerWith(t, options{store: &st})
 	owner := ownerID(t, srv)
-	put(t, srv, "PUT", "/api/v1/profiles/"+owner+"/pin", `{"pin":"1234"}`)
+	var kid, kid2 struct{ ID string }
 	_, body := post(t, srv, "/api/v1/profiles", `{"name":"Kid","kind":"kids","maxAge":0}`)
-	var kid, partner struct{ ID string }
 	json.Unmarshal([]byte(body), &kid)
-	_, body = post(t, srv, "/api/v1/profiles", `{"name":"Partner","kind":"standard"}`)
-	json.Unmarshal([]byte(body), &partner)
+	_, body = post(t, srv, "/api/v1/profiles", `{"name":"Kid two","kind":"kids","maxAge":8}`)
+	json.Unmarshal([]byte(body), &kid2)
 
 	// Into an unprotected profile: no PIN.
 	if code, body := post(t, srv, "/api/v1/profiles/"+kid.ID+"/activate", `{}`); code != 200 {
 		t.Fatalf("activate kid: %d %s", code, body)
 	}
-	// From a kids profile, a standard one without a PIN is refused.
-	if code, body := post(t, srv, "/api/v1/profiles/"+partner.ID+"/activate", `{}`); code != 403 || !strings.Contains(body, "profile-needs-pin") {
-		t.Errorf("kid to an unprotected standard profile: %d %s", code, body)
+	// Kids to kids: free.
+	if code, body := post(t, srv, "/api/v1/profiles/"+kid2.ID+"/activate", `{}`); code != 200 {
+		t.Fatalf("kid to kid: %d %s", code, body)
 	}
 	// A kids profile can't lock itself, nor manage another's PIN.
-	if code, _ := put(t, srv, "PUT", "/api/v1/profiles/"+kid.ID+"/pin", `{"pin":"5555"}`); code != 403 {
+	if code, _ := put(t, srv, "PUT", "/api/v1/profiles/"+kid2.ID+"/pin", `{"pin":"5555"}`); code != 403 {
 		t.Errorf("kid set its own PIN: %d", code)
 	}
+	// To a standard profile, even one without a PIN: a fresh login first.
+	if code, body := post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{}`); code != 403 || !strings.Contains(body, "step-up-required") {
+		t.Errorf("kid to the owner without a fresh login: %d %s", code, body)
+	}
+	// One confirmed an hour ago is no longer fresh.
+	loggedInAgain(t, st, subject, time.Now().Add(-time.Hour))
+	if code, body := post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{}`); code != 403 || !strings.Contains(body, "step-up-required") {
+		t.Errorf("kid to the owner, an old login: %d %s", code, body)
+	}
+	// Just logged in again: an unprotected standard profile at once.
+	loggedInAgain(t, st, subject, time.Now())
+	if code, body := post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{}`); code != 200 {
+		t.Fatalf("kid to the owner after a fresh login: %d %s", code, body)
+	}
+
+	// With a PIN on the owner: the fresh login, then the PIN too.
+	if code, body := put(t, srv, "PUT", "/api/v1/profiles/"+owner+"/pin", `{"pin":"1234"}`); code != 204 {
+		t.Fatalf("owner's PIN: %d %s", code, body)
+	}
+	post(t, srv, "/api/v1/profiles/"+kid.ID+"/activate", `{}`)
+	loggedInAgain(t, st, subject, time.Now().Add(-time.Hour))
+	if code, body := post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{"pin":"1234"}`); code != 403 || !strings.Contains(body, "step-up-required") {
+		t.Errorf("kid to the owner, the right PIN but no fresh login: %d %s", code, body)
+	}
+	loggedInAgain(t, st, subject, time.Now())
 	if code, body := post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{}`); code != 403 || !strings.Contains(body, "pin-required") {
 		t.Errorf("back to the owner without PIN: %d %s", code, body)
 	}

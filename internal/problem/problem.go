@@ -88,9 +88,6 @@ const (
 	PINRequired  Type = "pin-required"
 	PINIncorrect Type = "pin-incorrect"
 	PINLocked    Type = "pin-locked"
-	// ProfileNeedsPIN: a kids profile switching to a profile that isn't
-	// one and has no PIN.
-	ProfileNeedsPIN Type = "profile-needs-pin"
 	// ProfileRequired: this session has no profile chosen yet; the site
 	// shows the profile list ("Who's watching?").
 	ProfileRequired Type = "profile-required"
@@ -133,7 +130,6 @@ var registry = map[Type]info{
 	PINRequired:          {http.StatusForbidden, "This profile is protected by a PIN"},
 	PINIncorrect:         {http.StatusForbidden, "Wrong PIN"},
 	PINLocked:            {http.StatusForbidden, "Too many wrong PINs; try again later"},
-	ProfileNeedsPIN:      {http.StatusForbidden, "A kids profile can switch only to a kids profile or one with a PIN"},
 	StepUpRequired:       {http.StatusForbidden, "Please log in again to do this"},
 	ProfileRequired:      {http.StatusForbidden, "Choose a profile first"},
 }

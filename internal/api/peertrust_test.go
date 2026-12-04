@@ -158,7 +158,7 @@ func TestPeerTitlesForKidsOnlyWhenTrusted(t *testing.T) {
 	if err := stA.SetAudioLanguage(ctx, me.AccountID, kid.ID, "de"); err != nil {
 		t.Fatal(err)
 	}
-	// The owner's PIN, to come back to it from the kid (rule 32).
+	// The owner's PIN, asked too when coming back to it from the kid.
 	if code, body := put(t, srvA, "PUT", "/api/v1/profiles/"+owner+"/pin", `{"pin":"1234"}`); code != 204 {
 		t.Fatalf("owner's PIN: %d %s", code, body)
 	}
@@ -198,6 +198,7 @@ func TestPeerTitlesForKidsOnlyWhenTrusted(t *testing.T) {
 	}
 
 	// The owner, again: as before.
+	loggedInAgain(t, stA, subject, time.Now())
 	post(t, srvA, "/api/v1/profiles/"+owner+"/activate", `{"pin":"1234"}`)
 	if _, got := sources("title_movie_tmdb_14160"); got != "Bee/false Zed/true" {
 		t.Errorf("owner, Bee trusted, Up in German: %s", got)
