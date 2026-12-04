@@ -690,6 +690,13 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 		season, numbers, ids := v.Season, v.Episodes, []int(nil)
 		if p, ok := places[v.Path]; ok && len(p.Episodes) > 0 {
 			season, numbers, ids = p.Season, p.Episodes, p.IDs
+			// A half of a double episode TMDB lists whole ("Name (2)"):
+			// that episode's part, in its first part's version.
+			if p.Part > 0 && v.Part == 0 {
+				half := *v
+				half.Part = p.Part
+				v = &half
+			}
 		}
 		if season < 0 {
 			season = 1

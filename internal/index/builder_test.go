@@ -154,6 +154,26 @@ func TestBuildNew(t *testing.T) {
 	}
 }
 
+// The halves of a double episode TMDB lists whole ("Secrets (1)" and
+// "Secrets (2)" over TMDB's one "Secrets") are one version of it, in two
+// parts; the next file, numbered one ahead, goes to its own episode by its
+// name.
+func TestBuildHalves(t *testing.T) {
+	ctx := context.Background()
+	b, st := setup(t)
+	p := func(s string) walk.File { return file("Dark (2017)/Season 1/Dark - " + s + ".mkv") }
+	b.Changed(ctx, change(p("S01E01 - Secrets (1)"), p("S01E02 - Secrets (2)"), p("S01E03 - Lies")))
+	files, _ := st.IndexFiles(ctx, "", "")
+	one, two, lies := files[p("S01E01 - Secrets (1)").Path()], files[p("S01E02 - Secrets (2)").Path()], files[p("S01E03 - Lies").Path()]
+	if one.ItemID == "" || one.ItemID != two.ItemID || one.SourceID != two.SourceID {
+		t.Errorf("halves: %+v %+v", one, two)
+	}
+	got := items(t, st)
+	if got[one.ItemID].Episode != 1 || got[lies.ItemID].Episode != 2 || lies.ItemID == one.ItemID {
+		t.Errorf("episodes: %+v %+v", got[one.ItemID], got[lies.ItemID])
+	}
+}
+
 // A rebuild keeps a file's item and version, its series and season too;
 // an upgraded file (a new one in the same folder) keeps the film's item;
 // files gone take their items with them.
