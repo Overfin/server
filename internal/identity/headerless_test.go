@@ -15,14 +15,12 @@ func TestMiddleware(t *testing.T) {
 	var got []string
 	record := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := FromContext(r.Context())
-		got = append(got, fmt.Sprintf("%v %v %s", ok, id.Anonymous, ClientIP(r.Context())))
+		got = append(got, fmt.Sprintf("%v %q %s", ok, id.Subject, ClientIP(r.Context())))
 	})
-	for _, res := range []*Resolver{NewHeaderless(), NewAnonymous()} {
-		req := httptest.NewRequest("GET", "/", nil)
-		req.RemoteAddr = "203.0.113.50:40000"
-		res.Middleware(record).ServeHTTP(httptest.NewRecorder(), req)
-	}
-	want := []string{"false false 203.0.113.50", "true true 203.0.113.50"}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.RemoteAddr = "203.0.113.50:40000"
+	NewHeaderless().Middleware(record).ServeHTTP(httptest.NewRecorder(), req)
+	want := []string{`false "" 203.0.113.50`}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got %q, want %q", got, want)
 	}

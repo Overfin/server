@@ -66,10 +66,6 @@ func Valid(s string) bool {
 type Checker struct {
 	Key   []byte
 	Store *store.Store
-	// UnlockAfter, when set, ends locks by themselves after that long: for
-	// instances without step-up, where the owner can't confirm a fresh
-	// login. Zero keeps a lock until the owner does.
-	UnlockAfter time.Duration
 	// MaxFailures is how many wrong PINs in a row lock a profile;
 	// DefaultMaxFailures when zero.
 	MaxFailures int
@@ -132,9 +128,6 @@ func (c *Checker) Check(ctx context.Context, accountID, profileID, pin string) e
 	var lockedUntil time.Time
 	if failures >= c.maxFailures() {
 		lockedUntil = forever
-		if c.UnlockAfter > 0 {
-			lockedUntil = now.Add(c.UnlockAfter)
-		}
 	}
 	// The store keeps whole seconds: round up, so a wait is never shorter
 	// than it should be.

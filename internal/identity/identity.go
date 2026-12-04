@@ -18,13 +18,10 @@ import (
 
 // Identity is who the visitor is.
 type Identity struct {
-	// Subject is the stable user ID from the identity provider. Empty for
-	// anonymous visitors.
+	// Subject is the stable user ID from the identity provider.
 	Subject string
 	// Groups the user belongs to, as the identity provider reports them.
 	Groups []string
-	// Anonymous is true in anonymous mode.
-	Anonymous bool
 }
 
 // Limits on identity values. Real values are far smaller.
@@ -35,25 +32,16 @@ const (
 )
 
 // Resolver turns a request into an identity and a client IP.
-type Resolver struct {
-	anonymous bool
-}
+type Resolver struct{}
 
 // NewHeaderless returns a Resolver that takes no identity from the request
 // at all: with Overfin's own login, identity comes from the login cookie.
 func NewHeaderless() *Resolver { return &Resolver{} }
 
-// NewAnonymous gives every visitor the anonymous identity.
-func NewAnonymous() *Resolver { return &Resolver{anonymous: true} }
-
 // Resolve returns the request's identity (ok is false when there is none) and
 // the client's IP address: the connection's.
 func (r *Resolver) Resolve(req *http.Request) (id Identity, ok bool, client netip.Addr) {
-	client = peerAddr(req)
-	if r.anonymous {
-		return Identity{Anonymous: true}, true, client
-	}
-	return Identity{}, false, client
+	return Identity{}, false, peerAddr(req)
 }
 
 // peerAddr is the address of whoever opened the connection.

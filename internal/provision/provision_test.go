@@ -90,13 +90,6 @@ func TestConcurrentFirstVisits(t *testing.T) {
 	}
 }
 
-func TestAnonymousHasNoAccount(t *testing.T) {
-	p := setup(t, "")
-	if _, _, err := p.Ensure(context.Background(), identity.Identity{Anonymous: true}, nil); !errors.Is(err, ErrAnonymous) {
-		t.Errorf("err = %v", err)
-	}
-}
-
 func TestBucket(t *testing.T) {
 	var b bucket
 	now := time.Now()

@@ -28,8 +28,6 @@ var (
 	ErrExpired = errors.New("provision: account expired")
 	// ErrRateLimited: too many new accounts in a short time.
 	ErrRateLimited = errors.New("provision: rate limited")
-	// ErrAnonymous: anonymous visitors have no account.
-	ErrAnonymous = errors.New("provision: anonymous visitors have no account")
 	// ErrNoAccount: this identity has no account yet.
 	ErrNoAccount = errors.New("provision: no account yet")
 	// ErrAccountExists: this identity already has an account.
@@ -60,9 +58,6 @@ type Provisioner struct {
 
 // Find returns the account and owner profile for id, or ErrNoAccount.
 func (p *Provisioner) Find(ctx context.Context, id identity.Identity) (*store.Account, *store.Profile, error) {
-	if id.Anonymous {
-		return nil, nil, ErrAnonymous
-	}
 	acct, prof, err := p.existing(ctx, id.Subject)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil, ErrNoAccount
@@ -158,14 +153,11 @@ func (p *Provisioner) Create(ctx context.Context, id identity.Identity, hooks *H
 }
 
 // allowed checks the parts of rule 23 that don't need the database.
-// Allowed reports whether id may use this instance at all: not anonymous,
-// and in the required group if there is one.
+// Allowed reports whether id may use this instance at all: in the required
+// group if there is one.
 func (p *Provisioner) Allowed(id identity.Identity) error { return p.allowed(id) }
 
 func (p *Provisioner) allowed(id identity.Identity) error {
-	if id.Anonymous {
-		return ErrAnonymous
-	}
 	if p.RequiredGroup != "" && !slices.Contains(id.Groups, p.RequiredGroup) {
 		p.Logger.Info("provisioning refused: not in required group", "user", p.logID(id.Subject))
 		return ErrNotAllowed

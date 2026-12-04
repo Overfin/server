@@ -17,10 +17,8 @@ func TestClientIP(t *testing.T) {
 		req.RemoteAddr = peer
 		req.Header.Set("X-Forwarded-For", "192.0.2.99")
 		req.Header.Set("Forwarded", "for=192.0.2.98")
-		for _, res := range []*Resolver{NewHeaderless(), NewAnonymous()} {
-			if _, _, client := res.Resolve(req); client.String() != want {
-				t.Errorf("%s: client = %s, want %s", peer, client, want)
-			}
+		if _, _, client := NewHeaderless().Resolve(req); client.String() != want {
+			t.Errorf("%s: client = %s, want %s", peer, client, want)
 		}
 	}
 }
@@ -33,8 +31,5 @@ func TestIdentityHeadersIgnored(t *testing.T) {
 	req.Header.Set("Remote-Groups", "overfin-admins")
 	if id, ok, _ := NewHeaderless().Resolve(req); ok || id.Subject != "" {
 		t.Errorf("headerless: an identity from headers: %+v", id)
-	}
-	if id, ok, _ := NewAnonymous().Resolve(req); !ok || !id.Anonymous || id.Subject != "" {
-		t.Errorf("anonymous: %+v, ok=%v", id, ok)
 	}
 }

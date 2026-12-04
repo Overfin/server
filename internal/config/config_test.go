@@ -23,11 +23,11 @@ func goodEnv() map[string]string {
 
 const goodFile = `
 [identity]
-mode = "anonymous"
+mode = "managed"
 `
 
 // oidcFile is goodFile in oidc mode, for an [oidc] section to follow.
-var oidcFile = strings.Replace(goodFile, `mode = "anonymous"`, `mode = "oidc"`, 1)
+var oidcFile = strings.Replace(goodFile, `mode = "managed"`, `mode = "oidc"`, 1)
 
 func writeFile(t *testing.T, content string) string {
 	t.Helper()
@@ -129,12 +129,17 @@ func TestLoadRejects(t *testing.T) {
 		},
 		{
 			name:    "unknown mode",
-			file:    strings.Replace(goodFile, `"anonymous"`, `"magic"`, 1),
+			file:    strings.Replace(goodFile, `"managed"`, `"magic"`, 1),
 			wantErr: "identity.mode",
 		},
 		{
 			name:    "forward auth",
-			file:    strings.Replace(goodFile, `"anonymous"`, `"forwardauth"`, 1),
+			file:    strings.Replace(goodFile, `"managed"`, `"forwardauth"`, 1),
+			wantErr: "is gone",
+		},
+		{
+			name:    "anonymous",
+			file:    strings.Replace(goodFile, `"managed"`, `"anonymous"`, 1),
 			wantErr: "is gone",
 		},
 		{
@@ -292,7 +297,7 @@ dial = "198.51.100.7:443"
 			t.Errorf("accepted:%s", bad)
 		}
 	}
-	withHeader := strings.Replace(goodFile, `mode = "anonymous"`, "mode = \"oidc\"\nuser_header = \"Remote-User\"", 1) + section
+	withHeader := strings.Replace(goodFile, `mode = "managed"`, "mode = \"oidc\"\nuser_header = \"Remote-User\"", 1) + section
 	if _, err := Load(writeFile(t, withHeader), env(vars)); err == nil {
 		t.Error("oidc mode accepted an identity header")
 	}

@@ -102,8 +102,7 @@ func (l publicLog) WithGroup(string) slog.Handler      { return l }
 // 55 names: a new one is checked against the rule and added to both.
 func TestPublicRoutesAreRule55s(t *testing.T) {
 	modes := map[string]string{
-		"managed":   `mode = "managed"`,
-		"anonymous": `mode = "anonymous"`,
+		"managed": `mode = "managed"`,
 		"oidc": "mode = \"oidc\"\n[oidc]\nissuer = \"https://id.example\"\nclient_id = \"overfin\"\n" +
 			`redirect_url = "https://site.example/api/v1/auth/callback"`,
 	}

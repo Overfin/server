@@ -26,7 +26,7 @@ func setup(t *testing.T) (*Checker, *time.Time, string, string) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	c := &Checker{Key: bytes.Repeat([]byte{7}, 32), Store: s, UnlockAfter: 15 * time.Minute, now: func() time.Time { return now }}
+	c := &Checker{Key: bytes.Repeat([]byte{7}, 32), Store: s, now: func() time.Time { return now }}
 	if err := c.Check(ctx, a.ID, p.ID, ""); err != nil {
 		t.Fatalf("no PIN set, but: %v", err)
 	}
@@ -66,6 +66,14 @@ func TestGrowingWaitThenLock(t *testing.T) {
 	c, now, acct, prof := setup(t)
 	ctx := context.Background()
 	var we *WaitError
+	// The right PIN starts the count over.
+	if err := c.Check(ctx, acct, prof, "0000"); !errors.Is(err, ErrIncorrect) {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Second)
+	if err := c.Check(ctx, acct, prof, "1234"); err != nil {
+		t.Fatalf("right PIN after the wait: %v", err)
+	}
 	for i, wait := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second} {
 		if err := c.Check(ctx, acct, prof, "0000"); !errors.Is(err, ErrIncorrect) {
 			t.Fatalf("attempt %d: %v", i+1, err)
@@ -79,26 +87,13 @@ func TestGrowingWaitThenLock(t *testing.T) {
 	if err := c.Check(ctx, acct, prof, "0000"); !errors.As(err, &we) || !we.Locked {
 		t.Fatalf("fifth wrong PIN: %v", err)
 	}
-	*now = now.Add(c.UnlockAfter - time.Second)
 	if err := c.Check(ctx, acct, prof, "1234"); !errors.As(err, &we) || !we.Locked {
 		t.Fatalf("right PIN while locked: %v", err)
-	}
-	*now = now.Add(time.Second)
-	if err := c.Check(ctx, acct, prof, "1234"); err != nil {
-		t.Fatalf("right PIN after the lock: %v", err)
-	}
-	// The right PIN starts the count over.
-	if err := c.Check(ctx, acct, prof, "0000"); !errors.Is(err, ErrIncorrect) {
-		t.Fatal(err)
-	}
-	if err := c.Check(ctx, acct, prof, "1234"); !errors.As(err, &we) || we.Wait != time.Second {
-		t.Fatalf("count not reset: %v", err)
 	}
 }
 
 func TestLockUntilOwnerLogsIn(t *testing.T) {
 	c, now, acct, prof := setup(t)
-	c.UnlockAfter = 0
 	ctx := context.Background()
 	for i := 0; i < DefaultMaxFailures; i++ {
 		c.Check(ctx, acct, prof, "0000")

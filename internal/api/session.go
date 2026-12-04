@@ -38,8 +38,8 @@ type Sessions struct {
 	// it counts; without one, actions that need a fresh login are refused.
 	StepUpURL string
 	FreshFor  time.Duration
-	// SignIn is Overfin's own sign-in, nil when no one signs people in
-	// (anonymous).
+	// SignIn is Overfin's own sign-in; nil only in tests that give the
+	// identity themselves.
 	SignIn SignIn
 }
 
@@ -127,9 +127,6 @@ func (s *Sessions) CurrentAccount(w http.ResponseWriter, r *http.Request) *Calle
 		return nil
 	case errors.Is(err, provision.ErrExpired):
 		problem.Send(w, problem.AccountExpired, "")
-		return nil
-	case errors.Is(err, provision.ErrAnonymous):
-		problem.Send(w, problem.NotFound, "")
 		return nil
 	case errors.Is(err, context.Canceled):
 		return nil // the client left: nobody to answer, nothing wrong

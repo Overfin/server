@@ -162,8 +162,6 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	}
 	var ids *identity.Resolver
 	switch cfg.Identity.Mode {
-	case "anonymous":
-		ids = identity.NewAnonymous()
 	case "oidc", "managed":
 		ids = identity.NewHeaderless()
 	default:
@@ -206,11 +204,6 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		sessions.StepUpURL, sessions.FreshFor, sessions.SignIn = api.StepUpPath, managed.FreshFor, managed
 		signIn = append(signIn, managed)
 		identityMiddleware = func(h http.Handler) http.Handler { return ids.Middleware(managed.Middleware(h)) }
-	}
-	if sessions.StepUpURL == "" {
-		// Without step-up the owner can't confirm a login, so PIN locks
-		// end by themselves.
-		checker.UnlockAfter = 15 * time.Minute
 	}
 	var exec *delivery.Executor
 	if sh.delivery != nil {

@@ -238,8 +238,6 @@ func accountResult(w http.ResponseWriter, r *http.Request, sessions *Sessions, l
 		problem.Send(w, problem.AccountExpired, "")
 	case errors.Is(err, provision.ErrRateLimited):
 		problem.Send(w, problem.RateLimited, "")
-	case errors.Is(err, provision.ErrAnonymous):
-		problem.Send(w, problem.NotFound, "")
 	default:
 		logger.Error("account request failed", "err", err)
 		problem.Send(w, problem.Internal, "")

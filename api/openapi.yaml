@@ -262,8 +262,7 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           description: No account yet, and the site sets it up first
-            (`account-setup-required`); or anonymous visitors, who have none
-            (`not-found`).
+            (`account-setup-required`).
           content:
             application/problem+json:
               schema:

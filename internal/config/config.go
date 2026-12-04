@@ -60,7 +60,7 @@ type Config struct {
 type Identity struct {
 	// Mode is "managed" (the default: Overfin signs people in itself, with
 	// their email and a password), "oidc" (Overfin logs users in with the
-	// [oidc] provider) or "anonymous". Visitors come through the gateway,
+	// [oidc] provider). Visitors come through the gateway,
 	// which gives their address: no identity header and no forwarded
 	// address is ever read.
 	Mode string `toml:"mode"`
@@ -673,11 +673,13 @@ func (c *Config) validate() error {
 			add("identity.mode = \"oidc\" needs the [oidc] section")
 		}
 	case "anonymous":
+		add("identity.mode = \"anonymous\" is gone: nobody could use a server without sign-in; " +
+			"use \"managed\" (the default) or \"oidc\"")
 	case "forwardauth":
 		add("identity.mode = \"forwardauth\" is gone: visitors reach Overfin through its gateway, headers and all, " +
 			"so a proxy's identity headers can't be believed; use \"managed\" (the default) or \"oidc\"")
 	default:
-		add("identity.mode must be \"managed\", \"oidc\" or \"anonymous\", got %q", c.Identity.Mode)
+		add("identity.mode must be \"managed\" or \"oidc\", got %q", c.Identity.Mode)
 	}
 
 	if o := c.OIDC; o.Enabled() {
@@ -704,9 +706,6 @@ func (c *Config) validate() error {
 		}
 		if c.Identity.RequiredGroup != "" && o.GroupsClaim == "" && c.Identity.Mode == "oidc" {
 			add("oidc.groups_claim is required when identity.required_group is set")
-		}
-		if c.Identity.Mode == "anonymous" {
-			add("[oidc] can't be used with identity.mode = \"anonymous\"")
 		}
 	}
 

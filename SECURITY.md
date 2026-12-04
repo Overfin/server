@@ -141,14 +141,14 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 
 19. Identity comes from one of: Overfin's own sign-in (an email and a
     password, rules 101 to 109; the default), or an OpenID Connect provider
-    through Overfin's login. Anonymous mode has no identity at all. A
-    login's answer completes only in the browser that started it.
+    through Overfin's login. A login's answer completes only in the
+    browser that started it.
 20. Identity headers are never believed, whoever sends them: visitors reach
     the backend through its gateway, their headers with them, so no proxy's
     word for who signs in can be told from a visitor's (forward auth went
     with the one-program Overfin).
 21. Routes need an identity unless they're registered as public (rule 55);
-    outside anonymous mode, a request without one is refused.
+    a request without one is refused.
 22. The client's address is the one the gateway gives the backend with
     each request (`Overfin-Client-Addr`, over the link or the socket; the
     gateway works it out, behind a trusted proxy too: docs/link-protocol.md
@@ -231,8 +231,8 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     `limits.pin_attempts` wrong PINs in a row (3 to 10, default 5), PIN
     entry on that profile is blocked until the owner's fresh login, which
     lifts every block in the account, or until an admin lifts it in the
-    control panel. Without step-up, the block lasts 15 minutes. The count
-    starts over 15 minutes after the last wrong PIN.
+    control panel. The count starts over 15 minutes after the last wrong
+    PIN.
 
 ### Authorization
 

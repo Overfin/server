@@ -69,7 +69,6 @@ spa_fallback = false
 #   "oidc"         Overfin logs them in with the identity provider in [oidc]
 #                  (recommended: one client registration for login and
 #                  step-up, no identity headers to trust).
-#   "anonymous"    no login at all.
 # Left out, the default: managed.
 # mode = "oidc"
 # Visitors' addresses come from the gateway, which is told about a proxy in
@@ -195,8 +194,7 @@ burn_in = false
 # can never take, together: kept for this server's own people.
 # peer_transcode_reserve = 1
 # Wrong PINs in a row before a profile's PIN locks (3 to 10). The lock lifts
-# when the account owner logs in again (with step-up); only where there's no
-# step-up (anonymous mode), after 15 minutes instead.
+# when the account owner logs in again (with step-up).
 # pin_attempts = 5
 # When an account starts one stream too many: "replace-oldest" stops its
 # oldest stream (that device is told why; with a stream reserved for each
