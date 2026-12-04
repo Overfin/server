@@ -1,6 +1,6 @@
 # Overfin
 
-**Your own streaming platform.**
+**Open-Source Self-Hosted Media Server.**
 
 Overfin is a complete streaming service you run yourself: sign-in by email,
 profiles, kids limits that hold, wishlists, a fast web app and an Android
