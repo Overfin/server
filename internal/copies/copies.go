@@ -83,8 +83,9 @@ func ETag(key []byte, fingerprint string) string {
 
 // shapeVersion is how copies are shaped, folded into the subtitle files'
 // hash: a new one shapes every copy again, from its kept probe (2: track
-// IDs map to ffprobe's stream indexes, no longer Jellyfin's).
-const shapeVersion = "shape 2"
+// IDs map to ffprobe's stream indexes, no longer Jellyfin's; 3: a track's
+// language with the variant its title says, "VFQ").
+const shapeVersion = "shape 3"
 
 // externals are the subtitle files beside a version, in the index's
 // order, and a hash of them and of shapeVersion: when it changes, the
@@ -206,6 +207,34 @@ func Shape(pr *describe.Probe, f media.VideoFile) (wire.Copy, map[string]int, *s
 			streams[t.ID] = ext[n].Index
 			n++
 		}
+	}
+	// A track's language with the variant its title says ("VFQ" → fr-CA),
+	// so Overfin's players offer each variant (a Québec dub and a France
+	// one) as a track of its own.
+	titles := map[int]string{}
+	for _, s := range pr.Streams {
+		titles[s.Index] = s.Tags.Get("title")
+	}
+	titleOf := func(id string) string {
+		if i, ok := streams[id]; ok {
+			return titles[i]
+		}
+		return ""
+	}
+	for i, a := range c.AudioTracks {
+		c.AudioTracks[i].Language = tracks.Variant(a.Language, titleOf(a.ID))
+	}
+	n = 0
+	for i, t := range c.SubtitleTracks {
+		title := titleOf(t.ID)
+		if t.External {
+			title = ""
+			if n < len(ext) {
+				title = ext[n].Title
+			}
+			n++
+		}
+		c.SubtitleTracks[i].Language = tracks.Variant(t.Language, title)
 	}
 	// Its languages, by the rules the player lists tracks with (a region
 	// from the track's title, "VFQ"), from the file's own tags.

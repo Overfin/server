@@ -100,11 +100,18 @@ var markers = []struct {
 	{"pt", "pt-PT", []string{"portugal", "european", "pt-pt"}},
 }
 
-// region is a language's variant as the title says it ("VFQ" → fr-CA);
-// "" when it says none, or the language already has one.
 // codeTitle is a title that's a language code alone: "es-MX", "fra", "pt_BR".
 var codeTitle = regexp.MustCompile(`^[A-Za-z]{2,3}(?:[-_](?:[A-Za-z]{2}|[0-9]{3}))?$`)
 
+// Variant is a track's language with the variant its title says ("fr"
+// and "VFQ" → "fr-CA"); the language as it was when the title says none,
+// or the language already has one.
+func Variant(language, title string) string {
+	return cmp.Or(region(language, title), language)
+}
+
+// region is a language's variant as the title says it ("VFQ" → fr-CA);
+// "" when it says none, or the language already has one.
 func region(language, title string) string {
 	if language == "" || strings.Contains(language, "-") {
 		return ""

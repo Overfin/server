@@ -1377,6 +1377,18 @@ test('the fallback ladder\'s memory: by the copy, for a day, per device, with a 
   delete globalThis.localStorage;
 });
 
+test('tracks offered: each variant of a language its own (a Québec dub beside a France one); a wish for one picks it', () => {
+  const c = copy({ audio: [
+    { codec: 'eac3', codecs: 'ec-3', channels: 6, language: 'fr-FR', default: true },
+    { codec: 'eac3', codecs: 'ec-3', channels: 6, language: 'fr-CA' },
+    { codec: 'eac3', codecs: 'ec-3', channels: 6, language: 'en' }],
+  subtitles: [{ language: 'fr-CA', format: 'subrip' }, { language: 'fr', format: 'subrip' }, { language: 'fr-CA', format: 'subrip', forced: true }] });
+  assert.deepEqual(audioMenu(c).map((t) => t.id), ['a1', 'a2', 'a3']);
+  assert.deepEqual(subtitleMenu(c).tracks.map((t) => t.id), ['s4', 's5']);
+  assert.equal(subtitlesFor(c, 'fr-CA')?.id, 's4');
+  assert.equal(forcedFor(c, 'a1')?.id, 's6');
+});
+
 test('tracks offered: one per language and role, the one that plays first, then the most channels; forced subtitles paired with the audio', () => {
   const c = copy({ audio: [
     { codec: 'truehd', codecs: 'mlpa', channels: 8, language: 'en', objects: 'dolby-atmos', default: true },

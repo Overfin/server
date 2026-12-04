@@ -102,6 +102,37 @@ func TestShape(t *testing.T) {
 	}
 }
 
+// A track's language takes the variant its title says: a Québec dub
+// ("VFQ") is fr-CA, a Latin American subtitle file es-419; a title that
+// says none leaves the language as it was.
+func TestShapeVariants(t *testing.T) {
+	pr, _ := fixture(t, "handmade-dv-atmos")
+	for i, s := range pr.Streams {
+		if s.Index == 3 {
+			tags := describe.Tags{}
+			for k, v := range s.Tags {
+				tags[k] = v
+			}
+			tags["title"] = "French VFQ 5.1"
+			pr.Streams[i].Tags = tags
+		}
+	}
+	f := atmosFile()
+	f.Streams[0].Title = "Latino"
+	c, _, _ := Shape(pr, f)
+	c = served(t, c)
+	got := map[string]string{}
+	for _, a := range c.AudioTracks {
+		got[a.ID] = a.Language
+	}
+	for _, s := range c.SubtitleTracks {
+		got[s.ID] = s.Language
+	}
+	if got["a3"] != "fr-CA" || got["a1"] != "en" || got["s9"] != "es-419" || got["s6"] != "en" {
+		t.Errorf("languages: %v", got)
+	}
+}
+
 func mapsEqual(a, b map[string]int) bool {
 	if len(a) != len(b) {
 		return false
