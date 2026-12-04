@@ -742,7 +742,7 @@ export class Overfin {
   setTastes(tastes: { prefer?: 'series' | 'movies' | 'both'; genres?: number[] }): Promise<Tastes>;
   logout(): Promise<{ logoutUrl?: string }>;
   /** With Overfin's own sign-in: the email, and whether a forgotten password can be reset by email. */
-  signinInfo(): Promise<{ email: string; hasPassword: boolean; reset: boolean; rules: { minLength: number; digit: boolean; special: boolean } }>;
+  signinInfo(): Promise<{ email: string; hasPassword: boolean; reset: boolean; rules: { minLength: number; digit: boolean; special: boolean }; locked: boolean }>;
   /** With Overfin's own sign-in: the email, and whether it still needs confirming. */
   addressInfo(): Promise<{ email: string; unconfirmed: boolean }>;
   /** Emails the link that confirms the address. */

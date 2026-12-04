@@ -326,7 +326,8 @@ paths:
       summary: Delete the account and everything Overfin holds about it
       description: Owner profile only, and needs a fresh login. Everything
         Overfin holds about the account goes, watch history and wishlists
-        included.
+        included. An account an admin locked can't be deleted
+        (`account-locked`).
       tags: [account]
       responses:
         "204":
@@ -335,7 +336,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/StepUpOrOwnerOnly"
+          $ref: "#/components/responses/StepUpOwnerOnlyOrLocked"
 
     post:
       operationId: createAccount
@@ -857,7 +858,8 @@ paths:
       description: For the person signed in whose password an admin set,
         before anything else; it ends their other logins. It follows the
         password rules. Someone with no new password to choose gets `next`
-        and nothing changes.
+        and nothing changes; an account an admin locked keeps its password
+        (`account-locked`).
       tags: [account]
       security: []
       requestBody:
@@ -886,6 +888,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "403":
+          $ref: "#/components/responses/AccountLocked"
         "429":
           $ref: "#/components/responses/RateLimited"
 
@@ -1085,7 +1089,8 @@ paths:
       summary: Choose a new password, from the link sent by email
       description: The link (`/reset#reset=…`), once, within an hour, and a
         password following the rules. It ends every other login and signs
-        the person in.
+        the person in. An account an admin locked keeps its password
+        (`account-locked`), and asking for a link sends none.
       tags: [account]
       security: []
       requestBody:
@@ -1114,6 +1119,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "403":
+          $ref: "#/components/responses/AccountLocked"
         "429":
           $ref: "#/components/responses/RateLimited"
 
@@ -1450,7 +1457,9 @@ paths:
       description: With managed sign-in only, for the account owner's
         profile (`owner-only` otherwise). Their email, whether they have a
         password, whether a forgotten one can be reset by email (`reset`),
-        and the rules a new password follows (the operator's).
+        the rules a new password follows (the operator's), and whether an
+        admin locked the account (`locked`, so its password can't be changed
+        nor the account deleted).
       tags: [account]
       responses:
         "200":
@@ -1459,13 +1468,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [email, hasPassword, reset, rules]
+                required: [email, hasPassword, reset, rules, locked]
                 properties:
                   email:
                     type: string
                   hasPassword:
                     type: boolean
                   reset:
+                    type: boolean
+                  locked:
                     type: boolean
                   rules:
                     type: object
@@ -1544,7 +1555,8 @@ paths:
         just made counts; otherwise `step-up-required`), from the account
         owner's profile (`owner-only` otherwise). It follows the password
         rules, the person's other logins end, and links asked to choose a
-        new password stop working.
+        new password stop working. An account an admin locked keeps its
+        password (`account-locked`).
       tags: [account]
       requestBody:
         required: true
@@ -1581,7 +1593,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/StepUpOrOwnerOnly"
+          $ref: "#/components/responses/StepUpOwnerOnlyOrLocked"
 
   /gate:
     get:
@@ -5920,6 +5932,21 @@ components:
         (`step-up-required`, `pin-required`, `pin-incorrect`, `pin-locked`),
         or only the
         account's owner profile may do this (`owner-only`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    StepUpOwnerOnlyOrLocked:
+      description: Either a fresh confirmation is needed
+        (`step-up-required`, `pin-required`, `pin-incorrect`, `pin-locked`),
+        or only the account's owner profile may do this (`owner-only`), or
+        an admin locked the account (`account-locked`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    AccountLocked:
+      description: An admin locked the account (`account-locked`).
       content:
         application/problem+json:
           schema:

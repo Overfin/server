@@ -45,6 +45,8 @@ export interface Person {
   setupExpires?: string;
   unverified?: boolean;
   registered?: boolean;
+  /** locked: they can't change their password nor delete the account. */
+  locked?: boolean;
 }
 
 export interface Registration {

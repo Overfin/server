@@ -539,6 +539,10 @@ func (m *Managed) changePassword(w http.ResponseWriter, r *http.Request) {
 		writeOK(w, map[string]string{"next": req.Return})
 		return
 	}
+	if u.Locked {
+		problem.Send(w, problem.AccountLocked, "")
+		return
+	}
 	hash, ok := m.newPassword(w, r, req.Password)
 	if !ok {
 		return
@@ -771,7 +775,8 @@ func (m *Managed) askReset(w http.ResponseWriter, r *http.Request) {
 		m.fail(w, r, err)
 		return
 	}
-	if u != nil && !u.Disabled {
+	// A locked account's password stays: no link, the same answer.
+	if u != nil && !u.Disabled && !u.Locked {
 		m.sendLink(u, "reset", resetFor, pageLang(r, m.Store))
 	}
 	writeOK(w, map[string]bool{"sent": true})
@@ -789,6 +794,11 @@ func (m *Managed) reset(w http.ResponseWriter, r *http.Request) {
 	// check against scripts.
 	u, ok := m.takeLink(w, r, "reset", req.Link)
 	if !ok {
+		return
+	}
+	// A link sent before an admin locked the account.
+	if u.Locked {
+		problem.Send(w, problem.AccountLocked, "")
 		return
 	}
 	hash, ok := m.hashPassword(w, r, req.Password)
@@ -823,8 +833,9 @@ func (m *Managed) reset(w http.ResponseWriter, r *http.Request) {
 
 // ---- One's own password ---------------------------------------------------------------
 
-// signinInfo says how the person signed in signs in: their email, and
-// whether a forgotten password can be reset by email.
+// signinInfo says how the person signed in signs in: their email,
+// whether a forgotten password can be reset by email, and whether an admin
+// locked the account (no password change, no deleting it).
 func (m *Managed) signinInfo(w http.ResponseWriter, r *http.Request) {
 	_, u := m.current(r)
 	if u == nil {
@@ -834,12 +845,18 @@ func (m *Managed) signinInfo(w http.ResponseWriter, r *http.Request) {
 	if !m.ownerHere(w, r) {
 		return
 	}
-	writeOK(w, map[string]any{"email": u.Email, "hasPassword": u.PasswordHash != "", "reset": m.canMail(), "rules": m.rules(r.Context())})
+	writeOK(w, map[string]any{"email": u.Email, "hasPassword": u.PasswordHash != "", "reset": m.canMail(), "rules": m.rules(r.Context()),
+		"locked": u.Locked})
 }
 
 // setPassword changes the password, after a fresh login; other browsers
 // then sign in again.
 func (m *Managed) setPassword(w http.ResponseWriter, r *http.Request) {
+	// Before the fresh login it would otherwise ask for, which wouldn't help.
+	if _, u := m.current(r); u != nil && u.Locked {
+		problem.Send(w, problem.AccountLocked, "")
+		return
+	}
 	l, u, ok := m.freshUser(w, r)
 	if !ok || !m.ownerHere(w, r) {
 		return

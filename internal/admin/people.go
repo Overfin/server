@@ -52,6 +52,8 @@ type personJSON struct {
 	Unverified   bool   `json:"unverified"`
 	// Registered: they registered themselves with an invitation.
 	Registered bool `json:"registered"`
+	// Locked: they can't change their password nor delete their account.
+	Locked bool `json:"locked"`
 	// AccountID is their account, once they signed in and made one.
 	AccountID string `json:"accountId,omitempty"`
 	CreatedAt string `json:"createdAt"`
@@ -86,7 +88,7 @@ func (p *Panel) people(w http.ResponseWriter, r *http.Request, s *session) {
 func personOf(u *store.User) personJSON {
 	return personJSON{ID: u.Subject, Email: u.Email, Admin: u.Admin, Disabled: u.Disabled,
 		HasPassword: u.PasswordHash != "" && !u.SetupPending, Confirmed: u.Confirmed, MustChange: u.MustChange,
-		WaitingSetup: u.SetupPending, Unverified: u.Unverified, Registered: u.Registered,
+		WaitingSetup: u.SetupPending, Unverified: u.Unverified, Registered: u.Registered, Locked: u.Locked,
 		CreatedAt: u.Created.Format("2006-01-02T15:04:05Z07:00")}
 }
 
@@ -196,14 +198,17 @@ func (p *Panel) cancelSetupLink(w http.ResponseWriter, r *http.Request, _ *sessi
 }
 
 // changePerson makes someone an admin or not. Admins can't take it from
-// themselves: someone must stay able to come in.
+// themselves: someone must stay able to come in. It also locks someone's
+// account, or unlocks it: locked, they can't change their password nor
+// delete the account.
 func (p *Panel) changePerson(w http.ResponseWriter, r *http.Request, s *session) {
 	var req struct {
-		Admin *bool `json:"admin"`
+		Admin  *bool `json:"admin"`
+		Locked *bool `json:"locked"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || req.Admin == nil {
+	if err := dec.Decode(&req); err != nil || (req.Admin == nil && req.Locked == nil) {
 		invalid(w, "not a valid change")
 		return
 	}
@@ -211,11 +216,21 @@ func (p *Panel) changePerson(w http.ResponseWriter, r *http.Request, s *session)
 	if !ok {
 		return
 	}
-	if err := p.Store.SetUserAdmin(r.Context(), u.Subject, *req.Admin); err != nil {
-		p.fail(w, "changing someone", err)
-		return
+	if req.Admin != nil {
+		if err := p.Store.SetUserAdmin(r.Context(), u.Subject, *req.Admin); err != nil {
+			p.fail(w, "changing someone", err)
+			return
+		}
+		u.Admin = *req.Admin
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"admin": *req.Admin})
+	if req.Locked != nil {
+		if err := p.Store.SetUserLocked(r.Context(), u.Subject, *req.Locked); err != nil {
+			p.fail(w, "changing someone", err)
+			return
+		}
+		u.Locked = *req.Locked
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"admin": u.Admin, "locked": u.Locked})
 }
 
 // removePerson removes someone who has no account yet; with one, deleting

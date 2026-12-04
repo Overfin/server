@@ -23,6 +23,17 @@ func (a Account) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		problem.Send(w, problem.OwnerOnly, "")
 		return
 	}
+	// An account an admin locked stays (with Overfin's own sign-in only:
+	// elsewhere there's no such lock).
+	switch u, err := a.Sessions.Store.UserBySubject(r.Context(), c.Account.Subject); {
+	case err == nil && u.Locked:
+		problem.Send(w, problem.AccountLocked, "")
+		return
+	case err != nil && !errors.Is(err, store.ErrNotFound):
+		a.Logger.Error("reading the account's sign-in before deleting it failed", "err", err)
+		problem.Send(w, problem.Internal, "")
+		return
+	}
 	if !a.Sessions.RequireFresh(w, c) {
 		return
 	}

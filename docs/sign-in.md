@@ -58,6 +58,11 @@ password?", or you set one in the panel.
 new password and ends that account's other logins (with Docker:
 `docker exec -it overfin-backend /overfin-backend -set-password you@example.org`).
 
+**An account several people share**, such as a demo's: **Lock** it in the
+panel's People. Its person can't change its password, reset a forgotten
+one, nor delete the account, until you unlock it; you still can, from the
+panel or with `-set-password`.
+
 ## Signing a TV in with a code
 
 With Overfin's own sign-in, a screen that's hard to type on signs in from
