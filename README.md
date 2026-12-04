@@ -8,6 +8,10 @@ app, and servers that can share their libraries with each other.
 It reads your files and converts them for each device itself, with
 ffmpeg, on your NVIDIA GPU or the processor.
 
+> **GPUs: NVIDIA only, for now.** Overfin converts video on NVIDIA GPUs
+> and on the processor. Intel and AMD GPUs make seek-bar previews, not
+> conversions.
+
 **Pair your server with your friends' servers**, and their libraries show
 on your site beside yours, playable with the sign-in your people already
 have: [federation](#federation).
@@ -116,8 +120,6 @@ that's its only real-world use so far:
 
 - **The browser first**: [Overfin for Android](https://github.com/overfin/android)
   shows a server's site in an app; there's no TV or iPhone app yet.
-- **Converting video on NVIDIA GPUs and the processor only**: Intel and
-  AMD GPUs make seek-bar previews, not conversions, for now.
 - **Pre-releases (0.x)**: the API and settings can still change; the
   database migrates itself (back up before updating: [Updating](deploy/README.md#updating)).
 - **HTTPS by itself is new**: tested, but not yet run on a real domain.
