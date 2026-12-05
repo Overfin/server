@@ -115,7 +115,12 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	}
 	gpuDecode := convert && hw.decodes(j.Video)
 	a := []string{"-hide_banner", "-nostdin", "-loglevel", "warning", "-analyzeduration", "200M", "-probesize", "1G"}
-	if seek := max(j.SeekSeconds, j.StartSeconds); seek > 0 {
+	copyMP4 := o.Video != nil && o.Video.Copy && o.Segments == SegmentsMP4
+	if seek := max(j.SeekSeconds, j.StartSeconds); seek > 0 || copyMP4 {
+		// A copied picture in MP4 segments is sought even from 0: read from
+		// the file's start, ffmpeg gives the keyframe its own time as DTS,
+		// with no room for the B-frames after it (some Matroska files then
+		// had every frame bumped a tick apart); sought, it gives the room.
 		a = append(a, "-ss", strconv.FormatFloat(seek, 'f', 3, 64))
 		if o.Video != nil && o.Video.Copy {
 			// From the keyframe the copied picture starts at, audio too:
@@ -128,13 +133,6 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 		a = append(a, "-init_hw_device", "cuda=cu:"+strconv.Itoa(hw.Device), "-filter_hw_device", "cu",
 			"-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-noautorotate", "-hwaccel_flags", "+unsafe_output", "-threads", "1")
 	}
-	noFillIn := o.Video != nil && o.Video.Copy && o.Segments == SegmentsMP4
-	if noFillIn {
-		// Timestamps a file leaves out are left out, not guessed: in some
-		// Matroska files ffmpeg's guesses for the first B-frames put every
-		// frame 0.16 s early, off the keyframes the cuts are made at.
-		a = append(a, "-fflags", "+nofillin")
-	}
 	a = append(a, "-protocol_whitelist", "file", "-f", j.Demuxer, "-i", "file:/proc/self/fd/3", "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "0")
 	if o.Video != nil {
 		a = append(a, "-map", "0:"+strconv.Itoa(j.VideoIndex))
@@ -146,12 +144,25 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	if v := o.Video; v != nil {
 		if v.Copy {
 			a = append(a, "-codec:v:0", "copy")
+			var bsf []string
 			if o.Segments == SegmentsMP4 && j.Video != nil && j.Video.Codec == "hevc" {
 				// hvc1 needs the parameter sets in the MP4 header; some
 				// Matroska files keep them only in the stream, and without
 				// this filter the header has none and no player decodes it.
 				// A file that has them comes out the same.
-				a = append(a, "-tag:v:0", "hvc1", "-bsf:v:0", "hevc_metadata")
+				a = append(a, "-tag:v:0", "hvc1")
+				bsf = append(bsf, "hevc_metadata")
+			}
+			if o.Segments == SegmentsMP4 && j.StartSeconds > 0 {
+				// An open GOP's keyframe is followed by pictures shown
+				// before it, which need the GOP before to decode. After a
+				// seek they are dropped: kept, their times fell under the
+				// keyframe's DTS and the muxer bumped them a tick apart.
+				// Half a frame of 120 fps under the keyframe, for rounding.
+				bsf = append(bsf, fmt.Sprintf("noise=drop='lt(pts*tb\\,%.3f)'", j.StartSeconds-0.004))
+			}
+			if len(bsf) > 0 {
+				a = append(a, "-bsf:v:0", strings.Join(bsf, ","))
 			}
 		} else {
 			va, err := videoArgs(j, hw, gpuDecode)
@@ -169,21 +180,10 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	if au := o.Audio; au != nil {
 		if au.Copy {
 			a = append(a, "-codec:a:0", "copy")
-			var bsf []string
-			if noFillIn {
-				// Without fill-in, the frames Matroska laces in one block
-				// keep their times but get no DTS, and ffmpeg's own guess
-				// gives them all the same one: each then lasts one tick in
-				// the segments. Audio's DTS is its PTS.
-				bsf = append(bsf, "setts=dts=PTS")
-			}
 			if j.StartSeconds > 0 {
 				// The audio before the start, which the picture's keyframe
 				// brought in, is dropped.
-				bsf = append(bsf, fmt.Sprintf("noise=drop='lt(pts*tb\\,%.3f)'", j.StartSeconds))
-			}
-			if len(bsf) > 0 {
-				a = append(a, "-bsf:a", strings.Join(bsf, ","))
+				a = append(a, "-bsf:a", fmt.Sprintf("noise=drop='lt(pts*tb\\,%.3f)'", j.StartSeconds))
 			}
 		} else {
 			aa, err := audioArgs(au, j.AudioChannels)

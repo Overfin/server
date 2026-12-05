@@ -74,25 +74,29 @@ func TestArgsCPU(t *testing.T) {
 		"tonemapx=tonemap=bt2390", "scale=w=-2:h=1080,format=yuv420p", "-codec:a:0 copy -bsf:a noise=drop='lt(pts*tb\\,396.000)'",
 		"-copyts -avoid_negative_ts make_non_negative",
 		"-hls_segment_type fmp4 -hls_segment_options movflags=+frag_discont -hls_fmp4_init_filename init.mp4 -start_number 66 -hls_segment_filename /d/s%d.mp4")
-	if strings.Contains(got, "hwaccel") || strings.Contains(got, "volume") || strings.Contains(got, "noaccurate_seek") || strings.Contains(got, "setts") {
+	if strings.Contains(got, "hwaccel") || strings.Contains(got, "volume") || strings.Contains(got, "noaccurate_seek") {
 		t.Errorf("CPU: %s", got)
 	}
 }
 
-// Copied audio with a copied picture in MP4 segments (read without
-// fill-in) gets its DTS from its PTS, before what's before the start is
-// dropped; in TS segments it's read with fill-in and left as it is.
-func TestArgsCopiedAudioDTS(t *testing.T) {
+// A copied picture in MP4 segments is sought even from 0, and after a
+// seek what's before the start is dropped, its audio's and its own; in TS
+// segments only the audio's is.
+func TestArgsCopiedStart(t *testing.T) {
 	o := Order{Segments: SegmentsMP4, Video: &VideoOrder{Copy: true}, Audio: &AudioOrder{Index: 1, Copy: true}}
 	got := argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, Dir: "/d"}, nvidia)
-	has(t, got, "-fflags +nofillin ", "-codec:a:0 copy -bsf:a setts=dts=PTS -copyts")
+	has(t, got, "-probesize 1G -ss 0.000 -noaccurate_seek -protocol_whitelist", "-bsf:v:0 hevc_metadata -codec:a:0 copy -copyts")
 	got = argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, Dir: "/d", StartSegment: 50, StartSeconds: 100.1, SeekSeconds: 101.101}, nvidia)
-	has(t, got, "-codec:a:0 copy -bsf:a setts=dts=PTS,noise=drop='lt(pts*tb\\,100.100)' -copyts")
+	has(t, got, "-bsf:v:0 hevc_metadata,noise=drop='lt(pts*tb\\,100.096)' -codec:a:0 copy -bsf:a noise=drop='lt(pts*tb\\,100.100)' -copyts")
 	o.Segments = SegmentsTS
 	got = argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, Dir: "/d", StartSegment: 50, StartSeconds: 100.1, SeekSeconds: 101.101}, nvidia)
 	has(t, got, "-codec:a:0 copy -bsf:a noise=drop='lt(pts*tb\\,100.100)' -copyts")
-	if strings.Contains(got, "setts") || strings.Contains(got, "nofillin") {
-		t.Errorf("TS: %s", got)
+	if strings.Contains(got, "-bsf:v") {
+		t.Errorf("TS picture: %s", got)
+	}
+	got = argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, Dir: "/d"}, nvidia)
+	if strings.Contains(got, "-ss ") || strings.Contains(got, "-bsf") {
+		t.Errorf("TS from 0: %s", got)
 	}
 }
 
@@ -118,10 +122,10 @@ func TestArgsCopyRestart(t *testing.T) {
 func TestArgsCopyAndRefusals(t *testing.T) {
 	o := Order{Segments: SegmentsMP4, Video: &VideoOrder{Copy: true}, Audio: &AudioOrder{Index: 1, Codec: "aac", Channels: 2}}
 	got := argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, AudioChannels: 2, Dir: "/d"}, nvidia)
-	has(t, got, "-fflags +nofillin -protocol_whitelist", "-codec:v:0 copy -tag:v:0 hvc1 -bsf:v:0 hevc_metadata", "-hls_time 0.1 ")
+	has(t, got, "-codec:v:0 copy -tag:v:0 hvc1 -bsf:v:0 hevc_metadata", "-hls_time 0.1 ")
 	ts := o
 	ts.Segments = SegmentsTS
-	if got := argsOf(t, job{Demuxer: "matroska", Order: ts, Video: hdr2160, AudioChannels: 2, Dir: "/d"}, nvidia); strings.Contains(got, "hevc_metadata") || strings.Contains(got, "nofillin") {
+	if got := argsOf(t, job{Demuxer: "matroska", Order: ts, Video: hdr2160, AudioChannels: 2, Dir: "/d"}, nvidia); strings.Contains(got, "hevc_metadata") {
 		t.Errorf("TS copy: %s", got)
 	}
 	if strings.Contains(got, "volume") || strings.Contains(got, "hwaccel") {
