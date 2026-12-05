@@ -160,12 +160,14 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 				a = append(a, "-tag:v:0", "hvc1")
 				bsf = append(bsf, "hevc_metadata")
 			}
-			if o.Segments == SegmentsMP4 && j.StartSeconds > 0 {
+			if j.StartSeconds > 0 {
 				// An open GOP's keyframe is followed by pictures shown
 				// before it, which need the GOP before to decode. After a
-				// seek they are dropped: kept, their times fell under the
-				// keyframe's DTS and the muxer bumped them a tick apart.
-				// Half a frame of 120 fps under the keyframe, for rounding.
+				// seek they are dropped: kept, in MP4 segments their times
+				// fell under the keyframe's DTS and the muxer bumped them
+				// a tick apart, and TS segments started before their
+				// keyframe. Half a frame of 120 fps under the keyframe,
+				// for rounding.
 				bsf = append(bsf, fmt.Sprintf("noise=drop='lt(pts*tb\\,%.3f)'", j.StartSeconds-0.004))
 			}
 			if len(bsf) > 0 {

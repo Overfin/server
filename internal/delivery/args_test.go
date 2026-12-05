@@ -80,8 +80,8 @@ func TestArgsCPU(t *testing.T) {
 }
 
 // A copied picture in MP4 segments is sought even from 0, and after a
-// seek what's before the start is dropped, its audio's and its own; in TS
-// segments only the audio's is.
+// seek what's before the start is dropped, its audio's and its own, in
+// TS segments too.
 func TestArgsCopiedStart(t *testing.T) {
 	o := Order{Segments: SegmentsMP4, Video: &VideoOrder{Copy: true}, Audio: &AudioOrder{Index: 1, Copy: true}}
 	got := argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, Dir: "/d"}, nvidia)
@@ -98,9 +98,7 @@ func TestArgsCopiedStart(t *testing.T) {
 	o.Segments = SegmentsTS
 	got = argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, Dir: "/d", StartSegment: 50, StartSeconds: 100.1, SeekSeconds: 101.101}, nvidia)
 	has(t, got, "-codec:a:0 copy -bsf:a noise=drop='lt(pts*tb\\,100.100)' -copyts")
-	if strings.Contains(got, "-bsf:v") {
-		t.Errorf("TS picture: %s", got)
-	}
+	has(t, got, "-codec:v:0 copy -bsf:v:0 noise=drop='lt(pts*tb\\,100.096)' -codec:a:0")
 	got = argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, Dir: "/d"}, nvidia)
 	if strings.Contains(got, "-ss ") || strings.Contains(got, "-bsf") {
 		t.Errorf("TS from 0: %s", got)
