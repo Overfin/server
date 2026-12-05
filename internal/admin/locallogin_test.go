@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/password"
+	"github.com/overfin/server/internal/provision"
 )
 
 func localPanel(t *testing.T) http.Handler {
@@ -139,5 +141,26 @@ func TestLocalLoginPage(t *testing.T) {
 	}
 	if rec := get("/admin/theme-head.js"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "'overfin-panel-theme'") {
 		t.Errorf("the theme script signed out: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The panel's own login is named in the logs by a keyed hash of its
+// username, never by the username itself nor by nothing (SECURITY.md rule 54).
+func TestLocalLoginLogged(t *testing.T) {
+	hash, err := password.Hash("Panel-pass-2026!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	prov := &provision.Provisioner{LogKey: []byte("k")}
+	p := &Panel{Features: &memFeatures{f: config.DefaultFeatures()}, Logger: slog.New(slog.NewTextHandler(&logs, nil)),
+		Provisioner:  func() *provision.Provisioner { return prov },
+		PanelAccount: func(context.Context) (string, string, bool, error) { return "operator", hash, true, nil }}
+	if rec := localSignInTry(p.Handler(), "192.168.1.5:4000", "operator", "Panel-pass-2026!", ""); rec.Code != http.StatusSeeOther {
+		t.Fatalf("signing in: %d", rec.Code)
+	}
+	out := logs.String()
+	if !strings.Contains(out, "admin signed in") || !strings.Contains(out, "by="+prov.LogID("panel:operator")) || strings.Contains(out, "operator") {
+		t.Errorf("logged:\n%s", out)
 	}
 }

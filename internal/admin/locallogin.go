@@ -153,7 +153,9 @@ func (p *Panel) localSignIn(w http.ResponseWriter, r *http.Request) {
 		showLocal(w, http.StatusUnauthorized, localForm{Error: "Wrong username or password.", Username: username, Return: ret})
 		return
 	}
-	p.startSession(w, r, username, "")
+	// The panel's own login has no identity provider's subject: logs name
+	// it by a keyed hash of its username, as they name everyone else.
+	p.startSession(w, r, username, "panel:"+username)
 	http.Redirect(w, r, ret, http.StatusSeeOther)
 }
 
