@@ -128,7 +128,8 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 		a = append(a, "-init_hw_device", "cuda=cu:"+strconv.Itoa(hw.Device), "-filter_hw_device", "cu",
 			"-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-noautorotate", "-hwaccel_flags", "+unsafe_output", "-threads", "1")
 	}
-	if o.Video != nil && o.Video.Copy && o.Segments == SegmentsMP4 {
+	noFillIn := o.Video != nil && o.Video.Copy && o.Segments == SegmentsMP4
+	if noFillIn {
 		// Timestamps a file leaves out are left out, not guessed: in some
 		// Matroska files ffmpeg's guesses for the first B-frames put every
 		// frame 0.16 s early, off the keyframes the cuts are made at.
@@ -168,10 +169,21 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	if au := o.Audio; au != nil {
 		if au.Copy {
 			a = append(a, "-codec:a:0", "copy")
+			var bsf []string
+			if noFillIn {
+				// Without fill-in, the frames Matroska laces in one block
+				// keep their times but get no DTS, and ffmpeg's own guess
+				// gives them all the same one: each then lasts one tick in
+				// the segments. Audio's DTS is its PTS.
+				bsf = append(bsf, "setts=dts=PTS")
+			}
 			if j.StartSeconds > 0 {
 				// The audio before the start, which the picture's keyframe
 				// brought in, is dropped.
-				a = append(a, "-bsf:a", fmt.Sprintf("noise=drop='lt(pts*tb\\,%.3f)'", j.StartSeconds))
+				bsf = append(bsf, fmt.Sprintf("noise=drop='lt(pts*tb\\,%.3f)'", j.StartSeconds))
+			}
+			if len(bsf) > 0 {
+				a = append(a, "-bsf:a", strings.Join(bsf, ","))
 			}
 		} else {
 			aa, err := audioArgs(au, j.AudioChannels)
