@@ -115,12 +115,14 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	}
 	gpuDecode := convert && hw.decodes(j.Video)
 	a := []string{"-hide_banner", "-nostdin", "-loglevel", "warning", "-analyzeduration", "200M", "-probesize", "1G"}
-	copyMP4 := o.Video != nil && o.Video.Copy && o.Segments == SegmentsMP4
-	if seek := max(j.SeekSeconds, j.StartSeconds); seek > 0 || copyMP4 {
-		// A copied picture in MP4 segments is sought even from 0: read from
-		// the file's start, ffmpeg gives the keyframe its own time as DTS,
-		// with no room for the B-frames after it (some Matroska files then
-		// had every frame bumped a tick apart); sought, it gives the room.
+	copyMKV := o.Video != nil && o.Video.Copy && o.Segments == SegmentsMP4 && j.Demuxer == "matroska"
+	if seek := max(j.SeekSeconds, j.StartSeconds); seek > 0 || copyMKV {
+		// A copied Matroska picture in MP4 segments is sought even from 0:
+		// read from the file's start, ffmpeg gives the keyframe its own
+		// time as DTS, with no room for the B-frames after it (some files
+		// then had every frame bumped a tick apart); sought, it gives the
+		// room. Not AVI: sought to 0, ffmpeg can't, and starts at the next
+		// keyframe.
 		a = append(a, "-ss", strconv.FormatFloat(seek, 'f', 3, 64))
 		if o.Video != nil && o.Video.Copy {
 			// From the keyframe the copied picture starts at, audio too:
@@ -132,6 +134,11 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	if gpuDecode {
 		a = append(a, "-init_hw_device", "cuda=cu:"+strconv.Itoa(hw.Device), "-filter_hw_device", "cu",
 			"-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-noautorotate", "-hwaccel_flags", "+unsafe_output", "-threads", "1")
+	}
+	if j.Demuxer == "avi" && o.Video != nil && o.Video.Copy {
+		// AVI keeps no picture's time but its place: ffmpeg gives a
+		// copied one none, and the segments came out with no picture.
+		a = append(a, "-fflags", "+genpts")
 	}
 	a = append(a, "-protocol_whitelist", "file", "-f", j.Demuxer, "-i", "file:/proc/self/fd/3", "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "0")
 	if o.Video != nil {

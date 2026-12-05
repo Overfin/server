@@ -21,14 +21,15 @@ const (
 )
 
 // ErrNoKeyframes is a file whose keyframes aren't read here: not
-// Matroska nor MP4, damaged or hostile, without an index (a fragmented
-// MP4), or without a video track in it.
+// Matroska, MP4 nor AVI, damaged or hostile, without an index (a
+// fragmented MP4, an AVI over 1 GB), or without a video track in it.
 var ErrNoKeyframes = errors.New("subtitles: no keyframes from the file's index")
 
-// Keyframes are a Matroska or MP4 file's video keyframes, in milliseconds
-// from its start, sorted. In Matroska, the cue points its index (Cues)
-// lists for its first video track; in MP4, its first video track's sync
-// samples (mp4Keyframes). Muxers list every keyframe there (checked against ffprobe
+// Keyframes are a Matroska, MP4 or AVI file's video keyframes, in
+// milliseconds from its start, sorted. In Matroska, the cue points its
+// index (Cues) lists for its first video track; in MP4, its first video
+// track's sync samples (mp4Keyframes); in AVI, its index's keyframes
+// (aviKeyframes). Muxers list every keyframe there (checked against ffprobe
 // on real files, 2026-12-02: HDTV, Blu-ray, web, 4K, each the
 // same). Reading them costs the file's header and its index, about
 // 150 KB, never its clusters.
@@ -52,8 +53,12 @@ func Keyframes(ctx context.Context, file io.ReaderAt, size int64) ([]int64, erro
 		if r.failed != nil {
 			return nil, fmt.Errorf("subtitles: reading a file's keyframes: %w", r.failed)
 		}
-	case isMP4(file):
-		times, err = mp4Keyframes(file, size)
+	case isMP4(file) || isAVI(file):
+		if isAVI(file) {
+			times, err = aviKeyframes(file, size)
+		} else {
+			times, err = mp4Keyframes(file, size)
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

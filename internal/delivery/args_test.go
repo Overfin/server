@@ -88,6 +88,13 @@ func TestArgsCopiedStart(t *testing.T) {
 	has(t, got, "-probesize 1G -ss 0.000 -noaccurate_seek -protocol_whitelist", "-bsf:v:0 hevc_metadata -codec:a:0 copy -copyts")
 	got = argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, Dir: "/d", StartSegment: 50, StartSeconds: 100.1, SeekSeconds: 101.101}, nvidia)
 	has(t, got, "-bsf:v:0 hevc_metadata,noise=drop='lt(pts*tb\\,100.096)' -codec:a:0 copy -bsf:a noise=drop='lt(pts*tb\\,100.100)' -copyts")
+	if strings.Contains(got, "genpts") {
+		t.Errorf("Matroska: %s", got)
+	}
+	// AVI keeps no picture's time: ffmpeg makes them up.
+	if got := argsOf(t, job{Demuxer: "avi", Order: o, Video: hdr2160, Dir: "/d"}, nvidia); !strings.Contains(got, "-probesize 1G -fflags +genpts -protocol_whitelist file -f avi ") {
+		t.Errorf("AVI: %s", got)
+	}
 	o.Segments = SegmentsTS
 	got = argsOf(t, job{Demuxer: "matroska", Order: o, Video: hdr2160, Dir: "/d", StartSegment: 50, StartSeconds: 100.1, SeekSeconds: 101.101}, nvidia)
 	has(t, got, "-codec:a:0 copy -bsf:a noise=drop='lt(pts*tb\\,100.100)' -copyts")
