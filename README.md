@@ -27,6 +27,10 @@ have: [federation](#federation).
 
 ## Try it
 
+Try it first on the demo, [demo.overfin.org](https://demo.overfin.org/): sign
+in with `demo@overfin.org`, password `Overfin-demo-2026` (an account everyone
+shares, put back every night).
+
 Run it on the machine that has your films and series, or can reach them through
 a mounted network share. It needs Docker with Compose:
 
