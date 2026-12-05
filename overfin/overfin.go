@@ -619,6 +619,7 @@ func run(logger *slog.Logger) error {
 		sh.maker = &delivery.FFmpegMaker{FFmpeg: ffmpegPath(), Dir: filepath.Join(cacheRoot, "deliveries"),
 			Path: versionPath, Libraries: libraryFolders, Hardware: hardware(db), Keyframes: db.Keyframes,
 			ReadKeyframes: subtitles.Keyframes,
+			AudioFrom:     subtitles.AudioFrom,
 			SaveKeyframes: func(ctx context.Context, fingerprint string, times []int64) error {
 				return db.SetKeyframes(ctx, fingerprint, times, time.Now())
 			},

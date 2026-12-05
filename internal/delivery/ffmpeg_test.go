@@ -538,6 +538,64 @@ func TestFFmpegMakerStartFarInIsntPaused(t *testing.T) {
 	}
 }
 
+// Copied audio in MP4 segments that ends before the picture: a run asked
+// past its end starts at the last segment with audio from its start on
+// (one without writes no header); the segments asked after don't restart
+// it, nor read the file again. Before the end, a run starts where asked.
+func TestFFmpegMakerStartsWhereAudioIs(t *testing.T) {
+	m, o := ffmpegSetup(t)
+	ff, pids := fakeFFmpeg(t)
+	m.FFmpeg = ff
+	var kf []int64
+	for ms := int64(0); ms < 20000; ms += 400 {
+		kf = append(kf, ms)
+	}
+	m.Keyframes = func(context.Context, string) ([]int64, bool, error) { return kf, true, nil }
+	reads := 0
+	m.AudioFrom = func(_ context.Context, _ io.ReaderAt, _ int64, place int, from float64) (bool, error) {
+		reads++
+		if place != 1 {
+			t.Errorf("audio read at place %d", place)
+		}
+		return from < 10, nil // audio up to 10 s: segment 24 starts at 9.6 s
+	}
+	o.Segments = SegmentsMP4
+	o.Video = &VideoOrder{Copy: true}
+	o.Audio = &AudioOrder{Index: 1, Copy: true}
+	o.StartMs = 16000 // segment 40
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+	d := m.runs[made.ID]
+	d.mu.Lock()
+	start := d.runStart
+	d.mu.Unlock()
+	if start != 24 {
+		t.Fatalf("the run starts at segment %d, want 24", start)
+	}
+	before := reads
+	for _, n := range []string{"40.mp4", "41.mp4"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		m.Segment(ctx, made.ID, n)
+		cancel()
+	}
+	if live := alive(t, pids); len(live) != 1 || reads != before {
+		t.Errorf("after segments 40 and 41: runs %v, file read %d more times", live, reads-before)
+	}
+
+	o.StartMs = 4000 // segment 10, with audio
+	made2, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made2.ID)
+	if d := m.runs[made2.ID]; d.runStart != 10 {
+		t.Errorf("with audio, the run starts at segment %d, want 10", d.runStart)
+	}
+}
+
 // A paused run whose restart fails leaves no process to resume: the next
 // request is refused, not a crash.
 func TestFFmpegMakerPausedRestartFails(t *testing.T) {

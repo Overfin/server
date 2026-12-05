@@ -55,6 +55,7 @@ const (
 // against what holds it and against these.
 const (
 	subtitleTrackType = 0x11
+	audioTrackType    = 0x02
 	maxHeader         = 16 << 20 // SeekHead, Info, Tracks
 	maxCues           = 64 << 20
 	maxBlock          = 4 << 20  // one subtitle block, as stored
@@ -113,6 +114,9 @@ type mkv struct {
 	stored          stored
 	scale           uint64
 	fromTick, toTck float64
+	// audio reads an audio track for AudioFrom: no block is kept, found
+	// says one starts at or after from.
+	audio, found bool
 }
 
 // layout is where a file's segment starts and where its Info, Tracks and
@@ -240,10 +244,17 @@ func (m *mkv) walk(place int, from, to float64) (string, []Block, error) {
 			encodings = data
 		}
 		return err
-	}); err != nil || kind != subtitleTrackType || m.number == 0 {
+	}); err != nil || m.number == 0 {
 		return "", nil, errNotRead
 	}
-	if encodings != nil {
+	want := uint64(subtitleTrackType)
+	if m.audio {
+		want = audioTrackType
+	}
+	if kind != want {
+		return "", nil, errNotRead
+	}
+	if encodings != nil && !m.audio {
 		if m.stored, err = storedAs(encodings); err != nil {
 			return "", nil, err
 		}
@@ -331,7 +342,7 @@ func (m *mkv) walk(place int, from, to float64) (string, []Block, error) {
 		if err != nil {
 			return "", nil, err
 		}
-		if done {
+		if done || m.found {
 			return codec, m.blocks, nil
 		}
 		walked += end - at
@@ -384,12 +395,18 @@ func (m *mkv) cluster(end, at, walked int64) (done bool, err error) {
 			if err := m.block(size, clusterTime, -1); err != nil {
 				return false, err
 			}
+			if m.found {
+				return true, nil
+			}
 		case blockGroupID:
 			if clusterTime < 0 {
 				return false, errNotRead
 			}
 			if err := m.group(childEnd, clusterTime); err != nil {
 				return false, err
+			}
+			if m.found {
+				return true, nil
 			}
 		}
 		r.pos = childEnd
@@ -463,6 +480,13 @@ func (m *mkv) block(size int64, clusterTime, duration float64) error {
 		return errNotRead
 	}
 	relative := int16(uint16(h[n])<<8 | uint16(h[n+1]))
+	if m.audio {
+		// Its frames aren't read: only when it starts.
+		if clusterTime+float64(relative) >= m.fromTick {
+			m.found = true
+		}
+		return nil
+	}
 	flags := h[n+2]
 	headerLength := int64(n + 3)
 	length := size - headerLength

@@ -56,6 +56,8 @@ type fileOptions struct {
 	encodings []byte
 	frame     func(string) []byte
 	tail      []byte
+	// trackType is the second track's (a subtitle track's by default).
+	trackType uint64
 }
 
 // mkvFile is a file of `clusters` clusters a second apart (ms ticks), a
@@ -66,13 +68,16 @@ func mkvFile(clusters int, lines []line, o fileOptions) []byte {
 	if o.codec == "" {
 		o.codec = "S_TEXT/UTF8"
 	}
+	if o.trackType == 0 {
+		o.trackType = 0x11
+	}
 	if o.frame == nil {
 		o.frame = func(s string) []byte { return []byte(s) }
 	}
 	info := el(infoID, el(timestampScaleID, u32(1_000_000)))
 	tracks := el(tracksID,
 		el(trackEntryID, el(trackNumberID, u32(1)), el(trackTypeID, u32(1)), el(codecIDID, []byte("V_MPEG4/ISO/AVC"))),
-		el(trackEntryID, el(trackNumberID, u32(2)), el(trackTypeID, u32(0x11)), el(codecIDID, []byte(o.codec)), o.encodings))
+		el(trackEntryID, el(trackNumberID, u32(2)), el(trackTypeID, u32(o.trackType)), el(codecIDID, []byte(o.codec)), o.encodings))
 	var clusterBytes [][]byte
 	for c := range clusters {
 		parts := [][]byte{el(timestampID, u32(uint64(c*1000))), el(simpleBlockID, blockBytes(1, 0, make([]byte, 200)))}

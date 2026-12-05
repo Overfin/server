@@ -54,7 +54,12 @@ type FFmpegMaker struct {
 	// reads them first, within KeyframesWait.
 	ReadKeyframes func(ctx context.Context, file io.ReaderAt, size int64) ([]int64, error)
 	SaveKeyframes func(ctx context.Context, fingerprint string, times []int64) error
-	Logger        *slog.Logger
+	// AudioFrom says whether a file's audio track at place (ffprobe's
+	// stream index) has a block at or after from seconds
+	// (subtitles.AudioFrom): a run copying audio into MP4 segments starts
+	// where it still has some. Nil: not asked.
+	AudioFrom func(ctx context.Context, file io.ReaderAt, size int64, place int, from float64) (bool, error)
+	Logger    *slog.Logger
 
 	mu    sync.Mutex
 	runs  map[string]*ffmpegDelivery
@@ -79,6 +84,9 @@ const (
 	farAhead = 4
 	// segmentWait bounds the wait for one segment.
 	segmentWait = 60 * time.Second
+	// audioWait bounds one AudioFrom read: past it, the audio is taken
+	// to go on.
+	audioWait = 5 * time.Second
 	// killWait bounds the wait for a stopped run to end (a read stuck on
 	// a stalled mount): past it, the delivery goes on without it; the
 	// kill takes it as soon as the read returns.
@@ -101,6 +109,12 @@ type ffmpegDelivery struct {
 	end    float64 // the copy's duration (s)
 	copied bool
 	logger *slog.Logger
+	// audioFrom, for audio copied into MP4 segments, says whether it goes
+	// on at or after a time (nil: not asked). audible and silent bound
+	// where it ends, as segments: a run from audible or before has audio,
+	// none from silent on. d.mu guards them.
+	audioFrom       func(from float64) bool
+	audible, silent int
 
 	mu       sync.Mutex
 	cmd      *exec.Cmd
@@ -178,6 +192,15 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	}
 	d := &ffmpegDelivery{id: id, dir: dir, ext: ext, ffmpeg: m.FFmpeg, file: file, hw: hw, tmpl: j, starts: starts, end: float64(c.Facts.DurationMs) / 1000, copied: copied,
 		logger: m.Logger, done: map[int]bool{}, lastRead: time.Now()}
+	if a := o.Audio; a != nil && a.Copy && o.Segments == SegmentsMP4 && m.AudioFrom != nil {
+		d.audible, d.silent = 0, len(starts)
+		d.audioFrom = func(from float64) bool {
+			ctx, cancel := context.WithTimeout(context.Background(), audioWait)
+			defer cancel()
+			ok, err := m.AudioFrom(ctx, file, file.Info.Size(), a.Index, from)
+			return ok || err != nil
+		}
+	}
 	first := 0
 	for i, s := range starts {
 		if s*1000 <= float64(o.StartMs) {
@@ -188,7 +211,7 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	// first), the run isn't taken as far ahead of it and paused.
 	d.asked = first
 	d.mu.Lock()
-	err = d.run(first)
+	err = d.run(d.startFor(first))
 	d.mu.Unlock()
 	if err != nil {
 		file.Close()
@@ -421,6 +444,34 @@ func playlist(starts []float64, end float64, ext string) []byte {
 	return []byte(b.String())
 }
 
+// startFor is the segment a run asked to start at n starts at: n, unless
+// the copied audio ends before n starts (silent end credits). A run
+// without any audio writes no MP4 header and empty segments (AC-3 and
+// E-AC-3 take theirs from a packet): it starts at the last segment with
+// audio from its start on, and makes the segments up to n again. Found by
+// halves, kept for the delivery's next runs. d.mu is held.
+func (d *ffmpegDelivery) startFor(n int) int {
+	if d.audioFrom == nil || n <= d.audible {
+		return n
+	}
+	if n < d.silent {
+		if d.audioFrom(d.starts[n]) {
+			d.audible = n
+			return n
+		}
+		d.silent = n
+	}
+	for d.silent-d.audible > 1 {
+		mid := (d.audible + d.silent) / 2
+		if d.audioFrom(d.starts[mid]) {
+			d.audible = mid
+		} else {
+			d.silent = mid
+		}
+	}
+	return d.audible
+}
+
 // run starts ffmpeg at segment n, the run before stopped. d.mu is held.
 func (d *ffmpegDelivery) run(n int) error {
 	d.kill()
@@ -581,8 +632,12 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 		d.asked = n
 		high := d.refresh()
 		if !d.done[n] && (n < d.runStart || n > high+farAhead) {
-			if err := d.run(n); err != nil {
-				return nil, busy("maker-failed")
+			// Unless the run makes the segment it would start at soon,
+			// and goes on to n.
+			if from := d.startFor(n); from < d.runStart || from > high+farAhead {
+				if err := d.run(from); err != nil {
+					return nil, busy("maker-failed")
+				}
 			}
 		}
 	}
