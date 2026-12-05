@@ -22,9 +22,12 @@ import (
 // Two (twin files fixed apart) go by the later.
 func fixesOf(item string) string {
 	return `SELECT f.id, f.tmdb, f.set_at FROM title_fixes f JOIN catalog_items fi ON fi.id = ` + item + ` AND fi.kind = f.kind
-		WHERE f.item_id = fi.id OR f.id IN (SELECT ff.fix_id FROM title_fix_files ff
-			JOIN catalog_copies c ON c.fingerprint = ff.fingerprint
-			WHERE c.item_id = fi.id OR c.item_id IN (SELECT e.id FROM catalog_items e WHERE e.kind = 'episode' AND e.series_id = fi.id))`
+		WHERE f.item_id = fi.id OR f.id IN (
+			SELECT ff.fix_id FROM catalog_copies c JOIN title_fix_files ff ON ff.fingerprint = c.fingerprint
+				WHERE c.item_id = fi.id
+			UNION ALL SELECT ff.fix_id FROM catalog_items e JOIN catalog_copies c ON c.item_id = e.id
+				JOIN title_fix_files ff ON ff.fingerprint = c.fingerprint
+				WHERE e.series_id = fi.id AND e.kind = 'episode')`
 }
 
 // queryRower is a database, a connection or a transaction.
