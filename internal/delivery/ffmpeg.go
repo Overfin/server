@@ -125,6 +125,9 @@ type ffmpegDelivery struct {
 	paused   bool
 	lastRead time.Time
 	asked    int
+	// gen counts the runs: a request waiting for its segment sees another
+	// request's restart by it.
+	gen int
 }
 
 // Encoders are what ffmpeg makes on the hardware chosen now.
@@ -514,6 +517,7 @@ func (d *ffmpegDelivery) run(n int) error {
 	exited := make(chan struct{})
 	var runErr error
 	d.cmd, d.exited, d.runErr, d.runStart, d.paused = cmd, exited, &runErr, n, false
+	d.gen++
 	// The run writes its segments again from n: those are no longer
 	// complete.
 	for k := range d.done {
@@ -645,6 +649,7 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 		d.cmd.Process.Signal(syscall.SIGCONT)
 		d.paused = false
 	}
+	gen := d.gen
 	for {
 		if n < 0 {
 			// The init segment, once the run's first segment is begun.
@@ -652,9 +657,15 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 				return os.Open(filepath.Join(d.dir, "init.mp4"))
 			}
 		} else {
-			d.refresh()
+			high := d.refresh()
 			if d.done[n] {
 				return os.Open(d.segmentPath(n))
+			}
+			// Another request restarted the run where this segment isn't
+			// made (a seek after this one, the player gone past it): it's
+			// answered now, not once segmentWait is over.
+			if d.gen != gen && (n < d.runStart || n > high+farAhead) {
+				return nil, busy("superseded")
 			}
 		}
 		if d.failed() {

@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"math"
@@ -593,6 +594,55 @@ func TestFFmpegMakerStartsWhereAudioIs(t *testing.T) {
 	defer m.Stop(context.Background(), made2.ID)
 	if d := m.runs[made2.ID]; d.runStart != 10 {
 		t.Errorf("with audio, the run starts at segment %d, want 10", d.runStart)
+	}
+}
+
+// A request waiting for its segment when a later seek restarts the run
+// past it is answered at once (superseded), not after segmentWait; one
+// the run still makes keeps waiting.
+func TestFFmpegMakerSupersededAnsweredAtOnce(t *testing.T) {
+	m, o := ffmpegSetup(t)
+	ff, _ := fakeFFmpeg(t)
+	m.FFmpeg = ff
+	var kf []int64
+	for ms := int64(0); ms < 20000; ms += 400 {
+		kf = append(kf, ms)
+	}
+	m.Keyframes = func(context.Context, string) ([]int64, bool, error) { return kf, true, nil }
+	o.Video = &VideoOrder{Copy: true}
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+	wait := func(name string, d time.Duration) chan error {
+		out := make(chan error, 1)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), d)
+			defer cancel()
+			f, err := m.Segment(ctx, made.ID, name)
+			if f != nil {
+				f.Close()
+			}
+			out <- err
+		}()
+		time.Sleep(300 * time.Millisecond)
+		return out
+	}
+	old := wait("20.ts", 10*time.Second)
+	wait("40.ts", 100*time.Millisecond) // the seek after it: a run from 40
+	select {
+	case err := <-old:
+		if r := AsRefusal(err); r == nil || r.Why != "superseded" {
+			t.Fatalf("segment 20 after the seek to 40: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("segment 20 still waiting after the seek to 40")
+	}
+	kept := wait("41.ts", 2*time.Second)
+	wait("42.ts", 100*time.Millisecond) // made by the same run: no restart
+	if err := <-kept; !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("segment 41, which the run makes: %v", err)
 	}
 }
 
