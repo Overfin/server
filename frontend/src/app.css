@@ -13,6 +13,7 @@
 .brand-preview.square img { width: 2.5rem; height: 2.5rem; }
 .brand-preview.header { margin-top: .6rem; }
 .brand-preview.header strong { font-size: 1.15rem; font-weight: 800; }
+.brand-preview.header .logo { margin-inline-end: .5rem; }
 
 /* Identification: TMDB's candidates, with their posters. */
 .candidates img, .candidates .noposter { width: 3.4rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 6px; background: var(--panel-3); flex: none; }

@@ -2,11 +2,11 @@
 
 **Branding** (control panel, Server, Branding) puts your site's name, logo
 and banner in place of Overfin's: on the site, its sign-in page and its
-emails. Upload them as PNG or JPEG (not SVG, which emails can't show):
+emails. A logo or banner you don't upload stays Overfin's. Upload them as PNG or JPEG (not SVG, which emails can't show):
 Overfin keeps them as PNG, no wider than they're shown (a logo 512 pixels,
 a banner 1200); a banner for light pages is optional, for the sign-in page on
-light screens (the site's header is dark on every page). With your brand, the
-site and emails say "Powered by Overfin", discreetly. The control panel
+light screens (the site's header is dark on every page). Under your banner,
+the site and emails say "Powered by Overfin", discreetly. The control panel
 stays Overfin's. The same page's **Home page** card chooses whether the
 site's home page also shows titles no library has, to be wished for (off by
 default).
@@ -40,9 +40,10 @@ Overfin's are the place to start, at the release you run:
   (`code`'s: the pairing code, and the group it invites to, empty for
   none), `.Asks` (`request`'s: `pair`, `join` or `member`, with `.Name` the
   server asking and `.Group` its group),
-  `.Custom` (your brand is on), `.Banner` and `.Overfin` (the sizes, `.Width`
-  and `.Height`, of the pictures `cid:banner` and `cid:overfin`; `.Banner` is
-  empty for a brand without a banner), `.Light` and
+  `.Custom` (your banner shows; Overfin's templates then add "Powered by
+  Overfin"), `.Banner` and `.Overfin` (the sizes, `.Width`
+  and `.Height`, of the pictures `cid:banner` and `cid:overfin`; `cid:banner`
+  is Overfin's for a brand without a banner), `.Light` and
   `.Dark` (the theme's colors, such as `index .Light "accent"`), and `t`
   for Overfin's sentences in the reader's language (`{{t "reset.intro"}}`).
 - They're read for every email: no restart. One that fails is reported in

@@ -29,8 +29,8 @@ func (b Branding) Register(r *plugin.Registrar) error {
 
 // brandingJSON is the brand to show. Without Custom, it's Overfin's: the
 // clients have its logo and banner. Files the operator didn't upload are
-// absent: a site then shows Overfin's logo, the name instead of a banner,
-// and the dark banner on light pages too.
+// absent: a site then shows Overfin's logo and banner in their place, and
+// the dark banner on light pages too.
 type brandingJSON struct {
 	Custom bool   `json:"custom"`
 	Name   string `json:"name"`

@@ -143,7 +143,7 @@ func renderPage(w http.ResponseWriter, r *http.Request, st *store.Store, logger 
 		"Rules": rulesText(t, p.Rules), "Min": p.Rules.MinLength,
 	}
 	if br, err := st.Branding(r.Context()); err == nil && br.On {
-		data["Custom"], data["Name"] = true, BrandName(br)
+		data["Name"] = BrandName(br)
 		file := func(kind string) string {
 			if at, ok := br.Files[kind]; ok {
 				return fmt.Sprintf("/api/v1/branding/%s?v=%d", kind, at.Unix())

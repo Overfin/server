@@ -94,8 +94,8 @@ type data struct {
 	Lang    string
 	Site    string
 	Subject string
-	// Custom is true with the operator's own brand: "Powered by Overfin"
-	// then shows, with Overfin's banner.
+	// Custom is true when the operator's own banner shows: "Powered by
+	// Overfin" then shows, with Overfin's banner (never under Overfin's).
 	Custom  bool
 	Banner  *picture
 	Overfin picture
@@ -155,25 +155,22 @@ func (w *Writer) write(ctx context.Context, name, lang string, v Vars) (mail.Mes
 	if err != nil {
 		return mail.Message{}, err
 	}
-	d := data{Lang: lang, Site: brandName(br), Custom: br.On, Light: theme.Colors(true), Dark: theme.Colors(false),
+	d := data{Lang: lang, Site: brandName(br), Light: theme.Colors(true), Dark: theme.Colors(false),
 		Link: v.Link, Name: v.Name, Date: Day(v.Date, lang), Invitation: v.Invitation, Code: v.Code, Group: v.Group, Asks: v.Asks}
 	var images []mail.Image
 	// The banner on the dark header: the operator's, as a picture email
-	// apps show (not SVG), else their name as text; Overfin's otherwise.
-	switch {
-	case !br.On:
-		d.Banner = sizeOf(overfinLight, 32)
-		images = append(images, mail.Image{ID: "banner", ContentType: "image/png", Data: overfinLight})
-	default:
-		if f, ok, err := w.Store.BrandingFileOf(ctx, "banner-dark"); err == nil && ok {
-			if p := sizeOf(f.Data, 32); p != nil {
-				d.Banner = p
-				images = append(images, mail.Image{ID: "banner", ContentType: f.ContentType, Data: f.Data})
-			}
+	// apps show (not SVG), with "Powered by Overfin"; Overfin's when their
+	// brand is off or has none.
+	banner := mail.Image{ID: "banner", ContentType: "image/png", Data: overfinLight}
+	if br.On {
+		if f, ok, err := w.Store.BrandingFileOf(ctx, "banner-dark"); err == nil && ok && sizeOf(f.Data, 32) != nil {
+			banner = mail.Image{ID: "banner", ContentType: f.ContentType, Data: f.Data}
+			d.Custom, d.Overfin = true, *sizeOf(overfinDark, 16)
+			images = append(images, mail.Image{ID: "overfin", ContentType: "image/png", Data: overfinDark})
 		}
-		d.Overfin = *sizeOf(overfinDark, 16)
-		images = append(images, mail.Image{ID: "overfin", ContentType: "image/png", Data: overfinDark})
 	}
+	d.Banner = sizeOf(banner.Data, 32)
+	images = append(images, banner)
 	t := w.translator(lang, d)
 	subject, text, err := w.text(name, lang, t, d)
 	if err != nil {

@@ -15,10 +15,9 @@
       data-ask="{{.T.linkAsk}}" data-now="{{.T.linkNow}}" data-ago="{{.T.linkAgo}}" data-email="{{.P.Email}}" data-linked="{{.T.linkDone}}" data-held="{{.T.setupHeld}}" data-check-mail="{{.T.checkMail}}">
 <main>
   <div class="brand">
-    {{- if not .Custom}}{{.Banner}}
-    {{- else if .BannerDark}}<img class="banner{{if .BannerLight}} dark{{end}}" src="{{.BannerDark}}" alt="{{.Name}}">
-      {{- if .BannerLight}}<img class="banner light" src="{{.BannerLight}}" alt="{{.Name}}">{{end}}
-    {{- else}}<span class="name">{{.Name}}</span>{{end -}}
+    {{- if not .BannerDark}}{{.Banner}}
+    {{- else}}<img class="banner{{if .BannerLight}} dark{{end}}" src="{{.BannerDark}}" alt="{{.Name}}">
+      {{- if .BannerLight}}<img class="banner light" src="{{.BannerLight}}" alt="{{.Name}}">{{end}}{{end -}}
   </div>
 
   {{if eq .P.Mode "again"}}
@@ -158,7 +157,7 @@
   {{end}}
 
   <p id="error" class="error" role="alert"></p>
-  {{if .Custom}}<p class="powered">{{.T.poweredBy}} {{.Banner}}</p>{{end}}
+  {{if .BannerDark}}<p class="powered">{{.T.poweredBy}} {{.Banner}}</p>{{end}}
 </main>
 </body>
 </html>

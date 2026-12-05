@@ -12,7 +12,7 @@
   // The files branding may have: what each is for.
   const kinds = [
     ['logo', 'Logo', 'Square: the icon in browser tabs. Without one, Overfin\'s.'],
-    ['banner-dark', 'Banner', 'Your logo and your name as one picture, with a transparent background, for dark pages: about 4:1, at least 64 pixels tall. It\'s shown as tall as the header\'s logo, never wider than a few centimeters. Without one, your name shows as text.'],
+    ['banner-dark', 'Banner', 'Your logo and your name as one picture, with a transparent background, for dark pages: about 4:1, at least 64 pixels tall. It\'s shown as tall as the header\'s logo, never wider than a few centimeters. Without one, Overfin\'s.'],
     ['banner-light', 'Banner for light pages', 'Optional: for the sign-in page on light screens, when the banner doesn\'t suit them (the site\'s header is dark on every page). Without one, the banner shows there too.'],
   ];
 
@@ -86,7 +86,7 @@
   <Loading />
 {:else}
   <div class="cards">
-    <Card title="Your branding" description={'On, your site shows your name, logo and banner instead of Overfin\'s: the site, its sign-in page, its emails. It then says "Powered by Overfin", discreetly. The control panel stays Overfin\'s.'}>
+    <Card title="Your branding" description={'On, your site shows your name, logo and banner instead of Overfin\'s: the site, its sign-in page, its emails. Under your banner, it says "Powered by Overfin", discreetly. The control panel stays Overfin\'s.'}>
       {#snippet badge()}{#if b!.on}<Badge kind="ok">On</Badge>{:else}<Badge kind="plain">Overfin's</Badge>{/if}{/snippet}
       <Setting label="Use your own branding" hint="Off, everything shows Overfin's, and your files stay here unused.">
         {#snippet children(ids)}<input type="checkbox" bind:checked={on} aria-labelledby={ids.label} aria-describedby={ids.hint} />{/snippet}
@@ -130,7 +130,7 @@
       {#each [false, true] as light (light)}
         {@const src = banner(light)}
         <div class="brand-preview header" class:dark={!light} class:light>
-          {#if src}<img {src} alt={b.name} />{:else}<strong>{b.name || 'Your name'}</strong>{/if}
+          {#if src}<img {src} alt={b.name} />{:else}<img class="logo" src="/admin/logo.svg" alt="" /><strong>Overfin</strong>{/if}
         </div>
       {/each}
     </Card>

@@ -67,8 +67,8 @@ func TestWrite(t *testing.T) {
 	}
 }
 
-// The operator's brand: their name, their banner when it's a picture
-// email apps show (else the name as text), and "Powered by Overfin".
+// The operator's brand: their name, and their banner when it's a picture
+// email apps show, with "Powered by Overfin"; else Overfin's banner, alone.
 func TestWriteCustom(t *testing.T) {
 	w := newWriter(t)
 	ctx := context.Background()
@@ -77,13 +77,15 @@ func TestWriteCustom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(m.Text, "on Riverside:") || !strings.Contains(m.Text, "Powered by Overfin") ||
-		!strings.Contains(m.HTML, ">Riverside</span>") || len(m.Images) != 1 || m.Images[0].ID != "overfin" {
-		t.Errorf("no banner: %d images\n%s\n%s", len(m.Images), m.Text, m.HTML)
+	if !strings.Contains(m.Text, "on Riverside:") || strings.Contains(m.Text, "Powered by") || strings.Contains(m.HTML, "Powered by") ||
+		!strings.Contains(m.HTML, `src="cid:banner"`) || len(m.Images) != 1 || !bytes.Equal(m.Images[0].Data, overfinLight) {
+		t.Errorf("no banner, Overfin's: %d images\n%s\n%s", len(m.Images), m.Text, m.HTML)
 	}
-	w.Store.SetBrandingFile(ctx, "banner-dark", "image/png", overfinLight, time.Now())
+	riverside := append([]byte(nil), overfinDark...)
+	w.Store.SetBrandingFile(ctx, "banner-dark", "image/png", riverside, time.Now())
 	m, _ = w.Write(ctx, "reset", "en-CA", Vars{Link: "https://media.example.org/reset#reset=abc"})
-	if len(m.Images) != 2 || !strings.Contains(m.HTML, `src="cid:banner"`) || !strings.Contains(m.HTML, `src="cid:overfin"`) {
+	if len(m.Images) != 2 || !strings.Contains(m.HTML, `src="cid:banner"`) || !strings.Contains(m.HTML, `src="cid:overfin"`) || !bytes.Equal(m.Images[1].Data, riverside) ||
+		!strings.Contains(m.Text, "Powered by Overfin") {
 		t.Errorf("with a banner: %d images", len(m.Images))
 	}
 }
