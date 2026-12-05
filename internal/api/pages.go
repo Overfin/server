@@ -97,6 +97,9 @@ type page struct {
 	Continue string
 	// Rules are what a new password must have.
 	Rules password.Rules
+	// DemoEmail and DemoPassword fill the sign-in's fields: a public
+	// demo's shared account.
+	DemoEmail, DemoPassword string
 }
 
 // againParam marks a page asked again by itself, to carry the login

@@ -66,6 +66,10 @@ spa_fallback = false
 # site shows those greyed out). The wishlist is shown, wishes going nowhere.
 # Changes need a restart.
 # demo = false
+# The shared account's email and password, filled in on the sign-in page so
+# visitors just sign in (demo mode only; ignored without it):
+# demo_email = "demo@example.org"
+# demo_password = "<the account's password>"
 
 [identity]
 # How users log in:

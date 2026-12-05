@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,5 +135,36 @@ func TestDemoMode(t *testing.T) {
 	st.SetMustChange(ctx, ann.Subject, false)
 	if u, _ := st.UserByEmail(ctx, "ann@example.org"); !password.Check(u.PasswordHash, "a long password 1") {
 		t.Error("the password changed")
+	}
+}
+
+// A demo's shared account (site.demo_email, site.demo_password) fills the
+// sign-in page's fields, escaped; the page asking a signed-in person to
+// confirm it's them doesn't get them, and without them the fields are
+// empty.
+func TestDemoSignInFilled(t *testing.T) {
+	var st *store.Store
+	var m *api.Managed
+	srv, _ := newServerWith(t, options{managed: true, store: &st, signIn: &m, demo: true})
+	b := newBrowser(srv)
+	if _, body := openPage(t, b, srv, "/signin"); strings.Contains(body, `id="email" type="email" autocomplete="username" required autofocus value=`) ||
+		strings.Contains(body, `required value=`) {
+		t.Errorf("filled without an account set: %s", body)
+	}
+	m.DemoEmail, m.DemoPassword = "demo@example.org", `Demo-"pass"<1>`
+	_, body := openPage(t, b, srv, "/signin")
+	if !strings.Contains(body, `value="demo@example.org"`) || !strings.Contains(body, `value="Demo-&#34;pass&#34;&lt;1&gt;"`) {
+		t.Errorf("sign-in page not filled: %s", body)
+	}
+
+	ctx := context.Background()
+	ann, _ := st.CreateUser(ctx, "demo@example.org", false)
+	hash, _ := password.Hash("a long password 1")
+	st.SetPassword(ctx, ann.Subject, hash)
+	if c, out := signinPost(t, b, srv, "/api/v1/signin", checked(t, srv, map[string]any{"email": "demo@example.org", "password": "a long password 1"})); c != 200 {
+		t.Fatalf("signing in: %d %v", c, out)
+	}
+	if _, body := openPage(t, b, srv, "/signin?fresh=1"); !strings.Contains(body, `id="password"`) || strings.Contains(body, "Demo-") {
+		t.Errorf("the confirming page: %s", body)
 	}
 }

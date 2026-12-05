@@ -27,8 +27,8 @@
   {{else if eq .P.Mode "signin"}}
   <h1 id="signin-title" data-device="{{.T.deviceButton}}">{{.T.title}}</h1>
   <form id="signin" novalidate>
-    <label>{{.T.email}}<input id="email" type="email" autocomplete="username" required autofocus></label>
-    <label>{{.T.password}}<input id="password" type="password" autocomplete="current-password" required></label>
+    <label>{{.T.email}}<input id="email" type="email" autocomplete="username" required autofocus{{with .P.DemoEmail}} value="{{.}}"{{end}}></label>
+    <label>{{.T.password}}<input id="password" type="password" autocomplete="current-password" required{{with .P.DemoPassword}} value="{{.}}"{{end}}></label>
     <button class="primary" type="submit">{{.T.signIn}}</button>
     <p class="links">{{if .P.Mail}}<a href="/reset">{{.T.forgot}}</a>{{else}}<span class="muted">{{.T.askAdmin}}</span>{{end}}</p>
   </form>

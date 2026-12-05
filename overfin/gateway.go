@@ -201,6 +201,9 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		managed = &api.Managed{Sessions: sessions, Store: db, Provisioner: prov, CodeKey: k.EmailLink, DeviceKey: k.Device,
 			Proof: sh.proof, Mail: sh.mailer, Emails: sh.emails, SiteURL: siteURL(cfg),
 			LoginLifetime: 30 * 24 * time.Hour, FreshFor: 5 * time.Minute, Logger: logger}
+		if cfg.Site.Demo {
+			managed.DemoEmail, managed.DemoPassword = cfg.Site.DemoEmail, cfg.Site.DemoPassword
+		}
 		sessions.StepUpURL, sessions.FreshFor, sessions.SignIn = api.StepUpPath, managed.FreshFor, managed
 		signIn = append(signIn, managed)
 		identityMiddleware = func(h http.Handler) http.Handler { return ids.Middleware(managed.Middleware(h)) }
@@ -912,8 +915,8 @@ func restartOnly(old, new *config.Config) []string {
 	if old.HTTPS != new.HTTPS || old.Site.URL != new.Site.URL {
 		changed = append(changed, "https, site.url")
 	}
-	if old.Site.Demo != new.Site.Demo {
-		changed = append(changed, "site.demo")
+	if old.Site.Demo != new.Site.Demo || old.Site.DemoEmail != new.Site.DemoEmail || old.Site.DemoPassword != new.Site.DemoPassword {
+		changed = append(changed, "site.demo, site.demo_email, site.demo_password")
 	}
 	if old.Connector != new.Connector || old.Secrets.ConnectorToken != new.Secrets.ConnectorToken {
 		changed = append(changed, "connector")

@@ -357,6 +357,11 @@ type Site struct {
 	// devices out; the wishlist is offered, its wishes going nowhere.
 	// Restart to change it.
 	Demo bool `toml:"demo"`
+	// DemoEmail and DemoPassword fill the sign-in page's fields in demo
+	// mode: the shared account's, so visitors just sign in. Ignored
+	// without Demo. Restart to change them.
+	DemoEmail    string `toml:"demo_email"`
+	DemoPassword string `toml:"demo_password"`
 }
 
 // DefaultCSP is the site's Content-Security-Policy unless the operator sets

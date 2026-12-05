@@ -63,7 +63,9 @@ new password and ends that account's other logins (with Docker:
 an account, change its language, add, change or remove profiles or their
 PINs, or sign other devices out; the site shows those greyed out. The
 wishlist is shown, wishes going nowhere. You still set passwords from the
-panel or with `-set-password`.
+panel or with `-set-password`. With `demo_email` and `demo_password` in
+`[site]`, the shared account's, the sign-in page comes with both filled
+in: visitors just sign in. Without `demo = true`, they're ignored.
 
 ## Signing a TV in with a code
 

@@ -98,6 +98,10 @@ type Managed struct {
 	LoginLifetime time.Duration
 	FreshFor      time.Duration
 	Logger        *slog.Logger
+	// DemoEmail and DemoPassword fill the sign-in page's fields: a public
+	// demo's shared account (site.demo_email, site.demo_password, set in
+	// demo mode only).
+	DemoEmail, DemoPassword string
 
 	once     sync.Once
 	byIP     *windowLimiter
@@ -304,6 +308,9 @@ func (m *Managed) signinPage(w http.ResponseWriter, r *http.Request) {
 	case u != nil && u.Confirmed:
 		http.Redirect(w, r, p.Return, http.StatusSeeOther) // already signed in
 		return
+	}
+	if p.Mode == "signin" {
+		p.DemoEmail, p.DemoPassword = m.DemoEmail, m.DemoPassword
 	}
 	p.Rules = m.rules(r.Context())
 	renderPage(w, r, m.Store, m.Logger, p)
