@@ -971,6 +971,17 @@ nothing beyond what that needs.
   TMDB data is fetched again only after `TitlesFresh` (120 days), so an
   episode that arrives with a placeholder name ("Episode 1") keeps it
   until then (seen with Bad Monkey S2E1, fetched 2026-11-07).
+- **Seek-bar previews by count, not by seconds.** Today a file gets one
+  preview every 10 seconds whatever its length: a 3-hour film about
+  1,080, more than a seek bar has pixels to pick them by, and a 2-minute
+  short 12, far apart. Instead, a number of previews per title, with at
+  most so many per minute. Each set already carries its own interval
+  (`intervalMs`), which overfin-web's seek bar reads. To settle:
+  - the count per title and the limit per minute;
+  - previews are read from keyframes only (`-skip_frame nokey`), and
+    many files have one every 2 to 10 seconds: a limit closer than that
+    repeats the same picture, unless short titles are decoded in full;
+  - existing previews are made again at the new spacing.
 
 ## Companion projects
 
