@@ -44,9 +44,9 @@ type Keeper struct {
 	// Hardware are ffmpeg's options for the GPU the operator chose, asked
 	// at each pass (HardwareFor); nil decodes on the processor.
 	Hardware func(ctx context.Context) []string
-	// Made, if set, is told when sets were made or taken over (each
-	// hundred, and at a pass's end): the copy index puts their layouts on
-	// its copies, which players read.
+	// Made, if set, is told when sets were made or taken over (the first
+	// at once, then at most every tellEvery, and at a pass's end): the
+	// copy index puts their layouts on its copies, which players read.
 	Made   func()
 	Every  time.Duration
 	Logger *slog.Logger
@@ -200,6 +200,8 @@ func (k *Keeper) pass(ctx context.Context) error {
 		return ra - rb
 	})
 	made := 0
+	var told time.Time // when Made was last told, during this pass
+	untold := false    // sets made since
 	for _, t := range queue {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -228,17 +230,30 @@ func (k *Keeper) pass(ctx context.Context) error {
 			continue
 		}
 		made++
+		untold = true
 		if made%100 == 0 {
 			k.Logger.Info("seek-bar previews made", "files", made, "of", len(queue))
+		}
+		// Each set reaches players soon after it's made, not at the
+		// pass's end, hours later on a library being started; a pass
+		// making sets every few seconds (a GPU) doesn't start a copy
+		// index pass for each.
+		if now := k.clock(); told.IsZero() || now.Sub(told) >= tellEvery {
+			told, untold = now, false
 			k.made()
 		}
 	}
 	if made > 0 {
 		k.Logger.Info("seek-bar previews made", "files", made)
+	}
+	if untold {
 		k.made()
 	}
 	return nil
 }
+
+// tellEvery is how often, at most, a pass tells Made of the sets it made.
+const tellEvery = time.Minute
 
 // made tells Made, if set.
 func (k *Keeper) made() {

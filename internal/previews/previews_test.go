@@ -219,8 +219,21 @@ func TestKeeperPass(t *testing.T) {
 		Every: time.Hour, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		On:    func(context.Context) (bool, error) { return on, nil },
 		Maker: Maker{FFmpeg: ff, Busy: func() bool { return false }}, now: func() time.Time { return now }}
-	told := 0
-	k.Made = func() { told++ }
+	// Made is told of the first set at once, while the pass goes on to
+	// the next file, then at the pass's end of the rest (the clock not
+	// moving: less than tellEvery between them).
+	told, setsWhenFirstTold := 0, -1
+	k.Made = func() {
+		told++
+		if told == 1 {
+			setsWhenFirstTold = 0
+			for _, id := range []string{old, "11111111111111111111111111111111"} {
+				if _, _, ok := k.ForVersion(ctx, id, id); ok {
+					setsWhenFirstTold++
+				}
+			}
+		}
+	}
 
 	// Off: nothing is made.
 	if err := k.pass(ctx); err != nil {
@@ -242,9 +255,10 @@ func TestKeeperPass(t *testing.T) {
 	if !ok || set.Count < 2 {
 		t.Fatalf("not made: %+v %v", set, ok)
 	}
-	// The copy index is told, so players get them now.
-	if told == 0 {
-		t.Error("not told of sets made")
+	// The copy index is told, so players get them now: of the first
+	// set before the second is made, of the second at the end.
+	if told != 2 || setsWhenFirstTold != 1 {
+		t.Errorf("told %d times, the first with %d sets made", told, setsWhenFirstTold)
 	}
 	fpOld, _, ok := k.ForVersion(ctx, old, old)
 	if !ok {
