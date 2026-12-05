@@ -505,6 +505,39 @@ func TestFFmpegMakerRestartsAtOnce(t *testing.T) {
 	}
 }
 
+// A delivery started far in (a resume, an audio switch) isn't paused as
+// far ahead of its player before anything is asked: the init segment is
+// asked first, and waits for the run's first segment.
+func TestFFmpegMakerStartFarInIsntPaused(t *testing.T) {
+	m, o := ffmpegSetup(t)
+	ff, pids := fakeFFmpeg(t)
+	m.FFmpeg = ff
+	var kf []int64
+	for ms := int64(0); ms < 20000; ms += 400 {
+		kf = append(kf, ms)
+	}
+	m.Keyframes = func(context.Context, string) ([]int64, bool, error) { return kf, true, nil }
+	o.Video = &VideoOrder{Copy: true}
+	o.StartMs = 16000 // segment 40 of 50: past pauseAhead
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+	time.Sleep(2500 * time.Millisecond) // the watchdog's ticks
+	live := alive(t, pids)
+	if len(live) != 1 {
+		t.Fatalf("runs: %v", live)
+	}
+	st, err := os.ReadFile("/proc/" + live[0] + "/stat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(st), ") T ") {
+		t.Fatal("the run was paused before anything was asked")
+	}
+}
+
 // A paused run whose restart fails leaves no process to resume: the next
 // request is refused, not a crash.
 func TestFFmpegMakerPausedRestartFails(t *testing.T) {

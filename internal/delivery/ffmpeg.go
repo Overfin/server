@@ -184,6 +184,9 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 			first = i
 		}
 	}
+	// The player asks from there: until it does (the init segment comes
+	// first), the run isn't taken as far ahead of it and paused.
+	d.asked = first
 	d.mu.Lock()
 	err = d.run(first)
 	d.mu.Unlock()
