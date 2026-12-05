@@ -1,0 +1,325 @@
+package subtitles
+
+import (
+	"encoding/binary"
+	"errors"
+	"io"
+	"slices"
+)
+
+// An MP4 file's keyframes are in its header (moov): the sync samples
+// (stss) of its first video track, timed by its sample tables (stts, the
+// decode times; ctts, the shown times) and its edit list (elst), as
+// ffmpeg's mov demuxer times them. Reading them costs the file's top-level
+// box headers and its moov, about 2 MB for an episode, never its media.
+
+// maxMoov is the largest moov read: the tables of a long film with a
+// keyframe a second take far less.
+const maxMoov = 64 << 20
+
+// isMP4 says whether the file starts with an MP4 or QuickTime box.
+func isMP4(r io.ReaderAt) bool {
+	var b [8]byte
+	if _, err := r.ReadAt(b[:], 0); err != nil {
+		return false
+	}
+	switch string(b[4:]) {
+	case "ftyp", "moov", "free", "skip", "wide", "mdat":
+		return true
+	}
+	return false
+}
+
+// mp4Keyframes reads the keyframes of an MP4 file, in milliseconds from its
+// start, sorted. A fragmented file (its samples in moof boxes, none in its
+// moov) has none here.
+func mp4Keyframes(r io.ReaderAt, size int64) ([]int64, error) {
+	moov, err := mp4Moov(r, size)
+	if err != nil {
+		return nil, err
+	}
+	var movieScale uint32
+	var out []int64
+	err = eachBox(moov, func(kind string, body []byte) error {
+		switch kind {
+		case "mvhd":
+			movieScale = mvhdScale(body)
+		case "mvex":
+			return errNotRead
+		case "trak":
+			if out != nil {
+				return nil
+			}
+			times, err := trakKeyframes(body, movieScale)
+			if err != nil {
+				return err
+			}
+			out = times
+		}
+		return nil
+	})
+	if err != nil || len(out) == 0 {
+		return nil, errNotRead
+	}
+	return out, nil
+}
+
+// mp4Moov reads the file's moov, wherever it is among its top-level boxes.
+func mp4Moov(r io.ReaderAt, size int64) ([]byte, error) {
+	var head [16]byte
+	for pos := int64(0); pos+8 <= size; {
+		if _, err := r.ReadAt(head[:8], pos); err != nil {
+			return nil, err
+		}
+		n, hdr := int64(binary.BigEndian.Uint32(head[:4])), int64(8)
+		kind := string(head[4:8])
+		switch n {
+		case 0:
+			n = size - pos
+		case 1:
+			if _, err := r.ReadAt(head[8:16], pos+8); err != nil {
+				return nil, err
+			}
+			n, hdr = int64(binary.BigEndian.Uint64(head[8:16])), 16
+		}
+		if n < hdr || n > size-pos {
+			return nil, errNotRead
+		}
+		switch kind {
+		case "moof":
+			return nil, errNotRead
+		case "moov":
+			if n-hdr > maxMoov {
+				return nil, errNotRead
+			}
+			moov := make([]byte, n-hdr)
+			if _, err := r.ReadAt(moov, pos+hdr); err != nil && !errors.Is(err, io.EOF) {
+				return nil, err
+			}
+			return moov, nil
+		}
+		pos += n
+	}
+	return nil, errNotRead
+}
+
+// eachBox calls fn with each box in b, its type and its body.
+func eachBox(b []byte, fn func(kind string, body []byte) error) error {
+	for len(b) >= 8 {
+		n, hdr := uint64(binary.BigEndian.Uint32(b)), uint64(8)
+		kind := string(b[4:8])
+		switch n {
+		case 0:
+			n = uint64(len(b))
+		case 1:
+			if len(b) < 16 {
+				return errNotRead
+			}
+			n, hdr = binary.BigEndian.Uint64(b[8:16]), 16
+		}
+		if n < hdr || n > uint64(len(b)) {
+			return errNotRead
+		}
+		if err := fn(kind, b[hdr:n]); err != nil {
+			return err
+		}
+		b = b[n:]
+	}
+	return nil
+}
+
+// child is the body of the box of that path under b; nil when there's none.
+func child(b []byte, path ...string) []byte {
+	for _, want := range path {
+		var found []byte
+		_ = eachBox(b, func(kind string, body []byte) error {
+			if kind == want && found == nil {
+				found = body
+			}
+			return nil
+		})
+		if found == nil {
+			return nil
+		}
+		b = found
+	}
+	return b
+}
+
+// mvhdScale is the movie's timescale (the edit list's durations are in it).
+func mvhdScale(b []byte) uint32 {
+	if len(b) < 1 {
+		return 0
+	}
+	if b[0] == 1 {
+		if len(b) < 24 {
+			return 0
+		}
+		return binary.BigEndian.Uint32(b[20:24])
+	}
+	if len(b) < 16 {
+		return 0
+	}
+	return binary.BigEndian.Uint32(b[12:16])
+}
+
+// trakKeyframes is the trak's keyframes when it's a video track with
+// several samples and a table of its sync samples; nil, no error, for
+// another track.
+func trakKeyframes(trak []byte, movieScale uint32) ([]int64, error) {
+	hdlr := child(trak, "mdia", "hdlr")
+	if len(hdlr) < 12 || string(hdlr[8:12]) != "vide" {
+		return nil, nil
+	}
+	mdhd := child(trak, "mdia", "mdhd")
+	scale := mvhdScale(mdhd) // mdhd's timescale sits where mvhd's does
+	stbl := child(trak, "mdia", "minf", "stbl")
+	stts, stss := fullBox(child(stbl, "stts")), fullBox(child(stbl, "stss"))
+	if scale == 0 || stts == nil || stss == nil {
+		// Without stss every sample is a keyframe (a picture, or an
+		// intra-only codec): not a stream to cut at its keyframes.
+		return nil, nil
+	}
+	syncs, err := table(stss, 4)
+	if err != nil {
+		return nil, err
+	}
+	if len(syncs) < 2 {
+		return nil, nil
+	}
+	if len(syncs) > maxKeyframes {
+		return nil, errNotRead
+	}
+	runs, err := table(stts, 8)
+	if err != nil {
+		return nil, err
+	}
+	var offsets [][]byte
+	if ctts := fullBox(child(stbl, "ctts")); ctts != nil {
+		if offsets, err = table(ctts, 8); err != nil {
+			return nil, err
+		}
+	}
+	shift := editShift(child(trak, "edts", "elst"), movieScale, scale)
+
+	// Each sync sample's decode time (stts) and shown time (ctts), in
+	// sample order: the sync samples come sorted.
+	out := make([]int64, 0, len(syncs))
+	var sample, dts uint64 = 1, 0
+	run, left := 0, uint64(0)
+	if len(runs) > 0 {
+		left = uint64(binary.BigEndian.Uint32(runs[0]))
+	}
+	off, offLeft := 0, uint64(0)
+	if len(offsets) > 0 {
+		offLeft = uint64(binary.BigEndian.Uint32(offsets[0]))
+	}
+	for _, s := range syncs {
+		want := uint64(binary.BigEndian.Uint32(s))
+		if want < sample {
+			return nil, errNotRead
+		}
+		// Advance through stts and ctts to sample want.
+		for sample < want {
+			for left == 0 {
+				if run++; run >= len(runs) {
+					return nil, errNotRead
+				}
+				left = uint64(binary.BigEndian.Uint32(runs[run]))
+			}
+			step := min(left, want-sample)
+			dts += step * uint64(binary.BigEndian.Uint32(runs[run][4:]))
+			left -= step
+			for n := step; n > 0 && offsets != nil; {
+				for offLeft == 0 {
+					if off++; off >= len(offsets) {
+						return nil, errNotRead
+					}
+					offLeft = uint64(binary.BigEndian.Uint32(offsets[off]))
+				}
+				d := min(offLeft, n)
+				offLeft -= d
+				n -= d
+			}
+			sample += step
+		}
+		pts := int64(dts)
+		if offsets != nil {
+			for offLeft == 0 {
+				if off++; off >= len(offsets) {
+					return nil, errNotRead
+				}
+				offLeft = uint64(binary.BigEndian.Uint32(offsets[off]))
+			}
+			// Signed in version 1, and in practice in version 0 too
+			// (ffmpeg reads it so).
+			pts += int64(int32(binary.BigEndian.Uint32(offsets[off][4:])))
+		}
+		pts += shift
+		if pts < 0 {
+			continue
+		}
+		out = append(out, pts*1000/int64(scale))
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// fullBox is a full box's body past its version and flags; nil for none.
+func fullBox(b []byte) []byte {
+	if len(b) < 4 {
+		return nil
+	}
+	return b[4:]
+}
+
+// table is the entries of a sample table (a count, then entries of size
+// bytes each).
+func table(b []byte, size int) ([][]byte, error) {
+	if len(b) < 4 {
+		return nil, errNotRead
+	}
+	n := uint64(binary.BigEndian.Uint32(b))
+	b = b[4:]
+	if n > uint64(len(b)/size) {
+		return nil, errNotRead
+	}
+	out := make([][]byte, n)
+	for i := range out {
+		out[i] = b[i*size : (i+1)*size]
+	}
+	return out, nil
+}
+
+// editShift is what the edit list adds to the track's times, in its
+// timescale, as ffmpeg's mov demuxer applies it: empty edits first delay
+// the track, then the first edit's media time is where it starts.
+func editShift(elst []byte, movieScale, scale uint32) int64 {
+	if len(elst) < 8 || movieScale == 0 {
+		return 0
+	}
+	version := elst[0]
+	if version > 1 {
+		return 0
+	}
+	entries, err := table(elst[4:], map[byte]int{0: 12, 1: 20}[version])
+	if err != nil {
+		return 0
+	}
+	var shift int64
+	for _, e := range entries {
+		var duration uint64
+		var media int64
+		if version == 1 {
+			duration, media = binary.BigEndian.Uint64(e), int64(binary.BigEndian.Uint64(e[8:]))
+		} else {
+			duration, media = uint64(binary.BigEndian.Uint32(e)), int64(int32(binary.BigEndian.Uint32(e[4:])))
+		}
+		if media == -1 {
+			shift += int64(duration) * int64(scale) / int64(movieScale)
+			continue
+		}
+		return shift - media
+	}
+	return shift
+}
