@@ -4,12 +4,15 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/msfp-io/msfp-go"
 )
 
 // Housekeeping that keeps old credentials from lingering: expired logins
 // and sessions deleted (the live ones kept); a session in use pushed
 // back; with a lost secret key (ForgetSealed), every PIN and login gone,
-// what's left still working.
+// and federation as it was (this server's keys, its peers), what's left
+// still working.
 func TestExpiryAndForgetting(t *testing.T) {
 	ctx := context.Background()
 	st := openTest(t)
@@ -67,9 +70,34 @@ func TestExpiryAndForgetting(t *testing.T) {
 	if err := st.SetPIN(ctx, acc.ID, prof.ID, []byte("pin-hash")); err != nil {
 		t.Fatal(err)
 	}
-	pins, logins, err := st.ForgetSealed(ctx)
-	if err != nil || pins != 1 || logins != 1 {
-		t.Errorf("forgotten: %d PINs, %d logins, %v", pins, logins, err)
+	if err := st.MSFP().Update(ctx, func(tx msfp.Tx) error {
+		if err := tx.PutServer(msfp.ServerRecord{Current: []byte("sealed"), IDsSecret: []byte("sealed"), Address: "https://a.example"}); err != nil {
+			return err
+		}
+		return tx.PutPeer(msfp.PeerRecord{ID: "p1", Key: []byte("k1"), State: msfp.Paired})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetPeerTitles(ctx, "p1", []PeerTitle{{Key: "movie/tmdb/1", Kind: "movie", Library: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	pins, logins, peers, err := st.ForgetSealed(ctx)
+	if err != nil || pins != 1 || logins != 1 || peers != 1 {
+		t.Errorf("forgotten: %d PINs, %d logins, %d peers, %v", pins, logins, peers, err)
+	}
+	if err := st.MSFP().Read(ctx, func(tx msfp.Tx) error {
+		r, err := tx.Server()
+		if r != nil {
+			t.Errorf("the server's record kept: %+v", r)
+		}
+		return err
+	}); err != nil {
+		t.Error(err)
+	}
+	var left int
+	st.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM peers) + (SELECT count(*) FROM peer_titles)`).Scan(&left)
+	if left != 0 {
+		t.Errorf("%d peers and peer titles kept", left)
 	}
 	if p, err := st.Profile(ctx, acc.ID, prof.ID); err != nil || p.HasPIN {
 		t.Errorf("the profile after: %+v %v", p, err)

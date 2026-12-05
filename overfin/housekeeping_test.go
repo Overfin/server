@@ -83,7 +83,7 @@ func TestForgetOldKey(t *testing.T) {
 	if p, _ := db.Profile(ctx, acct.ID, owner.ID); p == nil || p.HasPIN {
 		t.Errorf("the PIN after recovery: %+v", p)
 	}
-	if !strings.Contains(log.String(), "pins=1") {
+	if !strings.Contains(log.String(), "pins=1") || !strings.Contains(log.String(), "peers=0") {
 		t.Errorf("logged: %s", log)
 	}
 	if err := db.CheckKey(ctx, []byte("new check")); err != nil {

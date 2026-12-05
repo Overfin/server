@@ -1098,19 +1098,41 @@ func (s *Store) SetKeyCheck(ctx context.Context, check []byte) error {
 }
 
 // ForgetSealed removes what can't be used after a key change: PINs (keyed
-// with the old key) and logins (their refresh tokens were sealed with it).
-func (s *Store) ForgetSealed(ctx context.Context) (pins, logins int64, err error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE profiles SET pin_hash = NULL, pin_failures = 0,
-		pin_failed_at = NULL, pin_locked_until = NULL WHERE pin_hash IS NOT NULL`)
+// with the old key), logins (their refresh tokens were sealed with it),
+// and federation as it was: this server's keys were sealed with it, and
+// the engine makes new ones at its next start, so peers paired with the
+// old ones go (their titles with them), and so do pairing codes, groups
+// and downloads, sealed with it or made with those peers.
+func (s *Store) ForgetSealed(ctx context.Context) (pins, logins, peers int64, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
-	pins, _ = res.RowsAffected()
-	if res, err = s.db.ExecContext(ctx, `DELETE FROM logins`); err != nil {
-		return pins, 0, err
+	defer tx.Rollback()
+	count := func(query string) (int64, error) {
+		res, err := tx.ExecContext(ctx, query)
+		if err != nil {
+			return 0, err
+		}
+		return res.RowsAffected()
 	}
-	logins, _ = res.RowsAffected()
-	return pins, logins, nil
+	if pins, err = count(`UPDATE profiles SET pin_hash = NULL, pin_failures = 0,
+		pin_failed_at = NULL, pin_locked_until = NULL WHERE pin_hash IS NOT NULL`); err != nil {
+		return 0, 0, 0, err
+	}
+	if logins, err = count(`DELETE FROM logins`); err != nil {
+		return 0, 0, 0, err
+	}
+	if peers, err = count(`DELETE FROM peers`); err != nil {
+		return 0, 0, 0, err
+	}
+	for _, q := range []string{`DELETE FROM msfp_server`, `DELETE FROM pairing_codes`,
+		`DELETE FROM msfp_groups`, `DELETE FROM msfp_downloads`} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return 0, 0, 0, err
+		}
+	}
+	return pins, logins, peers, tx.Commit()
 }
 
 // ---- Account deletion -----------------------------------------------------------------

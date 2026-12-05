@@ -179,7 +179,7 @@ func firstKey(cfg *config.Config, recovering bool, logger *slog.Logger) error {
 	if !errors.Is(err, fs.ErrNotExist) && !recovering {
 		return fmt.Errorf("no secret key: OVERFIN_SECRET_KEY isn't set and %s doesn't exist, but the database "+
 			"does. Restore the key from your backup; if it's lost for good, run overfin -recover-tokens once "+
-			"to make a new one (profiles keep their history; PINs and logins are reset)", config.KeyFile)
+			"to make a new one (profiles keep their history; PINs, logins and federation are reset)", config.KeyFile)
 	}
 	key, err := config.GenerateKey()
 	if err != nil {
@@ -201,7 +201,7 @@ func run(logger *slog.Logger) error {
 	}
 	configPath := flag.String("config", defaultPath, "path to the configuration file")
 	recoverTokens := flag.Bool("recover-tokens", false,
-		"after the secret key was lost: reset PINs and logins, accept the current key, then exit")
+		"after the secret key was lost: reset PINs, logins and federation, accept the current key, then exit")
 	importFlag := flag.Bool("import-people", false,
 		"before moving to managed sign-in: let everyone the identity provider ([connector]) has sign in with their email, keeping their accounts, then exit")
 	passwordFor := flag.String("set-password", "",
@@ -303,7 +303,7 @@ func run(logger *slog.Logger) error {
 	if !*recoverTokens {
 		if err := db.CheckKey(context.Background(), k.Check); errors.Is(err, store.ErrWrongKey) {
 			return fmt.Errorf("%w. Restore the original key; if it's lost for good, run overfin -recover-tokens once "+
-				"with the new key (profiles keep their history; PINs and logins are reset)", err)
+				"with the new key (profiles keep their history; PINs, logins and federation are reset)", err)
 		} else if err != nil {
 			return err
 		}
@@ -1037,17 +1037,18 @@ func purgeExpired(ctx context.Context, db *store.Store, logger *slog.Logger) {
 }
 
 // forgetOldKey ends what the lost secret key sealed and can't be read
-// again (PINs and logins, reset), then makes the current key the
-// database's key.
+// again (PINs and logins, reset; federation, started afresh), then makes
+// the current key the database's key.
 func forgetOldKey(ctx context.Context, logger *slog.Logger, db *store.Store, check []byte) error {
-	pins, logins, err := db.ForgetSealed(ctx)
+	pins, logins, peers, err := db.ForgetSealed(ctx)
 	if err != nil {
 		return err
 	}
 	if err := db.SetKeyCheck(ctx, check); err != nil {
 		return err
 	}
-	logger.Info("recovery: done; PINs cleared and everyone logs in again", "pins", pins, "logins", logins)
+	logger.Info("recovery: done; PINs cleared and everyone logs in again; federation starts afresh, under new keys, and peers pair again",
+		"pins", pins, "logins", logins, "peers", peers)
 	return nil
 }
 
