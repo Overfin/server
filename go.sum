@@ -4,8 +4,8 @@ github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/C0PT3R/reelid v0.2.1 h1:l5wXuu+vVJojAmViOBYnTg3IBYbttIfk2CCKW9hIsBM=
 github.com/C0PT3R/reelid v0.2.1/go.mod h1:7/j1mfppuPq4loT7QulZcpygXHzxRwUbTLo9V/UpUZQ=
-github.com/C0PT3R/reelmark v0.1.0 h1:b8eVSui8BWN21pUBAepfBpHZUuXegVDyREMWXw4KIl0=
-github.com/C0PT3R/reelmark v0.1.0/go.mod h1:wORdyUWCtJ59t45OGJ718f77dBmYjn4695Fds+cYS0A=
+github.com/C0PT3R/reelmark v0.1.1 h1:L+5SWpIs5C6vKIWmeMHG3dze6H0P3X37/ErCp4NIEgc=
+github.com/C0PT3R/reelmark v0.1.1/go.mod h1:wORdyUWCtJ59t45OGJ718f77dBmYjn4695Fds+cYS0A=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50 h1:PlNWJRxu5APSV0pWqfIsZ0qt9OOGHSWfZQ4zvx+WgWs=
