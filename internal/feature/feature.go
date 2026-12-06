@@ -118,9 +118,6 @@ type Backend interface {
 	// Titles returns the titles among ids this profile can see, in no
 	// particular order; the others are left out.
 	Titles(ctx context.Context, ids []string) ([]Title, error)
-	// TitleOfItem is the title ID of a library item ("item_…"), for data
-	// kept before titles had IDs of their own; "" when it's unknown.
-	TitleOfItem(ctx context.Context, itemID string) (string, error)
 }
 
 // Forgetter is implemented by a module that keeps data about profiles or

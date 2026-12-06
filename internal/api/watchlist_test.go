@@ -62,14 +62,6 @@ func TestWatchlistModule(t *testing.T) {
 	if code, _ := put(t, srv, "PUT", "/api/v1/me/watchlist/item_"+fmt.Sprintf("%032x", 1), ""); code != 404 {
 		t.Errorf("a library item on the watchlist: %d", code)
 	}
-	// An entry kept before titles (a library item) becomes its title.
-	if _, err := dbs["watchlist"].Exec(`INSERT INTO watchlist (profile_id, item_id, added_at) VALUES (?, ?, 1)`,
-		ownerID(t, srv), "item_"+fmt.Sprintf("%032x", 1)); err != nil {
-		t.Fatal(err)
-	}
-	if code, body := getAs(t, srv, subject, "/api/v1/me/watchlist"); code != 200 || !strings.Contains(body, movie1) || strings.Contains(body, "item_") {
-		t.Errorf("an old entry: %d %s", code, body)
-	}
 	if code, _ := put(t, srv, "PUT", "/api/v1/me/watchlist/garbage", ""); code != 404 {
 		t.Errorf("a malformed ID: %d", code)
 	}

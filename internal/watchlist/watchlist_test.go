@@ -9,8 +9,7 @@ import (
 	"github.com/overfin/server/internal/store"
 )
 
-// The valuation reads every profile's watchlist titles, and only titles:
-// entries still kept as library items aren't titles yet.
+// The valuation reads every profile's watchlist titles, and only titles.
 func TestInterests(t *testing.T) {
 	ctx := context.Background()
 	f := Feature{}

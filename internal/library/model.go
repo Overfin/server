@@ -17,12 +17,9 @@ const maxName = 300
 
 // ---- IDs --------------------------------------------------------------------
 
-// ID prefixes for library objects. They wrap the index's IDs, so no
+// LibraryPrefix starts a library's ID. It wraps the index's ID, so no
 // mapping table is needed (and none can drift).
-const (
-	ItemPrefix    = "item_"
-	LibraryPrefix = "lib_"
-)
+const LibraryPrefix = "lib_"
 
 var hex32 = regexp.MustCompile(`^[0-9a-f]{32}$`)
 

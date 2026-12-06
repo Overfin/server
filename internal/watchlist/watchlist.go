@@ -54,7 +54,7 @@ func (Feature) Setup(h feature.Host) error {
 }
 
 // Interests lists every profile's watchlist titles, for the title
-// valuation; entries not yet turned into titles are left out.
+// valuation; an entry that isn't a title ID is left out.
 func (Feature) Interests(ctx context.Context, db *sql.DB) ([]feature.Interest, error) {
 	rows, err := db.QueryContext(ctx, `SELECT profile_id, item_id FROM watchlist WHERE item_id LIKE 'title\_%' ESCAPE '\'`)
 	if err != nil {
@@ -108,13 +108,8 @@ type handlers struct {
 // watchable are the kinds of titles one watches.
 var watchable = map[string]bool{"movie": true, "series": true, "season": true, "episode": true, "other": true}
 
-// ids lists a profile's watchlist, most recently added first. Entries kept
-// before titles had IDs of their own (library items) become their titles
-// here, once.
+// ids lists a profile's watchlist, most recently added first.
 func ids(ctx context.Context, db *sql.DB, c *feature.Caller) ([]string, error) {
-	if err := toTitles(ctx, db, c); err != nil {
-		return nil, err
-	}
 	profileID := c.ProfileID
 	rows, err := db.QueryContext(ctx, `SELECT item_id FROM watchlist WHERE profile_id = ? ORDER BY added_at DESC, rowid DESC`, profileID)
 	if err != nil {
@@ -130,48 +125,6 @@ func ids(ctx context.Context, db *sql.DB, c *feature.Caller) ([]string, error) {
 		out = append(out, id)
 	}
 	return out, rows.Err()
-}
-
-// toTitles turns a profile's entries that are library items into their
-// titles; one whose title is already on the list goes. One whose title
-// isn't known now (not identified yet, a doubt waiting in Identification,
-// not indexed again yet) is kept, not listed, and tried again next time:
-// what isn't known now may be soon, and an entry deleted is lost for good.
-func toTitles(ctx context.Context, db *sql.DB, c *feature.Caller) error {
-	rows, err := db.QueryContext(ctx, `SELECT item_id FROM watchlist WHERE profile_id = ? AND item_id LIKE 'item\_%' ESCAPE '\'`, c.ProfileID)
-	if err != nil {
-		return err
-	}
-	var old []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		old = append(old, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, id := range old {
-		title, err := c.Backend.TitleOfItem(ctx, id)
-		if err != nil {
-			return err
-		}
-		if title == "" {
-			continue
-		}
-		if _, err := db.ExecContext(ctx, `UPDATE OR IGNORE watchlist SET item_id = ? WHERE profile_id = ? AND item_id = ?`,
-			title, c.ProfileID, id); err != nil {
-			return err
-		}
-		if _, err := db.ExecContext(ctx, `DELETE FROM watchlist WHERE profile_id = ? AND item_id = ?`, c.ProfileID, id); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // items reads the watchlist's titles through the backend as the caller, in

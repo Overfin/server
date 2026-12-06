@@ -14,7 +14,6 @@ import (
 	"github.com/overfin/server/internal/creation"
 	"github.com/overfin/server/internal/feature"
 	"github.com/overfin/server/internal/identity"
-	"github.com/overfin/server/internal/library"
 	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/store"
@@ -161,18 +160,6 @@ func (b profileBackend) Titles(ctx context.Context, ids []string) ([]feature.Tit
 		}
 	}
 	return out, nil
-}
-
-func (b profileBackend) TitleOfItem(ctx context.Context, itemID string) (string, error) {
-	id, ok := library.Unwrap(library.ItemPrefix, itemID)
-	if !ok {
-		return "", nil
-	}
-	keys, err := b.l.Provisioner.Store.TitleKeys(ctx, []string{id})
-	if err != nil {
-		return "", err
-	}
-	return titleID(keys[id]), nil
 }
 
 // Export asks the module, if it holds data about profiles, for this
