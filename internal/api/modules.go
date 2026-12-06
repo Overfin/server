@@ -14,8 +14,8 @@ import (
 	"github.com/overfin/server/internal/creation"
 	"github.com/overfin/server/internal/feature"
 	"github.com/overfin/server/internal/identity"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/provision"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -44,14 +44,14 @@ type Mount struct {
 
 func (m Mount) Name() string { return m.Module.Info().Name }
 
-func (m Mount) Register(r *plugin.Registrar) error {
+func (m Mount) Register(r *routes.Registrar) error {
 	return m.Module.Setup(&host{mount: m, reg: r})
 }
 
 // host is the core's side of feature.Host.
 type host struct {
 	mount Mount
-	reg   *plugin.Registrar
+	reg   *routes.Registrar
 }
 
 func (h *host) DB() *sql.DB { return h.mount.DB }

@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -21,7 +21,7 @@ type Info struct {
 
 func (Info) Name() string { return "info" }
 
-func (i Info) Register(r *plugin.Registrar) error {
+func (i Info) Register(r *routes.Registrar) error {
 	return r.HandlePublic("GET /api/v1/info", http.HandlerFunc(i.get))
 }
 

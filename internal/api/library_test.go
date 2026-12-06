@@ -37,11 +37,11 @@ import (
 	"github.com/overfin/server/internal/oidc"
 	"github.com/overfin/server/internal/pin"
 	"github.com/overfin/server/internal/playback"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/previews"
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/proof"
 	"github.com/overfin/server/internal/provision"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/server"
 	"github.com/overfin/server/internal/site"
@@ -217,7 +217,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 	// loggedInAgain.
 	sessions := &api.Sessions{Provisioner: prov, Store: st, Logger: logger, Lifetime: time.Hour,
 		StepUpURL: api.StepUpPath, FreshFor: 5 * time.Minute}
-	extra := []plugin.Plugin{}
+	extra := []routes.Set{}
 	identify := identitytest.Middleware
 	if o.provider != nil {
 		auth := &api.Auth{Sessions: sessions, Store: st, Provisioner: prov, Provider: o.provider,
@@ -344,7 +344,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 	if managed != nil {
 		managed.Mounts = mounts
 	}
-	plugins := append([]plugin.Plugin{lib, pb, api.Stream{Playback: pb},
+	sets := append([]routes.Set{lib, pb, api.Stream{Playback: pb},
 		api.Account{Sessions: sessions, Provisioner: prov, Logger: logger, PINs: checker, Mounts: mounts, AskFirst: managed != nil},
 		api.Profiles{Sessions: sessions, Provisioner: prov, Store: st, LogoutURL: "/sign-out", Logger: logger,
 			PINs: checker, EndPlaybacks: pb.EndWhere},
@@ -360,10 +360,10 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 		}
 	}
 	if fed != nil {
-		plugins = append(plugins, fedCalls{fed})
+		sets = append(sets, fedCalls{fed})
 	}
 	// Tests come from any address they name (the gateway gives it).
-	h, err := server.New(logger, func(h http.Handler) http.Handler { return identitytest.ClientAddr(identify(h)) }, siteHandler, plugins...)
+	h, err := server.New(logger, func(h http.Handler) http.Handler { return identitytest.ClientAddr(identify(h)) }, siteHandler, sets...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -850,7 +850,7 @@ type fedCalls struct{ engine *msfp.Engine }
 
 func (fedCalls) Name() string { return "federation" }
 
-func (f fedCalls) Register(r *plugin.Registrar) error {
+func (f fedCalls) Register(r *routes.Registrar) error {
 	for _, call := range []string{"pair", "hello", "rotate", "revoke", "libraries", "titles", "play", "progress", "stop", "previews"} {
 		if err := r.HandlePublic("POST /api/v1/federation/"+call, f.engine.FederationHandler()); err != nil {
 			return err

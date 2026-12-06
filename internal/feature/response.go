@@ -16,12 +16,12 @@ type Title = library.TitleSummary
 
 // ErrNotFound: the title doesn't exist, or this profile may not see it. The
 // two are never told apart.
-var ErrNotFound = errors.New("module: not found")
+var ErrNotFound = errors.New("feature: not found")
 
 // ProblemType is a stable error name, such as "not-found".
 type ProblemType = problem.Type
 
-// The problem types modules answer with most. Clients branch on them.
+// The problem types features answer with most. Clients branch on them.
 const (
 	NotFound       ProblemType = problem.NotFound
 	InvalidRequest ProblemType = problem.InvalidRequest

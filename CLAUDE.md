@@ -7,7 +7,7 @@ limits); apps, official or not, use only its public API. MIT, public.
 
 ## Non-negotiable
 - Follow every rule in SECURITY.md. Never add a passthrough or catch-all route;
-  routes go through `plugin.Registrar`, which enforces this.
+  routes go through `routes.Registrar`, which enforces this.
 - Never copy or port code from other projects (other media servers, their clients, etc.).
   Build from the specs (TMDB's API, MSFP, ffmpeg's) and official docs.
 - Standard library first. Any new dependency needs a stated reason.
@@ -55,7 +55,7 @@ limits); apps, official or not, use only its public API. MIT, public.
 - `frontend/`: the control panel and the setup page (Svelte), built into
   `internal/admin/dist`
 - `internal/server`: HTTP handler, middleware
-- `internal/plugin`: plugin interface and the route registrar
+- `internal/routes`: route sets and the route registrar
 - `api/`: the specifications: `openapi.yaml` (the API, checked against the
   routes by `internal/sourcecheck`) and `apps.yaml` (the apps API)
 - `sdk/js`: the JavaScript SDK (overfin-web carries a copy)

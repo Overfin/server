@@ -17,9 +17,9 @@ import (
 	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/pin"
 	"github.com/overfin/server/internal/playback"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/provision"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/textclean"
 )
@@ -51,7 +51,7 @@ type Profiles struct {
 
 func (Profiles) Name() string { return "profiles" }
 
-func (p Profiles) Register(r *plugin.Registrar) error {
+func (p Profiles) Register(r *routes.Registrar) error {
 	for pattern, h := range map[string]http.HandlerFunc{
 		"GET /api/v1/profiles":                p.list,
 		"POST /api/v1/profiles":               p.create,

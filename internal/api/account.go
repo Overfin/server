@@ -1,4 +1,4 @@
-// Package api holds Overfin's HTTP endpoints, grouped as plugins.
+// Package api holds Overfin's HTTP endpoints, grouped as route sets.
 package api
 
 import (
@@ -16,9 +16,9 @@ import (
 	"github.com/overfin/server/internal/library"
 	"github.com/overfin/server/internal/pin"
 	"github.com/overfin/server/internal/playback"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/provision"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -53,7 +53,7 @@ type Offers struct {
 
 func (Account) Name() string { return "account" }
 
-func (a Account) Register(r *plugin.Registrar) error {
+func (a Account) Register(r *routes.Registrar) error {
 	if err := r.HandleFunc("GET /api/v1/me", a.me); err != nil {
 		return err
 	}

@@ -11,7 +11,7 @@ import (
 
 	"github.com/overfin/server/internal/identity"
 	"github.com/overfin/server/internal/identity/identitytest"
-	"github.com/overfin/server/internal/plugin"
+	"github.com/overfin/server/internal/routes"
 )
 
 // The test server's client connects from 127.0.0.1, which these tests treat
@@ -21,7 +21,7 @@ type whoami struct{}
 
 func (whoami) Name() string { return "test" }
 
-func (whoami) Register(r *plugin.Registrar) error {
+func (whoami) Register(r *routes.Registrar) error {
 	return r.HandleFunc("GET /api/v1/whoami", func(w http.ResponseWriter, req *http.Request) {
 		id, _ := identity.FromContext(req.Context())
 		_, _ = w.Write([]byte(id.Subject))

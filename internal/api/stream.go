@@ -15,8 +15,8 @@ import (
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/delivery"
 	"github.com/overfin/server/internal/playback"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/subtitles"
 )
 
@@ -35,7 +35,7 @@ func (Stream) Name() string { return "stream" }
 // the session that started it (whose cookie never goes along from another
 // site); one a paired server's viewer plays, for that server only, never
 // for a browser (rule 46).
-func (s Stream) Register(r *plugin.Registrar) error {
+func (s Stream) Register(r *routes.Registrar) error {
 	for pattern, h := range map[string]http.HandlerFunc{
 		"GET /api/v1/stream/{ticket}/{name}":                   s.serve,
 		"GET /api/v1/stream/{ticket}/subtitles/{track}/{part}": s.subtitles,

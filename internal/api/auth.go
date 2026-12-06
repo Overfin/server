@@ -18,9 +18,9 @@ import (
 	"github.com/overfin/server/internal/cookie"
 	"github.com/overfin/server/internal/identity"
 	"github.com/overfin/server/internal/oidc"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/provision"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -106,7 +106,7 @@ const (
 
 func (*Auth) Name() string { return "auth" }
 
-func (a *Auth) Register(r *plugin.Registrar) error {
+func (a *Auth) Register(r *routes.Registrar) error {
 	if err := r.HandleFunc("GET "+StepUpPath, a.startStepUp); err != nil {
 		return err
 	}

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/overfin/server/internal/library"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -28,7 +28,7 @@ type Wishes struct {
 
 func (Wishes) Name() string { return "wishes" }
 
-func (wl Wishes) Register(r *plugin.Registrar) error {
+func (wl Wishes) Register(r *routes.Registrar) error {
 	for pattern, h := range map[string]http.HandlerFunc{
 		"GET /api/v1/me/wishlist":           wl.list,
 		"PUT /api/v1/me/wishlist":           wl.order,

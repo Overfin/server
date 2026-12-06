@@ -1,10 +1,10 @@
 package feature
 
-// Setting is one of a module's settings, shown with the module in the
+// Setting is one of a feature's settings, shown with the feature in the
 // control panel and changed there, live, like the core's own. When it
-// changes, the module is set up again with the new value.
+// changes, the feature is set up again with the new value.
 type Setting struct {
-	// Key names it within the module: lowercase letters, digits and
+	// Key names it within the feature: lowercase letters, digits and
 	// dashes.
 	Key string
 	// Label and Hint are shown in the control panel.

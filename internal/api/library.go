@@ -18,10 +18,10 @@ import (
 	"github.com/overfin/server/internal/delivery"
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/library"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/previews"
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/provision"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -64,7 +64,7 @@ type Library struct {
 
 func (Library) Name() string { return "library" }
 
-func (l Library) Register(r *plugin.Registrar) error {
+func (l Library) Register(r *routes.Registrar) error {
 	for pattern, h := range map[string]http.HandlerFunc{
 		"GET /api/v1/libraries":   l.libraries,
 		"GET /api/v1/genres":      l.genres,

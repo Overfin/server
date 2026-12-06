@@ -11,9 +11,9 @@ import (
 	"github.com/overfin/server/internal/cookie"
 	"github.com/overfin/server/internal/identity"
 	"github.com/overfin/server/internal/lang"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/provision"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -48,7 +48,7 @@ type Sessions struct {
 // SignIn is Overfin's own sign-in: through an identity provider (Auth) or
 // by itself (Managed).
 type SignIn interface {
-	plugin.Plugin
+	routes.Set
 	// Middleware sets the identity from the login cookie.
 	Middleware(next http.Handler) http.Handler
 	// Admit lets a request for the site's pages through when the visitor

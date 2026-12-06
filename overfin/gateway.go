@@ -36,11 +36,11 @@ import (
 	"github.com/overfin/server/internal/oidc"
 	"github.com/overfin/server/internal/pin"
 	"github.com/overfin/server/internal/playback"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/previews"
 	"github.com/overfin/server/internal/proof"
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/ratings"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/server"
 	"github.com/overfin/server/internal/site"
 	"github.com/overfin/server/internal/store"
@@ -173,7 +173,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	checker := &pin.Checker{Key: k.PIN, Store: db, MaxFailures: cfg.Limits.PINAttempts}
 	identityMiddleware := ids.Middleware
 	// Overfin's own sign-in, and step-up, when it has them.
-	var signIn []plugin.Plugin
+	var signIn []routes.Set
 	if o := cfg.OIDC; o.Enabled() {
 		// Only in oidc mode: the others refuse [oidc].
 		needGroups := cfg.Identity.RequiredGroup != ""
@@ -255,7 +255,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		managed.Mounts = mounts // newcomers' invitations
 		b.managed = managed
 	}
-	plugins := []plugin.Plugin{
+	sets := []routes.Set{
 		api.Account{Sessions: sessions, Provisioner: prov, Logger: logger, Mounts: mounts,
 			Images: sh.images, PINs: checker,
 			// With Overfin's own sign-in, newcomers name their profile first.
@@ -270,23 +270,23 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		api.Pages{Proof: sh.proof},
 		api.Invitations{Mounts: mounts, Managed: managed, Store: db, Logger: logger},
 	}
-	plugins = append(plugins, signIn...)
+	sets = append(sets, signIn...)
 	// Federation: its routes answer paired servers only, and a server using
 	// a live code; with neither, everything is a plain 404.
 	if eng := sh.federation(cfg); eng != nil {
-		plugins = append(plugins, fedRoutes{engine: eng})
+		sets = append(sets, fedRoutes{engine: eng})
 	}
-	plugins = append(plugins, lib, pb, api.Stream{Playback: pb})
+	sets = append(sets, lib, pb, api.Stream{Playback: pb})
 	if disc != nil {
-		plugins = append(plugins, disc)
+		sets = append(sets, disc)
 	}
 	// Wishlists, when the operator chose where wishes go.
 	if cfg.Wishes.To != "" || cfg.Site.Demo {
-		plugins = append(plugins, api.Wishes{Library: lib})
+		sets = append(sets, api.Wishes{Library: lib})
 	}
 	// Modules go behind the same guards as the core's own routes.
 	for _, m := range mounts {
-		plugins = append(plugins, m)
+		sets = append(sets, m)
 	}
 	siteHandler, err := newSite(cfg.Site, api.SiteGate(sessions.SignIn, prov))
 	if err != nil {
@@ -297,7 +297,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		inner := identityMiddleware
 		identityMiddleware = func(h http.Handler) http.Handler { return inner(issueEdge(h)) }
 	}
-	h, err := server.New(logger, identityMiddleware, siteHandler, plugins...)
+	h, err := server.New(logger, identityMiddleware, siteHandler, sets...)
 	if err != nil {
 		return nil, err
 	}

@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -20,7 +20,7 @@ type Branding struct {
 
 func (Branding) Name() string { return "branding" }
 
-func (b Branding) Register(r *plugin.Registrar) error {
+func (b Branding) Register(r *routes.Registrar) error {
 	if err := r.HandlePublic("GET /api/v1/branding", http.HandlerFunc(b.get)); err != nil {
 		return err
 	}

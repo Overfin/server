@@ -8,7 +8,7 @@ import (
 	"github.com/overfin/server/internal/cookie"
 	"github.com/overfin/server/internal/creation"
 	"github.com/overfin/server/internal/feature"
-	"github.com/overfin/server/internal/plugin"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -28,7 +28,7 @@ type Invitations struct {
 
 func (Invitations) Name() string { return "invitations" }
 
-func (v Invitations) Register(r *plugin.Registrar) error {
+func (v Invitations) Register(r *routes.Registrar) error {
 	return r.HandlePage("GET "+invitePage+"{code}", http.HandlerFunc(v.open))
 }
 

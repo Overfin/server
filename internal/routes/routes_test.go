@@ -1,4 +1,4 @@
-package plugin
+package routes
 
 import (
 	"context"
@@ -33,22 +33,22 @@ func TestCheckPattern(t *testing.T) {
 	}
 }
 
-type fakePlugin struct {
+type fakeSet struct {
 	name    string
 	pattern string
 }
 
-func (f fakePlugin) Name() string { return f.name }
+func (f fakeSet) Name() string { return f.name }
 
-func (f fakePlugin) Register(r *Registrar) error {
+func (f fakeSet) Register(r *Registrar) error {
 	return r.HandleFunc(f.pattern, func(http.ResponseWriter, *http.Request) {})
 }
 
 func TestLoadRejectsDuplicateRoutes(t *testing.T) {
 	r := NewRegistrar(http.NewServeMux(), func(h http.Handler) http.Handler { return h })
 	err := r.Load(
-		fakePlugin{"a", "GET /api/v1/things"},
-		fakePlugin{"b", "GET /api/v1/things"},
+		fakeSet{"a", "GET /api/v1/things"},
+		fakeSet{"b", "GET /api/v1/things"},
 	)
 	if err == nil {
 		t.Fatal("expected an error for a duplicate route")

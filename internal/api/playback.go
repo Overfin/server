@@ -16,8 +16,8 @@ import (
 	"github.com/overfin/server/internal/lang"
 	"github.com/overfin/server/internal/library"
 	"github.com/overfin/server/internal/playback"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -38,14 +38,14 @@ type Playback struct {
 	Engine               func() *msfp.Engine
 	// Delivery carries out plays of the copy index's copies (package
 	// delivery): the file from disk, or a remux or a transcode by the
-	// companion plugin. nil without it.
+	// Maker (ffmpeg). nil without it.
 	Delivery *delivery.Executor
 	Logger   *slog.Logger
 }
 
 func (Playback) Name() string { return "playback" }
 
-func (pb Playback) Register(r *plugin.Registrar) error {
+func (pb Playback) Register(r *routes.Registrar) error {
 	for pattern, h := range map[string]http.HandlerFunc{
 		"POST /api/v1/playback":               pb.start,
 		"POST /api/v1/previews":               pb.startPreviews,
@@ -103,7 +103,7 @@ func (pb Playback) EndIdle(now time.Time) {
 	}
 }
 
-// PingDeliveries keeps the plugin's deliveries of live playbacks alive
+// PingDeliveries keeps the Maker's deliveries of live playbacks alive
 // (its watchdog stops one after two minutes without a segment read or a
 // ping: a paused player reads nothing); a delivery gone there ends its
 // playback here.
@@ -118,7 +118,7 @@ func (pb Playback) PingDeliveries(now time.Time) {
 			err := pb.Delivery.Ping(ctx, s.Delivery)
 			switch {
 			case errors.Is(err, delivery.ErrGone):
-				pb.Logger.Info("a playback's delivery ended at the plugin: the playback ends", "playback", s.ID)
+				pb.Logger.Info("a playback's delivery ended at the Maker: the playback ends", "playback", s.ID)
 				pb.end(s, "expired", "")
 			case err != nil:
 				pb.Logger.Warn("could not ping a playback's delivery", "playback", s.ID, "err", err)

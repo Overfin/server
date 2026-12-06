@@ -72,7 +72,7 @@ func TestTakenOverWhileStarting(t *testing.T) {
 }
 
 // A takeover stops the other device only once the new playback has
-// started: a start the plugin refuses leaves it playing (rule 49).
+// started: a start the Maker refuses leaves it playing (rule 49).
 func TestRefusedStartTakesNothingOver(t *testing.T) {
 	p := playedServer(t, options{maxStreams: 1})
 	tv := startPlayback(t, p.srv, "TV")

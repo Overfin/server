@@ -1,13 +1,13 @@
-// Package plugin defines how features plug into the Overfin gateway.
+// Package routes is how Overfin's parts declare their routes.
 //
-// A plugin never gets the raw HTTP mux. It gets a Registrar, which only
+// A part never gets the raw HTTP mux. It gets a Registrar, which only
 // accepts fixed routes under /api/v1/. Catch-all patterns are refused, so no
-// plugin can turn the gateway into a passthrough proxy.
+// part can turn the server into a passthrough proxy.
 //
 // Routes are protected by default: Handle wraps every route in the
 // registrar's protection (the identity check). Only HandlePublic skips it,
 // so forgetting a check isn't possible.
-package plugin
+package routes
 
 import (
 	"context"
@@ -18,20 +18,21 @@ import (
 	"time"
 )
 
-// Plugin is one feature of the gateway, such as library browsing or playback.
-type Plugin interface {
+// Set is the routes of one part of Overfin, such as library browsing or
+// playback.
+type Set interface {
 	// Name is a short, unique identifier, like "library".
 	Name() string
-	// Register declares every route the plugin serves.
+	// Register declares every route the part serves.
 	Register(r *Registrar) error
 }
 
-// Registrar collects the routes plugins declare.
+// Registrar collects the routes the sets declare.
 type Registrar struct {
 	mux     *http.ServeMux
 	protect func(http.Handler) http.Handler
 	owner   string
-	routes  map[string]string // pattern -> plugin that registered it
+	routes  map[string]string // pattern -> the set that registered it
 	public  map[string]bool   // patterns registered with HandlePublic
 	nav     map[string]bool   // paths registered with HandleNavigation
 	codes   map[string]bool   // their prefixes, for those ending in a code
@@ -51,12 +52,12 @@ func NewRegistrar(mux *http.ServeMux, protect func(http.Handler) http.Handler) *
 		public: make(map[string]bool), nav: make(map[string]bool), codes: make(map[string]bool), cross: make(map[string]bool)}
 }
 
-// Load registers each plugin's routes, stopping at the first error.
-func (r *Registrar) Load(plugins ...Plugin) error {
-	for _, p := range plugins {
+// Load registers each set's routes, stopping at the first error.
+func (r *Registrar) Load(sets ...Set) error {
+	for _, p := range sets {
 		r.owner = p.Name()
 		if err := p.Register(r); err != nil {
-			return fmt.Errorf("plugin %s: %w", p.Name(), err)
+			return fmt.Errorf("routes %s: %w", p.Name(), err)
 		}
 	}
 	r.owner = ""
@@ -231,7 +232,7 @@ func (r *Registrar) HandleFunc(pattern string, f func(http.ResponseWriter, *http
 	return r.Handle(pattern, http.HandlerFunc(f))
 }
 
-// Routes returns every registered pattern and the plugin that owns it.
+// Routes returns every registered pattern and the set that owns it.
 func (r *Registrar) Routes() map[string]string {
 	out := make(map[string]string, len(r.routes))
 	for k, v := range r.routes {

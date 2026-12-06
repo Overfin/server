@@ -24,7 +24,7 @@ import (
 // limits, and asks this server to describe the copy and start it
 // (PeerHost, msfp.Playback). This server plays it through the same
 // executor as its own people's (package delivery): the file from disk,
-// or a remux or a transcode by the companion plugin, within the server's
+// or a remux or a transcode by its Maker (ffmpeg), within the server's
 // transcodes less those kept for its own people. Its media go through the
 // engine's checks to Serve (msfp.Media), by the playback's ID here (its
 // handle), never by a ticket of ours. Everything personal (what they
@@ -98,7 +98,7 @@ func (h PeerHost) Describe(ctx context.Context, peer msfp.PeerRef, copy string) 
 // transcodes, less those kept for its own people (PeerTranscodeReserve);
 // a play that replaces another (req.Replaces) counts as it. A burned
 // subtitle only with the operator's switch. A target not made is
-// ErrTargetRefused; the companion plugin not answering, ErrUnreachable.
+// ErrTargetRefused; the Maker not answering, ErrUnreachable.
 func (h PeerHost) Start(ctx context.Context, req msfp.StartRequest) (msfp.Started, error) {
 	pb, err := h.playback()
 	if err != nil {

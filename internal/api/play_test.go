@@ -733,7 +733,7 @@ func TestDeliveryFailuresAnswered(t *testing.T) {
 		{&delivery.Refusal{Status: 503, Problem: "server-busy", Why: "encoders-full"}, 503, "server-busy", ""},
 		{&delivery.Refusal{Status: 409, Problem: "delivery-refused", Why: "no-encoder"}, 409, "delivery-refused", "no-encoder"},
 		{&delivery.Refusal{Status: 400, Problem: "invalid-request", Why: "x"}, 400, "invalid-request", ""},
-		{errors.New("plugin: /media/films/heat.mkv unreadable"), 500, "", ""},
+		{errors.New("maker: /media/films/heat.mkv unreadable"), 500, "", ""},
 	} {
 		p.maker.mu.Lock()
 		p.maker.fail = c.fail
@@ -774,9 +774,9 @@ func TestTranscodesCounted(t *testing.T) {
 	}
 }
 
-// The plugin's deliveries of live playbacks kept alive: each transcode
+// The Maker's deliveries of live playbacks kept alive: each transcode
 // pinged, a file's playback (no delivery there) not; a ping failing
-// leaves the playback be; a delivery the plugin no longer has ends its
+// leaves the playback be; a delivery the Maker no longer has ends its
 // playback here. A paused playback is live: its delivery is pinged too
 // (a paused player reads no segment, and keeps its buffer).
 func TestDeliveriesPinged(t *testing.T) {
@@ -800,7 +800,7 @@ func TestDeliveriesPinged(t *testing.T) {
 	}
 	pinged()
 	p.maker.mu.Lock()
-	p.maker.pingErr = errors.New("plugin: 500")
+	p.maker.pingErr = errors.New("maker: 500")
 	p.maker.mu.Unlock()
 	pb.PingDeliveries(time.Now())
 	eventually(t, func() bool { p.maker.mu.Lock(); defer p.maker.mu.Unlock(); return len(p.maker.pinged) == 1 })
@@ -816,7 +816,7 @@ func TestDeliveriesPinged(t *testing.T) {
 		code, _ := getAs(t, p.srv, subject, "/api/v1/playback/"+tv)
 		return code == http.StatusGone
 	}) {
-		t.Error("a delivery gone at the plugin left its playback")
+		t.Error("a delivery gone at the Maker left its playback")
 	}
 	if n := len(p.tickets.Live(time.Now())); n != 1 {
 		t.Errorf("playbacks left: %d, want the file's", n)

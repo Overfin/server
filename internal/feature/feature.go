@@ -21,41 +21,42 @@ import (
 	"time"
 )
 
-// Module is one feature grafted onto the core.
+// Feature is one feature grafted onto the core: its routes, settings,
+// panel tab and database.
 type Feature interface {
-	// Info describes the module. The core reads it once, at startup.
+	// Info describes the feature. The core reads it once, at startup.
 	Info() Info
-	// Setup registers the module's routes. It runs at startup and each
+	// Setup registers the feature's routes. It runs at startup and each
 	// time the configuration changes, so it must only register, never start
 	// work of its own.
 	Setup(h Host) error
 }
 
-// Info describes a module.
+// Info describes a feature.
 type Info struct {
 	// Name names it, e.g. "watchlist": its settings, its database, its
 	// tab. Lowercase letters, digits and dashes.
 	Name string
 	// Description is shown in the control panel.
 	Description string
-	// AdminUI, when set, is the module's tab in the control panel: a
+	// AdminUI, when set, is the feature's tab in the control panel: a
 	// panel.js whose default export is render(root, panel), called with
 	// the tab's element and helpers (panel.api(method, path, body) for the
-	// module's admin routes, panel.h for building elements). It's served
+	// feature's admin routes, panel.h for building elements). It's served
 	// on the panel's private listener only, beside any files it needs.
 	AdminUI fs.FS
-	// Settings are the module's settings, shown with it in the control
+	// Settings are the feature's settings, shown with it in the control
 	// panel; Host.Setting reads them.
 	Settings []Setting
-	// Migrations holds the module's own SQL migrations, named 001_….sql,
-	// 002_….sql and so on, applied in order and only once, to the module's
-	// own database. Tables start with the module's name. The core's tables
+	// Migrations holds the feature's own SQL migrations, named 001_….sql,
+	// 002_….sql and so on, applied in order and only once, to the feature's
+	// own database. Tables start with the feature's name. The core's tables
 	// aren't there: rows belonging to a profile or an account are deleted
 	// with it through Forgetter.
 	Migrations fs.FS
 }
 
-// Host is what the core offers a module during Setup.
+// Host is what the core offers a feature during Setup.
 type Host interface {
 	// Handle registers a route that acts as the calling profile. The
 	// pattern is "METHOD /api/v1/…" in Go's ServeMux syntax; catch-all
@@ -63,12 +64,12 @@ type Host interface {
 	// found the account and the active profile (PIN, expiry, group…), and
 	// answered the caller itself if anything was missing.
 	Handle(pattern string, h Handler) error
-	// HandleAdmin registers a control panel route, for the module's tab.
+	// HandleAdmin registers a control panel route, for the feature's tab.
 	// The pattern is "METHOD /path"; the core files it under
 	// /admin/api/modules/<name>/path, on the panel's private listener, where
 	// only signed-in admins reach it.
 	HandleAdmin(pattern string, h http.HandlerFunc) error
-	// Setting is the current value of one of the module's settings: the
+	// Setting is the current value of one of the feature's settings: the
 	// chosen value, "on" or "off" for a switch, or the text.
 	Setting(key string) string
 	// Templates lists the account templates, Default first.
@@ -85,10 +86,10 @@ type Host interface {
 	// used up, or when the provider has no such links (people then sign up
 	// as it lets them).
 	SignUpLink(ctx context.Context, previous string, uses int, until time.Time) (link, id string, err error)
-	// DB is the module's own database: its tables, and nothing else. The
+	// DB is the feature's own database: its tables, and nothing else. The
 	// core's data is reached through the host, never directly.
 	DB() *sql.DB
-	// Logger is the module's logger. Never log tokens, passwords, PINs or
+	// Logger is the feature's logger. Never log tokens, passwords, PINs or
 	// what people watch.
 	Logger() *slog.Logger
 }
@@ -120,19 +121,19 @@ type Backend interface {
 	Titles(ctx context.Context, ids []string) ([]Title, error)
 }
 
-// Forgetter is implemented by a module that keeps data about profiles or
-// accounts: when the core deletes some, it tells every module that has
-// them, and the module deletes what it holds about
-// them (or, for what must stay counted, cuts the link). db is the module's
+// Forgetter is implemented by a feature that keeps data about profiles or
+// accounts: when the core deletes some, it tells every feature that has
+// them, and the feature deletes what it holds about
+// them (or, for what must stay counted, cuts the link). db is the feature's
 // own database. An error is logged; the deletion itself goes on.
 type Forgetter interface {
 	ForgetProfiles(ctx context.Context, db *sql.DB, profileIDs []string) error
 	ForgetAccount(ctx context.Context, db *sql.DB, accountID string) error
 }
 
-// Interested is implemented by a module that keeps titles people want to
+// Interested is implemented by a feature that keeps titles people want to
 // watch later, so the title valuation counts them. It lists each profile
-// and title ID ("title_…"), nothing more; db is the module's own database.
+// and title ID ("title_…"), nothing more; db is the feature's own database.
 type Interested interface {
 	Interests(ctx context.Context, db *sql.DB) ([]Interest, error)
 }
@@ -143,7 +144,7 @@ type Interest struct {
 	TitleID   string
 }
 
-// Exporter is implemented by a module that holds data about a profile, so
+// Exporter is implemented by a feature that holds data about a profile, so
 // "Download my data" includes it. Export returns something that encodes to
 // JSON; it must never include secrets.
 type Exporter interface {

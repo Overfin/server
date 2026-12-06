@@ -9,8 +9,8 @@ import (
 
 	"github.com/overfin/server/internal/cursor"
 	"github.com/overfin/server/internal/library"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/tmdb"
 )
@@ -32,7 +32,7 @@ type Discovery struct {
 
 func (Discovery) Name() string { return "discovery" }
 
-func (d Discovery) Register(r *plugin.Registrar) error {
+func (d Discovery) Register(r *routes.Registrar) error {
 	for pattern, h := range map[string]http.HandlerFunc{
 		"GET /api/v1/discover": d.discover,
 	} {

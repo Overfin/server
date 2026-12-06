@@ -22,10 +22,10 @@ import (
 	"github.com/overfin/server/internal/identity"
 	ofmail "github.com/overfin/server/internal/mail"
 	"github.com/overfin/server/internal/password"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/proof"
 	"github.com/overfin/server/internal/provision"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -134,7 +134,7 @@ func (m *Managed) init() {
 	})
 }
 
-func (m *Managed) Register(r *plugin.Registrar) error {
+func (m *Managed) Register(r *routes.Registrar) error {
 	m.init()
 	// The pages are where emails' links and the site's redirects lead, so
 	// possibly from elsewhere; they only show a form.

@@ -11,8 +11,8 @@ import (
 
 	"github.com/overfin/server/internal/cookie"
 	"github.com/overfin/server/internal/password"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/proof"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/theme"
 )
@@ -45,7 +45,7 @@ type Pages struct {
 
 func (Pages) Name() string { return "pages" }
 
-func (p Pages) Register(r *plugin.Registrar) error {
+func (p Pages) Register(r *routes.Registrar) error {
 	for pattern, h := range map[string]http.HandlerFunc{
 		"GET " + pagesJSPath:   pageFile("pages/page.js", "text/javascript; charset=utf-8"),
 		"GET " + pagesCSSPath:  pageFile("pages/page.css", "text/css; charset=utf-8"),

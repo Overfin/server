@@ -19,8 +19,8 @@ import (
 	"github.com/overfin/server/internal/identity"
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/outbound"
-	"github.com/overfin/server/internal/plugin"
 	apiproblem "github.com/overfin/server/internal/problem"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -412,7 +412,7 @@ var federationCalls = []string{
 	"POST /api/v1/federation/group-join",
 }
 
-func (f fedRoutes) Register(r *plugin.Registrar) error {
+func (f fedRoutes) Register(r *routes.Registrar) error {
 	h := withClient(f.engine.FederationHandler())
 	for _, pattern := range federationCalls {
 		if err := r.HandlePublic(pattern, h); err != nil {

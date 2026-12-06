@@ -209,7 +209,7 @@ func TestFrameChoice(t *testing.T) {
 		t.Errorf("no frame: tried %v, data %d bytes", tried, len(d))
 	}
 
-	// Garbage from the plugin is passed over like a failure.
+	// Garbage from the frame taker is passed over like a failure.
 	j4 := &fakeFrames{frames: map[int][]byte{360: []byte("not an image"), 600: ramp}}
 	f4, _ := framesSetup(t, j4)
 	if ok, err := f4.one(ctx, c); err != nil || !ok {

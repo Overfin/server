@@ -1,4 +1,4 @@
-// Package server builds the gateway's HTTP handler: the plugin routes plus
+// Package server builds the HTTP handler: the route sets plus
 // the protections every response gets.
 package server
 
@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/overfin/server/internal/identity"
-	"github.com/overfin/server/internal/plugin"
 	"github.com/overfin/server/internal/problem"
+	"github.com/overfin/server/internal/routes"
 	"github.com/overfin/server/internal/theme"
 )
 
@@ -21,13 +21,13 @@ const slowAfter = 300 * time.Millisecond
 // maxBodyBytes caps request bodies. The API takes small JSON bodies only.
 const maxBodyBytes = 64 << 10 // 64 KiB
 
-// New returns the gateway handler with the given plugins loaded. identify
+// New returns the handler with the given route sets loaded. identify
 // puts the caller's identity in the request context; every route except the
 // public ones requires one. site, when not nil, serves everything outside
 // /api/: the website.
-func New(logger *slog.Logger, identify func(http.Handler) http.Handler, site http.Handler, plugins ...plugin.Plugin) (http.Handler, error) {
+func New(logger *slog.Logger, identify func(http.Handler) http.Handler, site http.Handler, sets ...routes.Set) (http.Handler, error) {
 	mux := http.NewServeMux()
-	reg := plugin.NewRegistrar(mux, requireIdentity)
+	reg := routes.NewRegistrar(mux, requireIdentity)
 	// Which routes are slow, to know where speed is lost: the route alone,
 	// never who asked or for what (rule 54).
 	reg.SlowAfter = slowAfter
@@ -46,7 +46,7 @@ func New(logger *slog.Logger, identify func(http.Handler) http.Handler, site htt
 	if err := reg.HandlePublic("GET /api/v1/theme.css", theme.Handler()); err != nil {
 		return nil, err
 	}
-	if err := reg.Load(plugins...); err != nil {
+	if err := reg.Load(sets...); err != nil {
 		return nil, err
 	}
 	// A batch's requests run through the same routes, for the identity
@@ -55,7 +55,7 @@ func New(logger *slog.Logger, identify func(http.Handler) http.Handler, site htt
 		return nil, err
 	}
 	for pattern, owner := range reg.Routes() {
-		logger.Info("route", "pattern", pattern, "plugin", owner, "public", reg.IsPublic(pattern))
+		logger.Info("route", "pattern", pattern, "set", owner, "public", reg.IsPublic(pattern))
 	}
 
 	// Anything no route matched gets the same plain 404, in the API; the
@@ -125,7 +125,7 @@ func securityHeaders(next http.Handler) http.Handler {
 // covers old browsers without Sec-Fetch-Site. The only exception is a
 // top-level GET navigation to a navigation route, and a GET to a
 // cross-site route (the gate).
-func sameOrigin(reg *plugin.Registrar, next http.Handler) http.Handler {
+func sameOrigin(reg *routes.Registrar, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A stream's path answers GET (and HEAD, this server's own
 		// players') only: any other method is 405 with Allow: GET (MSFP

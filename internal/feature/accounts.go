@@ -9,7 +9,7 @@ import (
 	"github.com/overfin/server/internal/problem"
 )
 
-// AccountGate is implemented by a module with a say in creating accounts:
+// AccountGate is implemented by a feature with a say in creating accounts:
 // whether one may be created for a visitor, and what it starts with. Both
 // methods run under the core's account-creation lock, so two creations never
 // race (two people can't both redeem a single-use invitation).
@@ -19,7 +19,7 @@ type AccountGate interface {
 	// to have no opinion. Nothing is created yet.
 	NewAccount(ctx context.Context, h Host, r *http.Request) (*AccountPlan, error)
 	// AccountCreated runs once the account exists and the plan is applied,
-	// with the plan this module gave (nil if none). An error undoes the
+	// with the plan this feature gave (nil if none). An error undoes the
 	// account.
 	AccountCreated(ctx context.Context, h Host, r *http.Request, accountID string, plan *AccountPlan) error
 }
@@ -34,7 +34,7 @@ type AccountPlan struct {
 	Expires time.Time
 	// Label is the operator's label for it, shown in the control panel.
 	Label string
-	// Ref is the module's own reference (an invitation's ID, say), given
+	// Ref is the feature's own reference (an invitation's ID, say), given
 	// back to AccountCreated.
 	Ref string
 }
@@ -45,7 +45,7 @@ type Refusal struct {
 	Detail string
 }
 
-func (r *Refusal) Error() string { return "module: account refused: " + string(r.Type) }
+func (r *Refusal) Error() string { return "feature: account refused: " + string(r.Type) }
 
 // InvitationRequired refuses an account for want of a valid invitation.
 const InvitationRequired ProblemType = problem.InvitationRequired
@@ -84,7 +84,7 @@ func Held(ctx context.Context) (string, error) {
 // creation (a base name, as package cookie takes it).
 const InviteCookie = "overfin-invite"
 
-// Inviter is implemented by the module that keeps invitations: the core
+// Inviter is implemented by the feature that keeps invitations: the core
 // serves their pages (/invite/{code}) and asks it about a code.
 type Inviter interface {
 	// Invitation says whether code opens an invitation that still works,
