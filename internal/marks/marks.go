@@ -44,7 +44,7 @@ type Keeper struct {
 	wake     chan struct{}
 	wakeOnce sync.Once
 
-	DB *store.Store
+	DB Store
 	// Files lists the libraries' files (the index's versions).
 	Files func(ctx context.Context, each func(media.VideoFile) bool) error
 	// Libraries are the libraries' folders (rule 78).

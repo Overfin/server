@@ -60,7 +60,7 @@ func (t TMDB) Release(ctx context.Context, kind string, tmdbID int) (*tmdb.Relea
 type Keeper struct {
 	// Source is the current source, nil when there's none.
 	Source func() Source
-	Store  *store.Store
+	Store  Store
 	Logger *slog.Logger
 	// Every is how often it looks for titles to fetch; Pause, how long it
 	// waits between two titles, to go easy on TMDB.
@@ -82,7 +82,7 @@ const (
 )
 
 // NewKeeper returns the keeper.
-func NewKeeper(source func() Source, st *store.Store, logger *slog.Logger, every, pause time.Duration) *Keeper {
+func NewKeeper(source func() Source, st Store, logger *slog.Logger, every, pause time.Duration) *Keeper {
 	return &Keeper{Source: source, Store: st, Logger: logger, Every: every, Pause: pause, wake: make(chan struct{}, 1)}
 }
 

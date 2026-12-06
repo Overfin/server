@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	rtmdb "github.com/C0PT3R/reelid/tmdb"
-	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/tmdb"
 )
 
@@ -32,7 +31,7 @@ type Searcher interface {
 // from other sources, and, through reelid's own client, for a series'
 // other orders (only when its files' numbering doesn't fit TMDB's).
 type Source struct {
-	Store    *store.Store
+	Store    Store
 	Fetch    Fetcher
 	Searcher func() Searcher // nil: no TMDB now
 	// OrderSource answers Orders and OrderSeasons; nil: none.

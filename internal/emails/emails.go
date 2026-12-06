@@ -80,7 +80,7 @@ var texts = func() map[string]map[string]string {
 type Writer struct {
 	// Dir is the operator's own templates; "" or missing, none.
 	Dir    string
-	Store  *store.Store
+	Store  Store
 	Logger *slog.Logger
 }
 

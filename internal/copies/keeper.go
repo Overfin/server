@@ -38,7 +38,7 @@ type Keeper struct {
 	wake     chan struct{}
 	wakeOnce sync.Once
 
-	DB *store.Store
+	DB Store
 	// CopyKey and EtagKey are keys.Keys' CopyID and Etag.
 	CopyKey, EtagKey []byte
 	// Prober reads the files; nil keeps minimal copies only.

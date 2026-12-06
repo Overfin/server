@@ -72,7 +72,7 @@ func TestWrite(t *testing.T) {
 func TestWriteCustom(t *testing.T) {
 	w := newWriter(t)
 	ctx := context.Background()
-	w.Store.SetBranding(ctx, true, "Riverside")
+	w.Store.(*store.Store).SetBranding(ctx, true, "Riverside")
 	m, err := w.Write(ctx, "reset", "en-CA", Vars{Link: "https://media.example.org/reset#reset=abc"})
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestWriteCustom(t *testing.T) {
 		t.Errorf("no banner, Overfin's: %d images\n%s\n%s", len(m.Images), m.Text, m.HTML)
 	}
 	riverside := append([]byte(nil), overfinDark...)
-	w.Store.SetBrandingFile(ctx, "banner-dark", "image/png", riverside, time.Now())
+	w.Store.(*store.Store).SetBrandingFile(ctx, "banner-dark", "image/png", riverside, time.Now())
 	m, _ = w.Write(ctx, "reset", "en-CA", Vars{Link: "https://media.example.org/reset#reset=abc"})
 	if len(m.Images) != 2 || !strings.Contains(m.HTML, `src="cid:banner"`) || !strings.Contains(m.HTML, `src="cid:overfin"`) || !bytes.Equal(m.Images[1].Data, riverside) ||
 		!strings.Contains(m.Text, "Powered by Overfin") {

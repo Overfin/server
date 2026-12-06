@@ -15,8 +15,6 @@ import (
 	"errors"
 	"sync"
 	"time"
-
-	"github.com/overfin/server/internal/store"
 )
 
 // DefaultMaxFailures is how many wrong PINs in a row lock a profile, unless
@@ -65,7 +63,7 @@ func Valid(s string) bool {
 // Checker hashes and checks PINs.
 type Checker struct {
 	Key   []byte
-	Store *store.Store
+	Store Store
 	// MaxFailures is how many wrong PINs in a row lock a profile;
 	// DefaultMaxFailures when zero.
 	MaxFailures int

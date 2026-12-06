@@ -34,7 +34,7 @@ type Sender interface {
 
 // Notifier sends the notices.
 type Notifier struct {
-	Store  *store.Store
+	Store  Store
 	Emails *emails.Writer
 	// Mail is the SMTP server in effect, nil without one.
 	Mail func() Sender

@@ -12,7 +12,7 @@ import (
 // size or time changes. The previews and the copies share it: a file is
 // fingerprinted once for both.
 type Cache struct {
-	DB *store.Store
+	DB Store
 }
 
 // Fingerprint is the fingerprint of f, the file of a version (item and

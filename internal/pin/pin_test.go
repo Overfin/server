@@ -104,7 +104,7 @@ func TestLockUntilOwnerLogsIn(t *testing.T) {
 	if err := c.Check(ctx, acct, prof, "1234"); !errors.As(err, &we) || !we.Locked || we.Wait != 0 {
 		t.Fatalf("a year later: %v", err)
 	}
-	if err := c.Store.UnlockPINs(ctx, acct); err != nil {
+	if err := c.Store.(*store.Store).UnlockPINs(ctx, acct); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Check(ctx, acct, prof, "1234"); err != nil {

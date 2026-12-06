@@ -41,7 +41,7 @@ type TMDB interface {
 
 // Builder writes the index from the walk's changes.
 type Builder struct {
-	DB     *store.Store
+	DB     Store
 	Source TMDB
 	// Built is told after each change was indexed: the catalog's keepers
 	// (titles, wishes) look at what arrived.

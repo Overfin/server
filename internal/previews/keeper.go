@@ -9,7 +9,6 @@ import (
 
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/media"
-	"github.com/overfin/server/internal/store"
 )
 
 // unusedFor is how long previews no file has are kept: a file being moved
@@ -31,7 +30,7 @@ type Keeper struct {
 	wakeOnce sync.Once
 
 	Store  *Store
-	DB     *store.Store
+	DB     Database
 	Maker  Maker
 	Format Format
 	// Files lists the libraries' files (Overfin's index).
