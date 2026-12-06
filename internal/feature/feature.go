@@ -1,5 +1,5 @@
 // Package feature is the internal contract between Overfin's core and some
-// of its features (the watchlist, invitations, migration).
+// of its features (the watchlist, invitations).
 //
 // The core is the server and its guards, identity, sessions, accounts and
 // profiles, and Overfin's titles as a profile sees them. A feature written

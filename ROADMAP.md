@@ -129,22 +129,24 @@ features, so every app can count on them.
    invitation links.
 2. ~~The watchlist on it, as the pilot~~; then invites.
    Library and playback stay in the core.
-3. ~~Everything built in~~ Done: no custom builds and no public module
+3. ~~Everything built in~~ Done: no custom builds and no public feature
    contract anymore. Library, playback, the watchlist and invites are
    always on.
 
-**The core has authority over features**, like a kernel: a feature talks
-only to the core (never to another feature or the core's data), and what
-several features need becomes a core service. **Overfin's
-catalog** of titles (stable TMDB or IMDb IDs, metadata, ratings normalized
-through TMDB's certifications for the operator's country) is the first such
-service: kids limits, the TMDB catalog, requests, the watchlist's
-titles not in the library and federation all rest on it, fed by the
-library index and by TMDB when the operator gives a key. ~~A database per
-feature~~ Done: each one on the contract has its own SQLite file, so it
-only ever sees its own tables and reaches the core's data through its host;
-the core tells them of deleted profiles and accounts (`feature.Forgetter`),
-and existing installs' tables moved there once.
+**The feature contract is for self-contained features**: the watchlist and
+invites, each with data of its own and few ties to the
+rest. Such a feature talks only to the core (never to another feature or
+the core's data), in its own SQLite file, so it only ever sees its own
+tables and reaches the core's data through its host; the core tells it of
+deleted profiles and accounts (`feature.Forgetter`). The rest of Overfin
+(the catalog, marks, wishes, valuation, notices, playback) shares one
+database, whose joins across titles, marks and access rules it needs, and
+each part reaches it through the store. **Overfin's catalog** of titles
+(stable TMDB or IMDb IDs, metadata, ratings normalized through TMDB's
+certifications for the operator's country) is what they share: kids
+limits, discovery, the wishlists, the watchlist's titles not in the
+library and federation all rest on it, fed by the library index and by
+TMDB when the operator gives a key.
 
 **Connectors to sibling tools**: Overtide (storage and adding, built from
 Stewarr, which stays a standalone tool; adding was a separate app,
