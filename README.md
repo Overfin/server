@@ -95,7 +95,8 @@ internet: [how it's built, and why](docs/architecture.md).
 Two servers whose operators trust each other can pair, and share
 libraries both ways. Federation is [MSFP](https://github.com/msfp-io/msfp-spec),
 an open protocol: the other server doesn't have to be Overfin, only to
-speak MSFP (today, other Overfin servers do).
+speak MSFP (today, other Overfin servers do, and Jellyfin with the
+[MSFP plugin](https://github.com/C0PT3R/jellyfin-plugin-msfp)).
 
 - **Their titles on your site**, in your menu ("Films (Alex's server)") or
   sorted into your own categories, in search, on title pages. A film you
@@ -123,7 +124,8 @@ Overfin started in October 2026. It runs one real server every day, and
 that's its only real-world use so far:
 
 - **The browser first**: [Overfin for Android](https://github.com/overfin/android)
-  shows a server's site in an app; there's no TV or iPhone app yet.
+  shows a server's site in an app, on phones and on Android TV; there's no
+  iPhone app, nor one for other TVs, yet.
 - **Pre-releases (0.x)**: the API and settings can still change; the
   database migrates itself (back up before updating: [Updating](deploy/README.md#updating)).
 - **HTTPS by itself is new**: tested, but not yet run on a real domain.
@@ -178,7 +180,7 @@ browser ──▶ the site (overfin-web, or your own)
 go test ./...
 ```
 
-Go, with six dependencies besides overfin-web; the control panel is a
+Go, with seven dependencies besides overfin-web; the control panel is a
 Svelte app in `frontend/`. How to run it from the sources, and more, is in
 [Development](docs/development.md).
 

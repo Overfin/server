@@ -1,6 +1,6 @@
 # Useful to know when running Overfin
 
-- **`overfin -check`** (with Docker: `docker exec overfin-backend /overfin-backend -check`) tests the configuration and what it points to (the
+- **`overfin-backend -check`** (with Docker: `docker exec overfin-backend /overfin-backend -check`) tests the configuration and what it points to (the
   secret key, the database, the identity provider) and says in plain words
   what's wrong, changing nothing.
 - **Before migrating**: when an update brings database migrations, Overfin
@@ -24,7 +24,7 @@
   password set in the panel are given again there, a new webhook
   key is made in Notices, and
   pending registrations start over). Keep the secret key's backup safe.
-- **Locked out?** `overfin -set-password you@example.org` asks for a new
+- **Locked out?** `overfin-backend -set-password you@example.org` asks for a new
   password and ends that account's other logins (with Docker: `docker exec
   -it overfin-backend /overfin-backend -set-password you@example.org`).
 

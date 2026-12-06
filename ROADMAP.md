@@ -858,8 +858,9 @@ nothing beyond what that needs.
   with a code. The apps themselves wait for a capable TV to test them on. A
   web view around the site should do (as
   [Overfin for Android](https://github.com/overfin/android) does on phones):
-  Android TV from that app; webOS and Tizen as apps of their own, since
-  webOS's browser, at least, keeps the remote's arrows for its cursor.
+  ~~Android TV from that app~~ (done: Overfin for Android 0.8.0, 2026-12-04,
+  the same app on TV's home screen); webOS and Tizen as apps of their own,
+  since webOS's browser, at least, keeps the remote's arrows for its cursor.
 - **More SDKs** beyond JavaScript (done: [sdk/js](sdk/js), hand-written,
   with TypeScript types), for native apps.
 - **Live updates** (server-sent events): new items, playback taken over,

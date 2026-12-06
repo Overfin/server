@@ -525,7 +525,9 @@ previews ticket.
 Pairing, sharing, the titles on the site and playback both ways work, and
 were tested between two servers in a real browser, and between two servers
 over the internet. Other servers than Overfin can pair once they implement
-MSFP; none does yet. Not done yet:
+MSFP: Jellyfin does, with the
+[MSFP plugin](https://github.com/C0PT3R/jellyfin-plugin-msfp). Not done
+yet:
 
 - watched and in-progress filters for series only a paired server has;
 - one server numbering a series' episodes differently from the other:

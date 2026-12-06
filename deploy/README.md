@@ -108,18 +108,18 @@ take it off the `gateway` service, which stays the LAN's. Pair them once:
 docker exec overfin-backend /overfin-backend -pair media.example.org:443
 ```
 
+and set the code it prints as `OVERFIN_PAIRING` on the gateway: the backend
+pairs at its next attempt, and the code is used up (remove it from the
+gateway's settings). `-unpair` forgets it. Pair with the address the backend
+will reach the gateway at, by the site's name when a proxy in front of the
+gateway routes TLS by name (or add `-server-name <the site's domain>`).
+
 With `OVERFIN_DOMAIN`, the link shares the gateway's HTTPS port (443),
 told apart by the connection's protocol name. Without a domain (a VPS
 behind its own TLS proxy), the link has a port of its own, 8444
 (`OVERFIN_LINK_LISTEN`): publish it, and pair with `<the VPS>:8444`. On
 the VPS, plain http on port 80 only sends visitors to HTTPS: set
 `OVERFIN_HTTP_ADDRESS=0.0.0.0` in its `.env` to publish it to everyone.
-
-and set the code it prints as `OVERFIN_PAIRING` on the gateway: the backend
-pairs at its next attempt, and the code is used up (remove it from the
-gateway's settings). `-unpair` forgets it. Pair with the address the backend
-will reach the gateway at, by the site's name when a proxy in front of the
-gateway routes TLS by name (or add `-server-name <the site's domain>`).
 
 Behind a TCP proxy that sends the PROXY protocol, give the gateway
 `OVERFIN_PROXY_PROTOCOL_FROM` (its address); behind an HTTP proxy,

@@ -50,9 +50,10 @@
   the arrows go from item to item. On a TV, the player takes a remote's
   keys and the site drops its costly effects, and a screen that's hard to
   type on signs in with a code confirmed from a phone
-  ([Sign-in](sign-in.md#signing-a-tv-in-with-a-code)). There's no TV app
-  yet: this is for a TV's browser, when it passes its remote's keys to the
-  page (not all do).
+  ([Sign-in](sign-in.md#signing-a-tv-in-with-a-code)). On Android TV,
+  [Overfin for Android](https://github.com/overfin/android) shows the site
+  in an app; on other TVs, there's no app yet: this is for a TV's browser,
+  when it passes its remote's keys to the page (not all do).
 
 **Across servers**
 
@@ -74,7 +75,7 @@
   when the internet is down, and a second gateway can face the internet
   from a VPS while nothing is opened at home.
 - **A setup wizard**, one step at a time: the default language, TMDB,
-  and you, its first admin.
+  the control panel's own login, and you, the site's first admin.
 - **Categories** of your own (Films, Series, Anime, Kids…), made from
   rules (films or series, genres, original language, library, tags, for
   ages up to, except other categories), each in the site's menu with its
@@ -116,9 +117,10 @@ app.
 
 The main gaps (details in [ROADMAP.md](../ROADMAP.md)):
 
-- A TV app and an iPhone app, and a sign-in for native apps. On Android,
-  [Overfin for Android](https://github.com/overfin/android) shows a server's
-  site in an app.
+- An iPhone app, apps for TVs other than Android TV, and a sign-in for
+  native apps. On Android phones and Android TV,
+  [Overfin for Android](https://github.com/overfin/android) shows a
+  server's site in an app.
 - Emails beyond accounts and federation (confirming an address, a new
   password, invitations, notices about accounts, pairing codes and
   pairing requests are there).
@@ -156,9 +158,8 @@ The rules are in [SECURITY.md](../SECURITY.md), the threats they answer in
 anyone outside the project yet.
 
 ## The features one by one, and TMDB
-Everything is built in. Accounts and profiles, the library, playback, the
-watchlist and invitations are always on; the rest is switched on in the
-control panel.
+Everything is built in and always on; some features need something
+first, as the table says.
 
 | Feature | Offers | |
 | --- | --- | --- |

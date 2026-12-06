@@ -43,8 +43,7 @@ limits); apps, official or not, use only its public API. MIT, public.
 - CI (`.github/workflows/ci.yml`) runs all of the above on every push.
 - Layout: the package `overfin` (in `overfin/`) is Overfin's backend
   (startup, every feature built in); `cmd/overfin-backend` runs it with
-  overfin-web, and `cmd/overfin-gateway` is the gateway in front of it. No Go files at the repository's root. Some features (`internal/watchlist`, `internal/invites`,
-  `internal/migration`) are written on the internal feature contract
+  overfin-web, and `cmd/overfin-gateway` is the gateway in front of it. No Go files at the repository's root. Some features (`internal/watchlist`, `internal/invites`) are written on the internal feature contract
   (`internal/feature`), each with its own database; there are no modules
   for others to add.
 
