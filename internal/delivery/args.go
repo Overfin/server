@@ -138,6 +138,9 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	if j.Demuxer == "avi" && o.Video != nil && o.Video.Copy {
 		// AVI keeps no picture's time but its place: ffmpeg gives a
 		// copied one none, and the segments came out with no picture.
+		// The times it makes up are the decode times shifted: right only
+		// for pictures shown in decode order, the only H.264 AVIs remuxed
+		// (subtitles.Keyframes reads no keyframes from the others).
 		a = append(a, "-fflags", "+genpts")
 	}
 	a = append(a, "-protocol_whitelist", "file", "-f", j.Demuxer, "-i", "file:/proc/self/fd/3", "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "0")

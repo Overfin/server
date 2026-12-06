@@ -1,6 +1,7 @@
 package subtitles
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -14,9 +15,11 @@ import (
 // start). Those are the frames' decode times, as ffmpeg's avi demuxer
 // gives them; the times it makes up to show them (-fflags +genpts) come a
 // frame or two later. Reading them costs the file's header and its index
-// (16 bytes a frame and audio chunk: about 1 MB for an episode), never
-// its media. A file of more than 1 GB (OpenDML, its index in indx chunks)
-// has none read here.
+// (16 bytes a frame and audio chunk: about 1 MB for an episode), and for
+// H.264 its first picture when the header lacks its SPS. A file of more
+// than 1 GB (OpenDML, its index in indx chunks) has none read here, nor an
+// H.264 file whose pictures may be shown out of decode order (h264order.go):
+// it's transcoded, not remuxed.
 
 const (
 	// maxAVIHeader is the largest hdrl read.
@@ -26,6 +29,9 @@ const (
 	maxIdx1 = 64 << 20
 	// aviKeyframe is an index entry's keyframe flag (AVIIF_KEYFRAME).
 	aviKeyframe = 0x10
+	// maxFirstPicture is the most read of an H.264 AVI's first picture,
+	// for its SPS, which comes first.
+	maxFirstPicture = 64 << 10
 )
 
 // isAVI says whether the file is a RIFF AVI.
@@ -42,6 +48,7 @@ func isAVI(r io.ReaderAt) bool {
 func aviKeyframes(r io.ReaderAt, size int64) ([]int64, error) {
 	var hdrl, idx1 []byte
 	var head [12]byte
+	movi := int64(-1) // where the movi list's own id is
 	// The chunks of the first RIFF: hdrl, movi, idx1.
 	for pos := int64(12); pos+8 <= size && (hdrl == nil || idx1 == nil); {
 		if _, err := r.ReadAt(head[:], pos); err != nil && !errors.Is(err, io.EOF) {
@@ -55,6 +62,8 @@ func aviKeyframes(r io.ReaderAt, size int64) ([]int64, error) {
 		switch id := string(head[:4]); {
 		case id == "LIST" && string(head[8:12]) == "hdrl":
 			hdrl, err = readChunk(r, pos+12, n-4, maxAVIHeader)
+		case id == "LIST" && string(head[8:12]) == "movi":
+			movi = pos + 8
 		case id == "idx1":
 			idx1, err = readChunk(r, pos+8, n, maxIdx1)
 		}
@@ -66,13 +75,16 @@ func aviKeyframes(r io.ReaderAt, size int64) ([]int64, error) {
 	if hdrl == nil || idx1 == nil {
 		return nil, errNotRead
 	}
-	stream, scale, rate, start, err := aviVideo(hdrl)
+	stream, scale, rate, start, strf, err := aviVideo(hdrl)
 	if err != nil {
 		return nil, err
 	}
 	// Its chunks are "NNdc" (compressed) or "NNdb" (uncompressed), NN the
 	// stream's number.
 	ids := [2]string{fmt.Sprintf("%02ddc", stream), fmt.Sprintf("%02ddb", stream)}
+	if aviH264(strf) && aviReorders(r, size, strf, idx1, ids, movi) {
+		return nil, errNotRead
+	}
 	var out []int64
 	frame := uint64(start)
 	for e := idx1; len(e) >= 16; e = e[16:] {
@@ -109,28 +121,35 @@ func readChunk(r io.ReaderAt, pos, n, limit int64) ([]byte, error) {
 }
 
 // aviVideo finds, in hdrl, the first video stream: its number (its place
-// among the strl lists) and its header's timing.
-func aviVideo(hdrl []byte) (stream int, scale, rate, start uint32, err error) {
+// among the strl lists), its header's timing, and its format (strf).
+func aviVideo(hdrl []byte) (stream int, scale, rate, start uint32, strf []byte, err error) {
 	stream = -1
 	for b := hdrl; len(b) >= 8; {
 		n := uint64(binary.LittleEndian.Uint32(b[4:8]))
 		if n > uint64(len(b)-8) {
-			return 0, 0, 0, 0, errNotRead
+			return 0, 0, 0, 0, nil, errNotRead
 		}
 		body := b[8 : 8+n]
 		if string(b[:4]) == "LIST" && len(body) >= 4 && string(body[:4]) == "strl" {
 			stream++
 			// strh comes first in a strl: fccType, fccHandler, flags,
-			// priority and language, initial frames, scale, rate, start.
+			// priority and language, initial frames, scale, rate, start;
+			// strf, the stream's format, after it.
 			if s := body[4:]; len(s) >= 8+36 && string(s[:4]) == "strh" && string(s[8:12]) == "vids" {
 				h := s[8:]
 				scale = binary.LittleEndian.Uint32(h[20:24])
 				rate = binary.LittleEndian.Uint32(h[24:28])
 				start = binary.LittleEndian.Uint32(h[28:32])
 				if scale == 0 || rate == 0 {
-					return 0, 0, 0, 0, errNotRead
+					return 0, 0, 0, 0, nil, errNotRead
 				}
-				return stream, scale, rate, start, nil
+				hn := uint64(binary.LittleEndian.Uint32(s[4:8]))
+				if f := s[min(8+hn+hn&1, uint64(len(s))):]; len(f) >= 8 && string(f[:4]) == "strf" {
+					if m := uint64(binary.LittleEndian.Uint32(f[4:8])); m <= uint64(len(f)-8) {
+						strf = f[8 : 8+m]
+					}
+				}
+				return stream, scale, rate, start, strf, nil
 			}
 		}
 		step := 8 + n + n&1
@@ -139,5 +158,56 @@ func aviVideo(hdrl []byte) (stream int, scale, rate, start uint32, err error) {
 		}
 		b = b[step:]
 	}
-	return 0, 0, 0, 0, errNotRead
+	return 0, 0, 0, 0, nil, errNotRead
+}
+
+// aviH264 says whether a video stream's format (a BITMAPINFOHEADER) is
+// H.264, by its compression's code.
+func aviH264(strf []byte) bool {
+	if len(strf) < 20 {
+		return false
+	}
+	switch string(bytes.ToUpper(strf[16:20])) {
+	case "H264", "X264", "AVC1", "DAVC", "VSSH":
+		return true
+	}
+	return false
+}
+
+// aviReorders says whether an AVI's H.264 may show pictures out of decode
+// order: by the SPS after its format's header, else by the one in its
+// first picture (the index's first entry of the stream, at its offset from
+// the movi list's id, or from the file's start); true when neither has one.
+func aviReorders(r io.ReaderAt, size int64, strf, idx1 []byte, ids [2]string, movi int64) bool {
+	if len(strf) > 40 {
+		if sps := h264SPS(strf[40:]); sps != nil {
+			return h264Reorders(sps)
+		}
+	}
+	for e := idx1; len(e) >= 16; e = e[16:] {
+		if id := string(e[:4]); id != ids[0] && id != ids[1] {
+			continue
+		}
+		off := int64(binary.LittleEndian.Uint32(e[8:12]))
+		n := min(int64(binary.LittleEndian.Uint32(e[12:16])), maxFirstPicture)
+		for _, at := range []int64{movi + off, off} {
+			var head [4]byte
+			if movi < 0 && at != off || at < 0 || at+8+n > size {
+				continue
+			}
+			if _, err := r.ReadAt(head[:], at); err != nil || string(head[:]) != string(e[:4]) {
+				continue
+			}
+			b := make([]byte, n)
+			if _, err := r.ReadAt(b, at+8); err != nil && !errors.Is(err, io.EOF) {
+				return true
+			}
+			if sps := h264SPS(b); sps != nil {
+				return h264Reorders(sps)
+			}
+			return true
+		}
+		return true
+	}
+	return true
 }
