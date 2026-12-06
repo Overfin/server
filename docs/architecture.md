@@ -4,9 +4,10 @@ Overfin runs as two parts, from two images of the same version.
 
 - **The gateway** (`ghcr.io/overfin/overfin-gateway`, about 13 MB) is the
   only part the internet reaches. It handles HTTPS, passes on only the
-  routes Overfin's API lists, turns away requests without a valid session,
-  limits how fast one address may ask, keeps a cache of images, and shows
-  its own page when the backend is away or being updated.
+  routes Overfin's API lists, limits how fast one address may ask, and
+  shows its own page when the backend is away or being updated. A remote
+  gateway (below) also turns away requests without a valid session and
+  keeps a cache of images.
 - **The backend** (`ghcr.io/overfin/overfin-backend`) is everything else:
   Overfin's data and secrets, its API, the control panel, the setup
   wizard, the apps' API, and the ffmpeg it converts video with. It sits
@@ -23,8 +24,9 @@ it, and reaches paired servers through it.
 ## Why two parts
 
 - **Nothing worth taking faces the internet.** The gateway holds no
-  accounts, no secrets, nothing about who watches what: its disk has its own
-  key, its backend's, its certificates, and a cache of images; its logs say
+  accounts, no secrets, nothing about who watches what: its disk has its
+  certificates and, for a remote gateway, its own key, its backend's and a
+  cache of images; its logs say
   nothing about visitors. A gateway on a rented server you don't fully
   trust exposes none of your users' data.
 - **Nothing at home has to be opened.** With a remote gateway, the backend
@@ -37,7 +39,7 @@ it, and reaches paired servers through it.
   over plain http to private addresses, also when the internet is down.
 - **The heavy work stays next to the media.** Video, images and subtitles
   are made where the disks and the GPU are; the gateway only passes
-  bytes along, and keeps the images many people ask for.
+  bytes along (a remote one also keeps the images many people ask for).
 - **A flaw in the part facing the internet reaches little.** The gateway
   is a small program in its own container, on a minimal image; the
   backend checks every session itself, as if the gateway weren't there.
