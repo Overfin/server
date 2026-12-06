@@ -427,6 +427,7 @@ func (k *Keeper) runWhenIdle(ctx context.Context, libs files.Libraries, u unit, 
 			return n, ctx.Err()
 		}
 		if busied {
+			k.Logger.Info("marks: a transcode stopped a unit; it runs again once none is", "files", len(u.compare))
 			continue
 		}
 		return n, err
@@ -448,8 +449,11 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 		paths[i] = fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), fl.Fd())
 		fps[paths[i]] = f.fp
 	}
+	var stats unitStats
+	began := time.Now()
 	a := reelmark.Analyser{
-		Reader:   reelmark.Reader{Tools: reelmark.Tools{FFmpeg: k.FFmpeg, FFprobe: k.FFprobe, GPU: gpu}, CacheDir: filepath.Join(k.CacheDir, "reelmark")},
+		Reader: reelmark.Reader{Tools: reelmark.Tools{FFmpeg: k.FFmpeg, FFprobe: k.FFprobe, GPU: gpu}, CacheDir: filepath.Join(k.CacheDir, "reelmark"),
+			Measure: stats.add},
 		Pictures: func(path string) []reelmark.Picture { return k.pictures(ctx, path, fps[path]) },
 	}
 	var results []reelmark.Result
@@ -458,6 +462,17 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 	} else {
 		results = a.AnalyseSeason(ctx, paths)
 	}
+	// One line per unit run, for measuring where marking's time goes.
+	kind := "season"
+	if u.film {
+		kind = "film"
+	}
+	attrs := append([]any{"kind", kind, "files", len(u.compare), "targets", len(u.targets),
+		"seconds", seconds(time.Since(began)), "cancelled", ctx.Err() != nil}, stats.attrs()...)
+	if ctx.Err() == nil {
+		attrs = append(attrs, "signals", signals(results, u.targets, fps))
+	}
+	k.Logger.Info("marks: unit run", attrs...)
 	if ctx.Err() != nil {
 		return 0, ctx.Err()
 	}
