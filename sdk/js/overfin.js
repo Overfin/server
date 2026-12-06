@@ -1167,8 +1167,10 @@ export function pictureSubtitle(track) { return PICTURE_SUBTITLES.includes(track
 /**
  * A copy's subtitles as the player offers them: { tracks, forced }, one
  * per language variant each (text before pictures, then not for the hard
- * of hearing first), forced ones apart, in the file's order. served: the
- * playback's served subtitles ({ id, form }), to keep only those.
+ * of hearing first), in the file's order. tracks lists them all, forced
+ * ones too (some releases mark their full subtitles forced); forced lists
+ * the forced ones again, for forcedFor. served: the playback's served
+ * subtitles ({ id, form }), to keep only those.
  */
 export function subtitleMenu(copy, served) {
   const ok = (t) => (served ? served.some((s) => s.id === t.id)
@@ -1177,14 +1179,14 @@ export function subtitleMenu(copy, served) {
   const best = (list) => {
     const out = [];
     for (const t of list) {
-      const i = out.findIndex((o) => t.language && o.language === t.language && roleClass(o.role) === roleClass(t.role));
+      const i = out.findIndex((o) => t.language && o.language === t.language && roleClass(o.role) === roleClass(t.role) && !o.forced === !t.forced);
       if (i < 0) out.push(t);
       else if (score(t) > score(out[i])) out[i] = t;
     }
     return out;
   };
   const all = (copy.subtitleTracks || []).filter(ok);
-  return { tracks: best(all.filter((t) => !t.forced)), forced: best(all.filter((t) => t.forced)) };
+  return { tracks: best(all), forced: best(all.filter((t) => t.forced)) };
 }
 
 /** The forced subtitles shown with an audio track: those in its language. */
@@ -1195,9 +1197,10 @@ export function forcedFor(copy, audioTrack, served) {
   return subtitleMenu(copy, served).forced.find((t) => t.language && t.language.toLowerCase().split('-')[0] === base) || null;
 }
 
-/** The subtitles a language wish picks ('' or none: null). */
+/** The subtitles a language wish picks ('' or none: null): full ones before forced ones. */
 export function subtitlesFor(copy, language, served) {
-  return pickLanguage(subtitleMenu(copy, served).tracks, language);
+  const { tracks } = subtitleMenu(copy, served);
+  return pickLanguage([...tracks.filter((t) => !t.forced), ...tracks.filter((t) => t.forced)], language);
 }
 
 // ---- The fallback ladder's memory ------------------------------------------

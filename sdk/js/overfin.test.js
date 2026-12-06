@@ -1384,7 +1384,7 @@ test('tracks offered: each variant of a language its own (a Québec dub beside a
     { codec: 'eac3', codecs: 'ec-3', channels: 6, language: 'en' }],
   subtitles: [{ language: 'fr-CA', format: 'subrip' }, { language: 'fr', format: 'subrip' }, { language: 'fr-CA', format: 'subrip', forced: true }] });
   assert.deepEqual(audioMenu(c).map((t) => t.id), ['a1', 'a2', 'a3']);
-  assert.deepEqual(subtitleMenu(c).tracks.map((t) => t.id), ['s4', 's5']);
+  assert.deepEqual(subtitleMenu(c).tracks.map((t) => t.id), ['s4', 's5', 's6']);
   assert.equal(subtitlesFor(c, 'fr-CA')?.id, 's4');
   assert.equal(forcedFor(c, 'a1')?.id, 's6');
 });
@@ -1405,13 +1405,21 @@ test('tracks offered: one per language and role, the one that plays first, then 
   // Safari plays AC-3, not TrueHD: the 5.1 AC-3 beside the 7.1.
   assert.deepEqual(audioMenu(c, safari()).map((t) => t.id), ['a2', 'a4', 'a5']);
   const subs = subtitleMenu(c);
-  assert.deepEqual(subs.tracks.map((t) => t.id), ['s7', 's9']);
+  assert.deepEqual(subs.tracks.map((t) => t.id), ['s7', 's9', 's10']);
   assert.deepEqual(subs.forced.map((t) => t.id), ['s10']);
   assert.equal(forcedFor(c, 'a5')?.id, 's10');
   assert.equal(forcedFor(c, 'a1'), null);
   assert.equal(subtitlesFor(c, 'en')?.id, 's9');
   // Only what the playback serves.
   assert.deepEqual(subtitleMenu(c, [{ id: 's6', form: 'picture' }]).tracks.map((t) => t.id), ['s6']);
+});
+
+test('tracks offered: full subtitles a release marks forced are listed, and a wish for their language picks them', () => {
+  const c = copy({ audio: [{ codec: 'aac', codecs: 'mp4a.40.2', channels: 2, language: 'ja', default: true }],
+    subtitles: [{ language: 'fr', format: 'ass', forced: true, default: true }, { language: 'fr', format: 'ass', forced: true }] });
+  assert.deepEqual(subtitleMenu(c).tracks.map((t) => t.id), ['s2']);
+  assert.equal(subtitlesFor(c, 'fr')?.id, 's2');
+  assert.equal(forcedFor(c, 'a1'), null);
 });
 
 test('labels in English and French, from facts only', () => {
