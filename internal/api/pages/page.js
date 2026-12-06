@@ -8,6 +8,8 @@
 
 const page = document.body.dataset;
 const $ = (id) => document.getElementById(id);
+// on listens on an element the page may not have.
+const on = (id, type, listener) => { const el = $(id); if (el) el.addEventListener(type, listener); };
 
 // Opened from another site, the login cookie (SameSite=Strict) didn't
 // come: the same page again, from here, brings it, with the fragment (a
@@ -128,7 +130,7 @@ function run(form, action) {
     $('error').textContent = '';
     try {
       const answer = await action();
-      if (answer?.next) go(answer.next);
+      if (answer && answer.next) go(answer.next);
     } catch (err) {
       $('error').textContent = err.message;
     } finally {
@@ -183,7 +185,7 @@ run($('signin'), async () => {
   }
   return answer;
 });
-$('resend')?.addEventListener('click', async () => {
+on('resend', 'click', async () => {
   try {
     await checked('/api/v1/signin/resend', { email });
     $('unconfirmed').textContent = page.resent;
@@ -195,7 +197,7 @@ $('resend')?.addEventListener('click', async () => {
 run($('fresh'), () => post('/api/v1/signin', { password: $('password').value, fresh: true }));
 run($('change'), () => post('/api/v1/signin/password', { password: same('password', 'password2') }));
 // Not choosing one: that login ends, and signing in starts again.
-$('leave')?.addEventListener('click', async (event) => {
+on('leave', 'click', async (event) => {
   event.preventDefault();
   try {
     await post('/api/v1/logout', {});
@@ -265,11 +267,11 @@ if (page.mode === 'confirm') {
       button.disabled = true;
       try {
         const answer = await post('/api/v1/signin/verify', { link: verify, password });
-        if (answer?.next) go(answer.next);
+        if (answer && answer.next) go(answer.next);
       } catch (err) {
         // A password the rules refuse can be fixed here; a link that no
         // longer works can't.
-        if (choose && err?.status === 400) $('error').textContent = err.message;
+        if (choose && err && err.status === 400) $('error').textContent = err.message;
         else failed();
       } finally {
         button.disabled = false;
@@ -335,7 +337,7 @@ async function showCode() {
     qr.firstElementChild.setAttribute('d', got.qr.path);
     // The code takes the password form's place, not a place below it.
     const title = $('signin-title');
-    title.dataset.title ??= title.textContent;
+    if (title.dataset.title === undefined) title.dataset.title = title.textContent;
     title.textContent = title.dataset.device;
     title.classList.add('centered');
     $('signin').hidden = true;
@@ -344,7 +346,7 @@ async function showCode() {
     $('device-again').hidden = true;
     // A new code waits again, whatever the last one ended with.
     const status = $('device-status');
-    status.dataset.waiting ??= status.textContent;
+    if (status.dataset.waiting === undefined) status.dataset.waiting = status.textContent;
     status.textContent = status.dataset.waiting;
     $('device').hidden = false;
     $('device').closest('.device').classList.add('alone');
@@ -376,13 +378,13 @@ async function showCode() {
     $('error').textContent = err.message;
   }
 }
-$('device-start')?.addEventListener('click', showCode);
-$('device-again')?.addEventListener('click', showCode);
+on('device-start', 'click', showCode);
+on('device-again', 'click', showCode);
 // Back to the password: the code stops being asked about.
-$('device-back')?.addEventListener('click', () => {
+on('device-back', 'click', () => {
   clearInterval(asking);
   const title = $('signin-title');
-  title.textContent = title.dataset.title ?? title.textContent;
+  title.textContent = title.dataset.title !== undefined ? title.dataset.title : title.textContent;
   title.classList.remove('centered');
   $('device').hidden = true;
   $('device').closest('.device').classList.remove('alone');
@@ -411,7 +413,7 @@ run($('link-confirm'), async () => {
   done(page.linked);
   return null;
 });
-$('link-cancel')?.addEventListener('click', () => {
+on('link-cancel', 'click', () => {
   $('link-confirm').hidden = true;
   $('link').hidden = false;
   $('code').focus();
