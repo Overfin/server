@@ -788,6 +788,8 @@ nothing beyond what that needs.
     listed among the account's devices;
   - a way through the reverse proxy for token requests, which Overfin then
     checks itself.
+- **Two-factor sign-in** for Overfin's own sign-in. Today it's the email and
+  password alone; with an identity provider, the provider's own 2FA applies.
 - **TV apps.** The site is ready for them: arrows between items, the player
   on a remote's keys, a light look and nothing read ahead on TVs, signing in
   with a code. The apps themselves wait for a capable TV to test them on. A
