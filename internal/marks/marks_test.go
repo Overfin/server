@@ -85,3 +85,14 @@ func TestSegments(t *testing.T) {
 		t.Error("none should be an empty list")
 	}
 }
+
+// reelmark's detection version is in the basis from version 2 on: files
+// are marked again when it changes, and nothing is for version 1.
+func TestDetected(t *testing.T) {
+	if got := detected("abc", 1); got != "abc" {
+		t.Errorf("version 1: %q", got)
+	}
+	if got := detected("abc", 2); got != "abc.d2" || got == detected("abc", 3) {
+		t.Errorf("version 2: %q", got)
+	}
+}

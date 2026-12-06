@@ -307,10 +307,10 @@ func units(all []*file) []unit {
 	for _, f := range all {
 		switch {
 		case f.kind == "movie":
-			out = append(out, unit{film: true, compare: []*file{f}, targets: map[string]bool{f.fp: true}, basis: f.fp, added: f.added})
+			out = append(out, unit{film: true, compare: []*file{f}, targets: map[string]bool{f.fp: true}, basis: detected(f.fp, reelmark.DetectionVersion), added: f.added})
 		case f.season == "":
 			// An episode outside any season: compared with nothing.
-			out = append(out, unit{compare: []*file{f}, targets: map[string]bool{f.fp: true}, basis: basisOf([]*file{f}), added: f.added})
+			out = append(out, unit{compare: []*file{f}, targets: map[string]bool{f.fp: true}, basis: detected(basisOf([]*file{f}), reelmark.DetectionVersion), added: f.added})
 		default:
 			if _, ok := seasons[f.season]; !ok {
 				order = append(order, f.season)
@@ -352,7 +352,7 @@ func units(all []*file) []unit {
 		for i, it := range itemOrder {
 			firsts[i] = byItem[it][0]
 		}
-		u := unit{compare: firsts, targets: map[string]bool{}, basis: basisOf(firsts)}
+		u := unit{compare: firsts, targets: map[string]bool{}, basis: detected(basisOf(firsts), reelmark.DetectionVersion)}
 		for _, f := range firsts {
 			u.targets[f.fp] = true
 			u.added = u.added || f.added
@@ -362,7 +362,7 @@ func units(all []*file) []unit {
 			for _, extra := range byItem[it][1:] {
 				compare := slices.Clone(firsts)
 				compare[i] = extra
-				out = append(out, unit{compare: compare, targets: map[string]bool{extra.fp: true}, basis: basisOf(compare),
+				out = append(out, unit{compare: compare, targets: map[string]bool{extra.fp: true}, basis: detected(basisOf(compare), reelmark.DetectionVersion),
 					added: extra.added})
 			}
 		}
@@ -388,6 +388,16 @@ func basisOf(fs []*file) string {
 		h.Write([]byte(f.fp + "\n"))
 	}
 	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// detected adds reelmark's detection version to a basis, so that files
+// are marked again when what reelmark finds changes. Version 1 adds
+// nothing: the bases kept before there was a version stay as they were.
+func detected(basis string, version int) string {
+	if version <= 1 {
+		return basis
+	}
+	return basis + ".d" + strconv.Itoa(version)
 }
 
 // runWhenIdle runs a unit while nothing is being converted: a conversion
