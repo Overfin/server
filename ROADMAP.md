@@ -956,4 +956,3 @@ built on Overfin without changing it:
   `prompt=login`. Confirm each supported identity provider updates it on a
   forced login (Authentik first; Pocket ID honours `prompt=login` and sends
   `auth_time`, by its code, not yet tried).
-- Configuration format details: which settings exist, and their defaults.
