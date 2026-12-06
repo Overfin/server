@@ -120,8 +120,8 @@ func CallerFor(l Library, c *Caller) *feature.Caller {
 	}
 }
 
-// profileBackend is the media backend as one profile sees it: Overfin
-// applies the profile's limits to everything it returns.
+// profileBackend is Overfin's titles as one profile sees them: the
+// profile's limits apply to everything it returns.
 type profileBackend struct {
 	l Library
 	p *store.Profile

@@ -2,12 +2,12 @@
 // of its features (the watchlist, invitations, migration).
 //
 // The core is the server and its guards, identity, sessions, accounts and
-// profiles, and access to the media backend as a profile. A feature written
+// profiles, and Overfin's titles as a profile sees them. A feature written
 // on this contract adds to it through what this package offers, and
-// nothing else: routes that act as the calling profile, the backend as that
-// profile only, its own tables in its own database, and errors in the
-// API's standard form. That keeps each one isolated, so it can't reach
-// another feature, the media server or the core's data.
+// nothing else: routes that act as the calling profile, the titles as that
+// profile sees them only, its own tables in its own database, and errors
+// in the API's standard form. That keeps each one isolated, so it can't
+// reach another feature or the core's data.
 //
 // Every feature is built in: there's no way to add one of one's own.
 package feature
@@ -104,13 +104,13 @@ type Caller struct {
 	Kind string
 	// Owner reports whether this is the account's owner profile.
 	Owner bool
-	// Backend is the media backend, as this profile and only as it: the
-	// profile's own limits (a kids rating ceiling, say) apply to everything
-	// it returns.
+	// Backend is Overfin's titles, as this profile sees them and only so:
+	// the profile's own limits (a kids profile's age, say) apply to
+	// everything it returns.
 	Backend Backend
 }
 
-// Backend is the media backend seen as one profile.
+// Backend is Overfin's titles seen as one profile.
 type Backend interface {
 	// Title returns one title (in a library or not), or ErrNotFound when it
 	// doesn't exist or this profile may not see it.
