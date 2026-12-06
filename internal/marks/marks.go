@@ -455,6 +455,13 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 		Reader: reelmark.Reader{Tools: reelmark.Tools{FFmpeg: k.FFmpeg, FFprobe: k.FFprobe, GPU: gpu}, CacheDir: filepath.Join(k.CacheDir, "reelmark"),
 			Measure: stats.add},
 		Pictures: func(path string) []reelmark.Picture { return k.pictures(ctx, path, fps[path]) },
+		// Its key frames' darkness, measured when its previews were made.
+		Dark: func(path string) []reelmark.Frame {
+			if k.Previews == nil {
+				return nil
+			}
+			return k.Previews.Dark(fps[path])
+		},
 	}
 	var results []reelmark.Result
 	if u.film {

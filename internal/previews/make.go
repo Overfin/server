@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/C0PT3R/reelmark"
 	"github.com/msfp-io/msfp-go/describe"
 )
 
@@ -73,12 +74,12 @@ func (m Maker) Make(ctx context.Context, s *Store, fp string, file *os.File, f F
 		os.RemoveAll(made)
 		return Set{}, err
 	}
-	err = m.frames(ctx, file, frames, f, m.Hardware)
+	dark, err := m.frames(ctx, file, frames, f, m.Hardware)
 	if err != nil && len(m.Hardware) > 0 && ctx.Err() == nil {
 		// The GPU couldn't: the processor, then.
 		os.RemoveAll(frames)
 		os.Mkdir(frames, 0o700)
-		err = m.frames(ctx, file, frames, f, nil)
+		dark, err = m.frames(ctx, file, frames, f, nil)
 	}
 	if err != nil {
 		os.RemoveAll(made)
@@ -86,6 +87,9 @@ func (m Maker) Make(ctx context.Context, s *Store, fp string, file *os.File, f F
 	}
 	set, err := tile(frames, made, f)
 	os.RemoveAll(frames)
+	if err == nil {
+		err = writeDark(made, dark)
+	}
 	if err == nil {
 		err = s.put(fp, set, made)
 	}
@@ -100,28 +104,34 @@ func (m Maker) Make(ctx context.Context, s *Store, fp string, file *os.File, f F
 // let read (a playlist, a concat list, text).
 var errNotMedia = errors.New("previews: not a video file")
 
-// frames has ffmpeg write one thumbnail every f.IntervalMs into dir. It
+// frames has ffmpeg write one thumbnail every f.IntervalMs into dir, and
+// measure how dark each key frame is, as reelmark does (its credits on
+// black need them, and decoding them again was most of its cost). It
 // reads the file Overfin opened (descriptor 3), as its sniffed type only,
 // with the file protocol only: a file that's really a concat list or a
 // playlist can't make ffmpeg read another (rules 78, 141).
-func (m Maker) frames(ctx context.Context, file *os.File, dir string, f Format, hw []string) error {
+func (m Maker) frames(ctx context.Context, file *os.File, dir string, f Format, hw []string) ([]reelmark.Frame, error) {
 	head := make([]byte, describe.SniffSize)
 	n, _ := file.ReadAt(head, 0)
 	demuxer := describe.Demuxer(describe.Sniff(head[:n]))
 	if demuxer == "" {
-		return errNotMedia
+		return nil, errNotMedia
 	}
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1"}
 	args = append(args, hw...)
+	// The key frames' darkness is printed to standard output; its branch
+	// ends in a null output.
+	graph := fmt.Sprintf("[0:v:0]split[p][d];[p]fps=1000/%d,scale=%d:-2[t];"+
+		"[d]%s,metadata=mode=print:key=lavfi.blackframe.pblack:file='pipe\\:1'[k]", f.IntervalMs, f.Width, reelmark.KeyFrameFilter)
 	args = append(args, "-skip_frame", "nokey", "-protocol_whitelist", "file", "-f", demuxer, "-i", "file:/proc/self/fd/3",
-		"-an", "-sn", "-dn", "-map", "0:v:0",
-		"-vf", fmt.Sprintf("fps=1000/%d,scale=%d:-2", f.IntervalMs, f.Width), "-q:v", "4", filepath.Join(dir, "%06d.jpg"))
+		"-filter_complex", graph, "-map", "[t]", "-q:v", "4", filepath.Join(dir, "%06d.jpg"),
+		"-map", "[k]", "-f", "null", "-")
 	cmd := exec.CommandContext(ctx, m.FFmpeg, args...)
 	cmd.ExtraFiles = []*os.File{file}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Start(); err != nil {
-		return err
+		return nil, err
 	}
 	pid := cmd.Process.Pid
 	syscall.Setpriority(syscall.PRIO_PROCESS, pid, 19) // the lowest
@@ -142,9 +152,9 @@ func (m Maker) frames(ctx context.Context, file *os.File, dir string, f Format, 
 				if len(msg) > 300 {
 					msg = msg[:300]
 				}
-				return fmt.Errorf("ffmpeg: %w: %s", err, msg)
+				return nil, fmt.Errorf("ffmpeg: %w: %s", err, msg)
 			}
-			return nil
+			return parseDark(stdout.Bytes()), nil
 		case <-tick.C:
 			if m.Busy == nil {
 				continue
@@ -161,7 +171,7 @@ func (m Maker) frames(ctx context.Context, file *os.File, dir string, f Format, 
 			if stopped {
 				syscall.Kill(pid, syscall.SIGCONT) // so it can end
 			}
-			return <-done
+			return nil, <-done
 		}
 	}
 }

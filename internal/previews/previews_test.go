@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/C0PT3R/reelmark"
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/seal"
@@ -140,6 +141,15 @@ func TestMake(t *testing.T) {
 	}
 	if set.Width != 160 || set.Height != 90 || set.Count < 5 || set.Count > 6 || set.Sheets() != 2 {
 		t.Errorf("set: %+v", set)
+	}
+	// The key frames' darkness, kept with the set, is what reelmark
+	// measures of them.
+	w, err := reelmark.Tools{FFmpeg: ff}.ReadWindow(context.Background(), video, reelmark.Probe{HasVideo: true}, 0, 25_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dark := s.Dark("1a-0123456789abcdef0123456789abcdef"); len(dark) != 13 || !slices.Equal(dark, w.Frames) {
+		t.Errorf("dark %v\nreelmark's %v", dark, w.Frames)
 	}
 	writeFile(t, filepath.Join(dir, "text.mkv"), []byte("not a video"))
 	if _, err := m.Make(context.Background(), s, "1b-0123456789abcdef0123456789abcdef", open(t, filepath.Join(dir, "text.mkv")), f); err == nil {
