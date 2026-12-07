@@ -74,8 +74,9 @@ info:
     and `rate-limited` (429) over its limits. Requests from another site
     (`Sec-Fetch-Site` other than `same-origin` or `none`) get
     `cross-site-request` (403), except a page navigation to `/login`,
-    `/auth/callback` or Overfin's own pages, and the reverse proxy's
-    `/gate`. Every `POST`, `PUT` and `PATCH` must carry
+    `/auth/callback` or Overfin's own pages, the reverse proxy's
+    `/gate`, and `GET /info` (a TV's packaged app asks it from a page its
+    browser labels cross-site). Every `POST`, `PUT` and `PATCH` must carry
     `Content-Type: application/json`, even without a body, or gets
     `unsupported-media-type` (415). Bodies over 64 KiB are refused
     (`invalid-request`), and so are unknown fields in a JSON body. A

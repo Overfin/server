@@ -14,6 +14,9 @@ const apiVersion = "1.0"
 
 // Info tells an app or a site what this server is before anyone signs in:
 // that it's an Overfin server, its name, and the features switched on.
+// Any site may ask (SECURITY.md rule 27): a TV's packaged app, as webOS's,
+// asks from a page of its own, which its browser labels cross-site. Its
+// answer is public, and no other site can read it (rule 28: no CORS header).
 type Info struct {
 	Store  *store.Store
 	Mounts []Mount
@@ -22,7 +25,7 @@ type Info struct {
 func (Info) Name() string { return "info" }
 
 func (i Info) Register(r *routes.Registrar) error {
-	return r.HandlePublic("GET /api/v1/info", http.HandlerFunc(i.get))
+	return r.HandleCrossSite("GET /api/v1/info", http.HandlerFunc(i.get))
 }
 
 type infoJSON struct {

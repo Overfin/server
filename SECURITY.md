@@ -196,6 +196,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
       nothing but their own code.
     - Exception: GET and HEAD of the site's own pages and files, outside
       `/api/` (rule 93), and the gate a reverse proxy asks.
+    - Exception: GET of the server's info (`/api/v1/info`), which is
+      public: a TV's packaged app (webOS's) asks it from a page its
+      browser labels cross-site, to check an address is an Overfin server.
+      Other sites still can't read the answer (rule 28).
     - Exception: stream routes, which check their ticket themselves
       (rules 45, 46).
     - A request without `Sec-Fetch-Site` (older browsers, some TVs' web

@@ -131,7 +131,8 @@ var pagePattern = regexp.MustCompile(`^/[a-z]{2,16}(/\{code\})?$`)
 
 // HandleCrossSite adds a public GET route that accepts any request, from
 // any site: the gate a reverse proxy consults before serving the site's
-// pages. It must answer only whether the visitor is logged in.
+// pages, which must answer only whether the visitor is logged in, and the
+// server's info, which is public.
 func (r *Registrar) HandleCrossSite(pattern string, h http.Handler) error {
 	method, path, _ := strings.Cut(pattern, " ")
 	if method != http.MethodGet || strings.Contains(path, "{") {
@@ -163,7 +164,7 @@ func (r *Registrar) HandleMedia(pattern string, h http.Handler) error {
 }
 
 // IsCrossSite reports whether a request path belongs to a cross-site route
-// (the gate, or media).
+// (the gate, the server's info, or media).
 func (r *Registrar) IsCrossSite(path string) bool {
 	for _, p := range r.media {
 		if strings.HasPrefix(path, p) {
