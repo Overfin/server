@@ -224,6 +224,43 @@ func (l Library) latestTitles(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, out)
 }
 
+// historyTitles is the profile's history: each film and episode it
+// played, the last played first, those it may still see.
+func (l Library) historyTitles(w http.ResponseWriter, r *http.Request) {
+	if !onlyParams(w, r, "limit", "cursor") {
+		return
+	}
+	limit, ok := parseLimit(r.URL.Query().Get("limit"))
+	if !ok {
+		problem.Send(w, problem.InvalidRequest, "")
+		return
+	}
+	p := l.active(w, r)
+	if p == nil {
+		return
+	}
+	start, _, ok := l.pageStart(w, r, p, false)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	keys, err := l.Provisioner.Store.History(ctx, p.ID, start, limit+1)
+	if err != nil {
+		l.storeError(w, err)
+		return
+	}
+	out := titlePage{Items: []library.TitleSummary{}}
+	if len(keys) > limit {
+		keys = keys[:limit]
+		out.NextCursor = l.nextCursor(r, p, start+limit, "")
+	}
+	if out.Items, err = l.titleSummaries(ctx, p, keys); err != nil {
+		l.storeError(w, err)
+		return
+	}
+	writeOK(w, out)
+}
+
 // continueTitles is Continue Watching: what the profile is in the middle
 // of, and each followed series' next episode, a library's or not (to
 // request then), the last watched first.

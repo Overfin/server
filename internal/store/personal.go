@@ -424,6 +424,18 @@ func (s *Store) ContinueWatching(ctx context.Context, profileID string, offset, 
 	return s.ids(ctx, q, profileID, profileID, profileID, limit, offset)
 }
 
+// History lists, by title key, the films and episodes a profile played,
+// the last played first: one line each, at its last play (only the last is
+// kept, so a title watched again moves up; one marked watched by hand
+// counts from then). Series and seasons aren't lines of their own; a
+// title without a date (a history copied without one) isn't listed.
+func (s *Store) History(ctx context.Context, profileID string, offset, limit int) ([]string, error) {
+	return s.ids(ctx, `SELECT title FROM profile_titles
+		WHERE profile_id = ? AND last_played_at IS NOT NULL
+			AND (title LIKE 'movie/%' OR title GLOB 'series/*/*/e*' OR title GLOB 'series/*/*/s*/e*' OR title LIKE 'item/%')
+		ORDER BY last_played_at DESC, title LIMIT ? OFFSET ?`, profileID, limit, offset)
+}
+
 func (s *Store) ids(ctx context.Context, q string, args ...any) ([]string, error) {
 	rows, err := s.read.QueryContext(ctx, q, args...)
 	if err != nil {

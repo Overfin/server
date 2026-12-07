@@ -75,6 +75,7 @@ func (l Library) Register(r *routes.Registrar) error {
 		"GET /api/v1/titles":              l.titles,
 		"GET /api/v1/titles/latest":       l.latestTitles,
 		"GET /api/v1/titles/continue":     l.continueTitles,
+		"GET /api/v1/titles/history":      l.historyTitles,
 		"GET /api/v1/titles/leaving":      l.leavingTitles,
 		"GET /api/v1/titles/{id}":         l.title,
 		"GET /api/v1/titles/{id}/similar": l.similar,

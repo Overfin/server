@@ -2558,6 +2558,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/TitlePage"
 
+  /titles/history:
+    get:
+      operationId: listHistory
+      summary: The profile's history
+      description: >-
+        Each film and episode the profile played, the last played first,
+        each with its date (`userState.lastPlayedAt`): one line each, at its
+        last play, so a title watched again moves up. A title marked watched
+        by hand counts from then. Series and seasons are no lines of their
+        own, and a title the profile may no longer see is left out. Since
+        0.12.
+      tags: [titles]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: The last played first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TitlePage"
+
   /titles/leaving:
     get:
       operationId: listLeavingTitles

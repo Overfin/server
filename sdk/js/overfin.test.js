@@ -140,6 +140,18 @@ test('recommendations come page by page', async () => {
   assert.match(calls[0].url, /cursor=c1/);
 });
 
+test('the history comes page by page', async () => {
+  const calls = fakeServer({
+    'GET /api/v1/titles/history': () => [200, { items: [{ id: 'title_series_tmdb_1_s1_e2', userState: { played: true, lastPlayedAt: '2026-12-07T20:00:00Z' } }], nextCursor: 'c2' }],
+  });
+  const overfin = new Overfin();
+  const page = await overfin.history({ limit: 30, cursor: 'c1' });
+  assert.equal(page.items[0].userState.lastPlayedAt, '2026-12-07T20:00:00Z');
+  assert.equal(page.nextCursor, 'c2');
+  assert.match(calls[0].url, /limit=30/);
+  assert.match(calls[0].url, /cursor=c1/);
+});
+
 test('marks are PUT or DELETE on the title', async () => {
   const calls = fakeServer({
     'PUT /api/v1/titles/title_movie_tmdb_1/played': () => [200, { played: true }],

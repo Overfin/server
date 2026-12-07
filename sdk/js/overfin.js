@@ -241,6 +241,12 @@ export class Overfin {
   /** Continue Watching: started titles and each followed series' next episode, a library's or not. */
   async continueWatching(limit = 20) { return (await this.request('GET', `/titles/continue${toQuery({ limit })}`)).items; }
   async leaving() { return (await this.request('GET', '/titles/leaving')).items; }
+  /**
+   * The profile's history: each film and episode it played, the last
+   * played first, each with its date (userState.lastPlayedAt). One page:
+   * { items, nextCursor? }; give nextCursor back for the next.
+   */
+  history({ limit, cursor } = {}) { return this.request('GET', `/titles/history${toQuery({ limit, cursor })}`); }
   async genres(libraryId, categoryId) { return (await this.request('GET', `/genres${toQuery({ library: libraryId, category: categoryId })}`)).items; }
   /** The operator's categories, and whether the menu shows the libraries. */
   categories() { return this.request('GET', '/categories'); }
