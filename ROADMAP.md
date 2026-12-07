@@ -792,12 +792,14 @@ nothing beyond what that needs.
   password alone; with an identity provider, the provider's own 2FA applies.
 - **TV apps.** The site is ready for them: arrows between items, the player
   on a remote's keys, a light look and nothing read ahead on TVs, signing in
-  with a code. The apps themselves wait for a capable TV to test them on. A
-  web view around the site should do (as
+  with a code. A web view around the site does (as
   [Overfin for Android](https://github.com/overfin/android) does on phones):
   ~~Android TV from that app~~ (done: Overfin for Android 0.8.0, 2026-12-04,
-  the same app on TV's home screen); webOS and Tizen as apps of their own,
-  since webOS's browser, at least, keeps the remote's arrows for its cursor.
+  the same app on TV's home screen); ~~webOS~~ (done:
+  [Overfin for webOS](https://github.com/overfin/webos) 0.2.0, 2026-12-06,
+  an app of its own, since webOS's browser keeps the remote's arrows for its
+  cursor; Android's pages and looks, with its list of servers); Tizen still
+  to come, as an app of its own.
 - **More SDKs** beyond JavaScript (done: [sdk/js](sdk/js), hand-written,
   with TypeScript types), for native apps.
 - **Live updates** (server-sent events): new items, playback taken over,
