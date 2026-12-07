@@ -595,7 +595,7 @@ export interface DeviceEnv {
   native?: boolean;
   /** The QUIRKS that apply. */
   quirks: string[];
-  rules: { noFile: string[]; audioNever: string[]; hdrMapped: boolean; hdrFromApp: boolean };
+  rules: { noFile: string[]; audioNever: string[]; hdrMapped: boolean; hdrFromApp: boolean; nativeHls: boolean };
 }
 
 export interface Decision {
@@ -616,7 +616,7 @@ export interface Decision {
 export interface Quirk {
   id: string;
   test(env: DeviceEnv): boolean;
-  override: { noFile?: string[]; hdrMapped?: boolean; hdrFromApp?: boolean; audioNever?: string[] };
+  override: { noFile?: string[]; hdrMapped?: boolean; hdrFromApp?: boolean; audioNever?: string[]; nativeHls?: boolean };
   date: string;
   found: string;
 }

@@ -424,7 +424,8 @@ export const REASONS = ['as-is', 'container', 'audio-track', 'audio-codec', 'vid
  * Overrides: noFile (media types never played as a file), hdrMapped (the
  * browser maps HDR onto any screen itself), hdrFromApp (HDR is what
  * Overfin's app says the screen shows), audioNever (audio codecs never
- * played as they are; a name ending in _ covers its family).
+ * played as they are; a name ending in _ covers its family), nativeHls
+ * (HLS played by the browser itself where it can, not hls.js).
  */
 export const QUIRKS = [
   {
@@ -465,9 +466,9 @@ export const QUIRKS = [
   {
     id: 'webos-browser',
     test: (env) => env.family.webos,
-    override: {},
+    override: { nativeHls: true },
     date: '2026-11-22',
-    found: 'LG webOS\'s browser: to measure on a real TV; nothing overridden until a failure is seen',
+    found: 'LG webOS (its browser, and apps showing the site): the page\'s media buffer holds about 60 to 70 MB, a 40 Mb/s stream little more than one 10 s segment, and hls.js empties it whole when full, then loads it again: a 4K film stalled, then the page was closed (webOS 7, 2026-12-07); the TV\'s own HLS player plays it smoothly',
   },
 ];
 
@@ -524,7 +525,7 @@ export function deviceEnv({ Hls } = {}) {
       return decoded.get(key);
     },
     quirks: [],
-    rules: { noFile: [], audioNever: [], hdrMapped: false, hdrFromApp: false },
+    rules: { noFile: [], audioNever: [], hdrMapped: false, hdrFromApp: false, nativeHls: false },
   };
   // In Overfin's app with its own player (OverfinNative), that player
   // plays: what it decodes is the answer, and it plays HLS and a file's
@@ -554,7 +555,9 @@ export function deviceEnv({ Hls } = {}) {
     env.rules.audioNever.push(...(o.audioNever || []));
     env.rules.hdrMapped ||= !!o.hdrMapped;
     env.rules.hdrFromApp ||= !!o.hdrFromApp;
+    env.rules.nativeHls ||= !!o.nativeHls;
   }
+  if (env.rules.nativeHls && env.hls === 'hls.js' && canPlay('application/vnd.apple.mpegurl')) env.hls = 'native';
   return env;
 }
 
@@ -1770,8 +1773,9 @@ export class Player {
       this.texts.set(t.id, { el, url: t.url, parts: new Map(), seen: new Set() });
     }
     const startAt = (pb.positionMs || 0) / 1000;
-    // Overfin's app's own player plays HLS itself: the address goes to it.
-    const Hls = this.env?.native ? null : this.options.Hls || globalThis.Hls;
+    // Overfin's app's own player plays HLS itself, and so does a browser
+    // whose own HLS is used (deviceEnv): the address goes to it.
+    const Hls = this.env?.hls === 'native' ? null : this.options.Hls || globalThis.Hls;
     if (pb.stream.protocol === 'hls' && Hls && Hls.isSupported()) {
       const hls = this.hls = new Hls({ startPosition: startAt });
       hls.on(Hls.Events.ERROR, (_, data) => {

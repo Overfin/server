@@ -1099,7 +1099,9 @@ test('no renewal keeps the stream for a track or quality change, a file, a faile
 // A browser of a family, faked from what it answers: the containers its
 // video element plays, the codecs it decodes (MSE and canPlayType alike),
 // the screen's range, Overfin's app or not, audioTracks or not.
-function browser({ ua, containers, video, audio, hdr = false, app = null, audioTracks = false, hls = 'hls.js', decode }) {
+// nativeHls: it also plays HLS itself, beside hls.js; muxedRefused: audio
+// codecs its MSE takes alone, not with a picture.
+function browser({ ua, containers, video, audio, hdr = false, app = null, audioTracks = false, hls = 'hls.js', nativeHls = false, muxedRefused = [], decode }) {
   const decodes = (codecs) => codecs.split(',').map((c) => c.trim()).every((c) => video.some((p) => c.startsWith(p)) || audio.includes(c));
   const parse = (type) => {
     const [container, rest] = type.split(';');
@@ -1107,7 +1109,7 @@ function browser({ ua, containers, video, audio, hdr = false, app = null, audioT
     return { container: container.trim(), codecs: m ? m[1] : '' };
   };
   const canPlayType = (type) => {
-    if (type === 'application/vnd.apple.mpegurl') return hls === 'native' ? 'maybe' : '';
+    if (type === 'application/vnd.apple.mpegurl') return hls === 'native' || nativeHls ? 'maybe' : '';
     const { container, codecs } = parse(type);
     if (container.startsWith('audio/mp4') && codecs) return decodes(codecs) ? 'probably' : '';
     if (!containers.includes(container)) return '';
@@ -1119,7 +1121,8 @@ function browser({ ua, containers, video, audio, hdr = false, app = null, audioT
     configurable: true,
   });
   globalThis.document = { createElement: () => (audioTracks ? { canPlayType, audioTracks: [] } : { canPlayType }) };
-  globalThis.MediaSource = { isTypeSupported: (type) => { const { container, codecs } = parse(type); return (container === 'video/mp4' || container === 'audio/mp4') && !!codecs && decodes(codecs); } };
+  const muxed = (container, codecs) => container === 'video/mp4' && codecs.split(',').some((c) => muxedRefused.includes(c.trim()));
+  globalThis.MediaSource = { isTypeSupported: (type) => { const { container, codecs } = parse(type); return (container === 'video/mp4' || container === 'audio/mp4') && !!codecs && decodes(codecs) && !muxed(container, codecs); } };
   globalThis.matchMedia = (q) => ({ matches: q === '(dynamic-range: high)' && hdr });
   globalThis.OverfinApp = app ? { hdr: () => JSON.stringify(app) } : undefined;
   return deviceEnv({ Hls: hls === 'hls.js' ? { isSupported: () => true } : { isSupported: () => false } });
@@ -1129,6 +1132,8 @@ const UA = {
   chrome: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
   firefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0',
   safari: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15',
+  // An LG 70UQ's apps (webOS 7), as they said on 2026-12-07.
+  lgApp: 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager',
   // An LG 70UQ's own browser (webOS 7), as it said on 2026-12-06.
   lgBrowser: 'Mozilla/5.0 (Linux; NetCast; U) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.3945.79 Safari/537.36 SmartTV/10.0 Colt/2.0',
   android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/142.0.0.0 Mobile Safari/537.36',
@@ -1139,6 +1144,10 @@ const firefox = (more = {}) => browser({ ua: UA.firefox, containers: ['video/mp4
   video: ['avc1', 'av01', 'vp09'], audio: ['mp4a.40.2', 'mp4a.40.34', 'Opus', 'opus', 'fLaC', 'flac', 'vorbis'], ...more });
 const safari = (more = {}) => browser({ ua: UA.safari, containers: ['video/mp4', 'video/quicktime'], hls: 'hls.js', audioTracks: true,
   video: ['avc1', 'hvc1', 'dvh1', 'av01'], audio: ['mp4a.40.2', 'mp4a.40.34', 'ac-3', 'ec-3', 'fLaC', 'Opus', 'alac'], ...more });
+// An LG 70UQ (webOS 7), as it answered on 2026-12-07: hls.js and its own
+// HLS, its MSE refusing AC-3 and E-AC-3 beside a picture.
+const lgTV = (more = {}) => browser({ ua: UA.lgApp, containers: ['video/mp4'], nativeHls: true, muxedRefused: ['ac-3', 'ec-3'],
+  video: ['avc1', 'hvc1', 'hev1'], audio: ['mp4a.40.2', 'mp4a.40.5', 'ac-3', 'ec-3'], ...more });
 const androidApp = (more = {}) => browser({ ua: UA.android, containers: ['video/mp4', 'video/webm', 'video/x-matroska'], app: ['hdr10'],
   video: ['avc1', 'hvc1', 'hev1', 'vp09'], audio: ['mp4a.40.2', 'mp4a.40.34', 'ac-3', 'ec-3', 'Opus', 'fLaC'], ...more });
 
@@ -1172,6 +1181,34 @@ test("an LG TV's own browser is webOS, though its User-Agent says NetCast", () =
   const env = chrome({ ua: UA.lgBrowser });
   assert.ok(env.family.webos && env.quirks.includes('webos-browser'));
   assert.ok(!chrome().family.webos);
+});
+
+test('webOS plays HLS itself, not through hls.js, where it can; nowhere else', () => {
+  assert.equal(lgTV().hls, 'native');
+  assert.ok(lgTV().rules.nativeHls);
+  assert.equal(lgTV({ ua: UA.lgBrowser }).hls, 'native');
+  assert.equal(lgTV({ nativeHls: false }).hls, 'hls.js', 'without HLS of its own');
+  assert.equal(chrome({ nativeHls: true }).hls, 'hls.js');
+});
+
+test("webOS: a remux keeps E-AC-3, which the TV's own HLS plays with the picture where its MSE wouldn't", async () => {
+  const c = copy({ video: hevcHDR10, audio: [{ codec: 'eac3', codecs: 'ec-3', channels: 6, language: 'fr', default: true }] });
+  const d = await chooseDelivery([c], lgTV(), { encoders });
+  assert.equal(d.delivery, 'remux');
+  assert.equal(d.mediaType, 'video/mp4');
+  assert.deepEqual(d.converts, { video: false, audio: false });
+  const mse = await chooseDelivery([c], lgTV({ ua: UA.chrome }), { encoders });
+  assert.ok(mse.converts.audio, 'through hls.js the sound was converted');
+});
+
+test("webOS: the stream's address goes to the video itself, no hls.js made", async () => {
+  hlsServer({ started: [], gone: null });
+  const video = { ...fakeVideo(), canPlayType: (t) => (t === 'application/vnd.apple.mpegurl' ? 'maybe' : '') };
+  const seen = [];
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env: lgTV(), Hls: fakeHls(video, seen) });
+  assert.equal(seen.length, 0);
+  assert.equal(video.src, player.playback.stream.url);
+  await player.close();
 });
 
 test('Matroska: the file in Chrome, a remux in Firefox (its quirk), in fragmented MP4', async () => {
