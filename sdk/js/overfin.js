@@ -813,8 +813,7 @@ function familyOf(ua) {
  * wishes.audio as `audio`), the app's `language`, and the player's own
  * choices (versionId, audioTrack, audioLanguage, maxBitrateKbps: the
  * quality chosen), `peers` (IDs of copies on paired servers), `minLevel`
- * (a level of LEVELS to start from at least), `memory` (the fallback
- * memory; fallbacks by default; null for none).
+ * (a level of LEVELS to start from at least).
  *
  * Resolves with the decision, or null when there is no copy: { copy,
  * audioTrack, delivery ('file', 'remux', 'transcode' or '' for MSFP's
@@ -828,14 +827,12 @@ export async function chooseDelivery(copies, env, wishes = {}) {
     if (asked.length) list = asked;
   }
   if (!list.length) return null;
-  const memory = wishes.memory === undefined ? fallbacks : wishes.memory;
   const peers = new Set(wishes.peers || []);
   const plans = [];
   for (const [order, copy] of list.entries()) {
     const audio = chooseAudio(copy, env, wishes);
-    const remembered = memory ? memory.level(copy, audio.id) : 0;
-    const plan = await planCopy(copy, audio.id, env, wishes, Math.max(remembered, wishes.minLevel || 0));
-    // Started lower than it would: the ladder stepped down before.
+    const plan = await planCopy(copy, audio.id, env, wishes, wishes.minLevel || 0);
+    // Started lower than it would: the ladder stepped down in this play.
     if (plan.level > plan.natural) plan.reason = 'fallback';
     plans.push({ ...plan, matched: audio.matched, peer: peers.has(copy.id), order, picture: pictureScore(copy, env) });
   }
@@ -893,7 +890,7 @@ function roleClass(role) {
 
 // planCopy is the cheapest delivery of copy, its audio track audioId, on
 // the device, from level from (of LEVELS) on. natural: the level it would
-// start at with nothing remembered.
+// start at from the file on.
 async function planCopy(copy, audioId, env, wishes, from) {
   const track = (copy.audioTracks || []).find((t) => t.id === audioId) || null;
   const limits = wishes.limits || {};
@@ -1201,79 +1198,6 @@ export function forcedFor(copy, audioTrack, served) {
 export function subtitlesFor(copy, language, served) {
   const { tracks } = subtitleMenu(copy, served);
   return pickLanguage([...tracks.filter((t) => !t.forced), ...tracks.filter((t) => t.forced)], language);
-}
-
-// ---- The fallback ladder's memory ------------------------------------------
-
-const FALLBACKS = 'overfin-fallbacks';
-const MAX_FALLBACKS = 300;
-// How long a fallback is remembered (decided 2026-12-03): a fix on the
-// server reaches the device the next day.
-const FALLBACK_KEEP = 24 * 3600_000;
-
-/**
- * What this device remembers of plays that failed (D12): by the copy (its
- * ID) and its audio track, the level of LEVELS to start from, for a day
- * (FALLBACK_KEEP). A failure of one copy never lowers another (decided
- * 2026-12-03). Kept in localStorage; a browser that keeps nothing
- * remembers nothing.
- */
-export const fallbacks = {
-  /** The key of a copy and an audio track. */
-  key(copy, audioTrack) {
-    return hash(JSON.stringify([copy.id, audioTrack]));
-  },
-  /** The level to start from (0: none remembered, or forgotten). */
-  level(copy, audioTrack) {
-    const e = readFallbacks()[this.key(copy, audioTrack)];
-    if (!e || !Number.isInteger(e.level) || !(Date.now() - e.at < FALLBACK_KEEP)) return 0;
-    return Math.min(Math.max(e.level, 0), LEVELS.length - 1);
-  },
-  /** Remembers that plays of this copy start from level at least. */
-  remember(copy, audioTrack, level) {
-    const all = readFallbacks();
-    for (const k of Object.keys(all)) {
-      if (!(Date.now() - all[k]?.at < FALLBACK_KEEP)) delete all[k];
-    }
-    all[this.key(copy, audioTrack)] = { level, at: Date.now() };
-    const keys = Object.keys(all);
-    if (keys.length > MAX_FALLBACKS) {
-      keys.sort((x, y) => all[x].at - all[y].at).slice(0, keys.length - MAX_FALLBACKS).forEach((k) => delete all[k]);
-    }
-    writeFallbacks(all);
-  },
-  /** How many copies' fallbacks are remembered. */
-  count() { return Object.values(readFallbacks()).filter((e) => Date.now() - e?.at < FALLBACK_KEEP).length; },
-  /** Forgets them all (the player's settings). */
-  reset() { writeFallbacks(null); },
-};
-
-function readFallbacks() {
-  try {
-    const all = JSON.parse(globalThis.localStorage?.getItem(FALLBACKS) || '{}');
-    return all && typeof all === 'object' && !Array.isArray(all) ? all : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeFallbacks(all) {
-  try {
-    if (all) globalThis.localStorage?.setItem(FALLBACKS, JSON.stringify(all));
-    else globalThis.localStorage?.removeItem(FALLBACKS);
-  } catch {
-    // nothing kept: the next play tries again
-  }
-}
-
-// hash is FNV-1a, 32 bits, in base 36.
-function hash(s) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return h.toString(36);
 }
 
 // ---- The play request, and the addresses -----------------------------------
@@ -1604,11 +1528,10 @@ export class Player {
   async startCopy(at, overtaken) {
     const page = this.page;
     this.env ||= deviceEnv({ Hls: this.options.Hls });
-    const memory = this.options.fallbacks === undefined ? fallbacks : this.options.fallbacks;
     const decision = await chooseDelivery(page.copies, this.env, {
       versionId: this.choice.versionId, audioTrack: this.choice.audioTrack, audioLanguage: this.choice.audioLanguage,
       audio: page.wishes?.audio, language: this.options.audioLanguage, limits: page.limits, encoders: page.encoders,
-      maxBitrateKbps: this.choice.maxBitrateKbps, minLevel: this.minLevel, peers: page.peers || this.options.peers, memory,
+      maxBitrateKbps: this.choice.maxBitrateKbps, minLevel: this.minLevel, peers: page.peers || this.options.peers,
     });
     if (overtaken()) return null;
     let answer;
@@ -1795,15 +1718,13 @@ export class Player {
   }
 
   // stepDown starts the play again one level lower (file, remux, the
-  // audio converted, the picture too, the baseline), remembered for this
-  // device and these facts (D12).
+  // audio converted, the picture too, the baseline), for this play only:
+  // the next play starts from the file again.
   stepDown(why) {
     const d = this.decision;
     if (!d || !this.playback || d.level >= LEVELS.length - 1) return false;
     this.trial = null;
     this.minLevel = Math.max(this.minLevel, d.level + 1);
-    const memory = this.options.fallbacks === undefined ? fallbacks : this.options.fallbacks;
-    memory?.remember(d.copy, d.audioTrack, d.level + 1);
     this.lastFallback = why;
     this.restart(!this.video.paused || this.video.autoplay);
     return true;
@@ -2662,9 +2583,12 @@ const STUCK_WAIT = 20_000;
 
 // silent says whether the browser decoded no audio at all of what played:
 // Firefox's mozHasAudio, Chromium's and Safari's decoded byte count; false
-// where it can't tell.
+// where it can't tell. A count of no video either, of what played, is no
+// count: a TV's own player decodes outside the browser, which counts
+// nothing (webOS 7, a file played as it is, 2026-12-06).
 function silent(video) {
   if (typeof video.mozHasAudio === 'boolean') return !video.mozHasAudio;
+  if (typeof video.webkitVideoDecodedByteCount === 'number' && video.webkitVideoDecodedByteCount === 0) return false;
   if (typeof video.webkitAudioDecodedByteCount === 'number') return video.webkitAudioDecodedByteCount === 0;
   return false;
 }

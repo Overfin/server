@@ -525,8 +525,6 @@ export interface PlayerOptions {
   language?: string;
   /** What the device plays; deviceEnv() by default. */
   env?: DeviceEnv;
-  /** The fallback ladder's memory (fallbacks by default); null: none. */
-  fallbacks?: typeof fallbacks | null;
   /** IDs of copies on paired servers; by default the title page's. */
   peers?: string[];
   audioTrack?: string;
@@ -642,7 +640,6 @@ export function nativeVideo(): string;
 export function chooseDelivery(copies: Copy[], env: DeviceEnv, wishes?: {
   versionId?: string; audioTrack?: string; audioLanguage?: string; audio?: string; language?: string;
   limits?: Title['limits']; encoders?: Encoders; maxBitrateKbps?: number; peers?: string[]; minLevel?: number;
-  memory?: typeof fallbacks | null;
 }): Promise<Decision | null>;
 export function playRequest(decision: Decision, options?: { titleId: string; startPositionMs?: number; maxBitrateKbps?: number; device?: string; replaces?: string; continues?: string }): Record<string, unknown>;
 export function streamUrls(base: string, answer: { ticket: string; protocol?: string }): {
@@ -655,14 +652,6 @@ export function subtitleMenu(copy: Copy, served?: { id: string; form: string }[]
 export function forcedFor(copy: Copy, audioTrack: string, served?: { id: string; form: string }[]): CopySubtitle | null;
 export function subtitlesFor(copy: Copy, language?: string, served?: { id: string; form: string }[]): CopySubtitle | null;
 export function pictureSubtitle(track: CopySubtitle): boolean;
-/** The fallback ladder's memory, on this device (localStorage). */
-export const fallbacks: {
-  key(copy: Copy, audioTrack: string): string;
-  level(copy: Copy, audioTrack: string): number;
-  remember(copy: Copy, audioTrack: string, level: number): void;
-  count(): number;
-  reset(): void;
-};
 /** Labels from facts, in French or English. */
 export function copyLabel(copy: Copy, lang?: string, copies?: Copy[]): string;
 export function audioLabel(track: CopyAudio, lang?: string): string;

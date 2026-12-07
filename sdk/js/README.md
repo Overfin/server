@@ -18,8 +18,7 @@ carries the behavior every client needs, so your site only handles screens:
   picture converted, or MSFP's baseline when in doubt. `QUIRKS` lists the
   devices that play otherwise than they say (each with its date and how it
   was found); a play that fails in its first seconds, or plays with no
-  audio, steps down once, remembered on the device for that copy, a day
-  (`fallbacks`, with a `reset()`); a play the server lost, a seek or a
+  audio, steps down, for that play only; a play the server lost, a seek or a
   refused address isn't the device's failure. `copyLabel()`, `audioLabel()` and `subtitleLabel()` name
   copies and tracks in English or French, from their facts.
 - **Playback:** `play()` chooses as above and asks for exactly that with
