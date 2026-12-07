@@ -41,7 +41,7 @@ func TestUnits(t *testing.T) {
 	if len(us) != 3 {
 		t.Fatalf("%d units", len(us))
 	}
-	if !us[0].film || us[0].basis != "film" || !us[0].targets["film"] {
+	if !us[0].film || us[0].basis != detected("film", reelmark.DetectionVersion) || !us[0].targets["film"] {
 		t.Errorf("film: %+v", us[0])
 	}
 	if got := fps(us[1].compare); !slices.Equal(got, []string{"e1", "e2", "e3"}) || len(us[1].targets) != 3 || us[1].targets["e1b"] {

@@ -5,7 +5,7 @@ go 1.26.11
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/C0PT3R/reelid v0.2.1
-	github.com/C0PT3R/reelmark v0.1.3
+	github.com/C0PT3R/reelmark v0.1.4
 	github.com/msfp-io/msfp-go v0.12.0
 	github.com/overfin/web v0.99.66
 	golang.org/x/crypto v0.59.0
