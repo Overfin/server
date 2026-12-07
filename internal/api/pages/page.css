@@ -28,8 +28,11 @@ input {
   background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
 }
 input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* On a TV (page.js), whatever has the remote's focus is outlined. */
-.tv button:focus, .tv a:focus, .tv select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* On a TV (page.js), whatever has the remote's focus is ringed: a ring
+   drawn with box-shadow, since a TV's older engine draws an outline square
+   around rounded corners (Chromium follows them from 94). */
+.tv button:focus, .tv a:focus, .tv select:focus { outline: none; box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px var(--accent); }
+.tv input:focus { outline: none; box-shadow: 0 0 0 1px var(--bg), 0 0 0 3px var(--accent); }
 button {
   font: inherit; min-height: 2.75rem; padding: .45em 1.1em; cursor: pointer;
   background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px;

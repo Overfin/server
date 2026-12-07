@@ -450,11 +450,15 @@ const onTV = /SMART-TV|SmartTV|Tizen|Web0S|webOS|NetCast|BRAVIA|HbbTV|AFT[A-Z]|G
 const steps = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -1, ArrowRight: 1 };
 const notText = ['button', 'submit', 'reset', 'checkbox', 'radio', 'image'];
 const isText = (el) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !notText.includes(el.type));
-// typeIn makes a text field editable and focuses it again, which opens the keyboard.
+// typeIn makes a text field editable and focuses it again, which opens the
+// keyboard; leaving it for that moment doesn't make it read-only again.
+let typing = null;
 function typeIn(el) {
+  typing = el;
   el.readOnly = false;
   el.blur();
   el.focus();
+  typing = null;
 }
 if (onTV) {
   document.documentElement.classList.add('tv');
@@ -462,7 +466,7 @@ if (onTV) {
   if (isText(focused)) focused.blur();
   document.querySelectorAll('input, textarea').forEach((el) => { if (isText(el)) el.readOnly = true; });
   if (isText(focused)) focused.focus();
-  document.addEventListener('focusout', (e) => { if (isText(e.target)) e.target.readOnly = true; });
+  document.addEventListener('focusout', (e) => { if (isText(e.target) && e.target !== typing) e.target.readOnly = true; });
   document.addEventListener('mousedown', (e) => { if (isText(e.target) && e.target.readOnly) e.target.readOnly = false; });
   document.addEventListener('keydown', (e) => {
     const at = document.activeElement;
