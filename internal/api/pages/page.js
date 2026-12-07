@@ -434,3 +434,30 @@ if ($('link') && /^#[A-Za-z-]{8,9}$/.test(location.hash)) {
   history.replaceState(null, '', location.pathname);
   $('link').requestSubmit();
 }
+
+// ---- A TV's remote ---------------------------------------------------------------
+// On a TV the arrows are the only way between fields, as on the site
+// (overfin-web's spatial.ts): up and down go to the field, button or link
+// before or after, a text field keeping left and right (its cursor), and
+// left and right do the same elsewhere. A TV as the site tells one: its
+// browser says so, or the site was asked to act as one (?tv=1).
+const onTV = /SMART-TV|SmartTV|Tizen|Web0S|webOS|NetCast|BRAVIA|HbbTV|AFT[A-Z]|GoogleTV|Android TV|AndroidTV|OverfinTV/i.test(navigator.userAgent)
+  || (() => { try { return localStorage.getItem('overfin-web-tv') === '1'; } catch { return false; } })();
+const steps = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -1, ArrowRight: 1 };
+const notText = ['button', 'submit', 'reset', 'checkbox', 'radio', 'image'];
+if (onTV) {
+  document.addEventListener('keydown', (e) => {
+    const step = steps[e.key];
+    if (!step || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const at = document.activeElement;
+    const text = at instanceof HTMLTextAreaElement || (at instanceof HTMLInputElement && !notText.includes(at.type));
+    if (text && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+    const items = Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled])'))
+      .filter((el) => el.getClientRects().length > 0);
+    const i = items.indexOf(at);
+    const next = i < 0 ? items[0] : items[i + step];
+    if (!next) return;
+    e.preventDefault();
+    next.focus();
+  });
+}
