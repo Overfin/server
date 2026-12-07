@@ -800,6 +800,9 @@ nothing beyond what that needs.
   an app of its own, since webOS's browser keeps the remote's arrows for its
   cursor; Android's pages and looks, with its list of servers); Tizen still
   to come, as an app of its own.
+- **A desktop app**, on Linux first: a web view around the site, like the
+  Android and webOS apps, with a native player (such as mpv) in place of
+  the browser's.
 - **More SDKs** beyond JavaScript (done: [sdk/js](sdk/js), hand-written,
   with TypeScript types), for native apps.
 - **Live updates** (server-sent events): new items, playback taken over,
