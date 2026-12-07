@@ -92,40 +92,40 @@ func (s *Store) SearchLibrary(ctx context.Context, query string, limit int, trus
 	}
 	edited := `(SELECT min(` + rank("e.folded") + `) FROM title_edits e
 		WHERE e.kind = i.kind AND e.tmdb = i.tmdb AND e.field = 'name')`
-	// Only the titles the index of names finds, when the query has a word
-	// it can look for: those with one of their names holding every such
-	// word, which any name the query matches does. Otherwise, or when a
-	// third of the names or more hold its words (reading them all then
-	// costs less), all. Their number is told by the highest row of the
-	// index, which may be more after names gone.
-	words := matchWords(q)
-	if words != "" {
-		var names, found int
-		if err := s.read.QueryRowContext(ctx, `SELECT coalesce(max(rid), 0) FROM search_keys`).Scan(&names); err != nil {
-			return nil, err
-		}
-		if err := s.read.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM search_names WHERE search_names MATCH ? LIMIT ?)`,
-			words, names/searchIndexShare+1).Scan(&found); err != nil {
-			return nil, err
-		}
-		if found > names/searchIndexShare {
-			words = ""
-		}
+	// Only the titles whose names the index of names finds: those holding
+	// every word of three letters or more, through its runs of three, or
+	// for a query of shorter words only, those it matches, read name by
+	// name (the index's names alone, which costs a fraction of reading
+	// every title). Any name the query matches is among them. When a third
+	// of the names or more are (reading every title then costs less), all.
+	// Their number is told by the highest row of the index, which may be
+	// more after names gone. The names found are read once, and handed to
+	// the query by their rows.
+	filter, filterArg := `search_names MATCH ?`, any(matchWords(q))
+	if filterArg == "" {
+		filter, filterArg = `name LIKE ? ESCAPE '\'`, pattern
 	}
+	var names int
+	if err := s.read.QueryRowContext(ctx, `SELECT coalesce(max(rid), 0) FROM search_keys`).Scan(&names); err != nil {
+		return nil, err
+	}
+	rids, err := s.ids(ctx, `SELECT rowid FROM search_names WHERE `+filter+` LIMIT ?`, filterArg, names/searchIndexShare+1)
+	if err != nil {
+		return nil, err
+	}
+	indexed := len(rids) <= names/searchIndexShare
 	items := `SELECT kind, tmdb, title_key, name, community_rating FROM catalog_items`
 	hits, local, peer := "", items, ""
-	if words != "" {
+	args := []any{q, prefix, pattern, limit}
+	if indexed {
 		// An item found both by its own name and its TMDB page comes twice:
 		// a title's best rank and rating are the same.
-		hits = `WITH hits AS MATERIALIZED (SELECT k.kind, k.tmdb, k.item FROM search_names n JOIN search_keys k ON k.rid = n.rowid
-			WHERE search_names MATCH ?5) `
+		hits = `WITH hits AS MATERIALIZED (SELECT k.kind, k.tmdb, k.item FROM search_keys k
+			WHERE k.rid IN (SELECT value FROM json_each(?5))) `
 		local = items + ` WHERE id IN (SELECT item FROM hits WHERE item IS NOT NULL)
 			UNION ALL ` + items + ` WHERE (kind, tmdb) IN (SELECT kind, tmdb FROM hits WHERE tmdb IS NOT NULL)`
 		peer = ` AND x.title_key IN (SELECT kind || '/tmdb/' || tmdb FROM hits WHERE tmdb IS NOT NULL)`
-	}
-	args := []any{q, prefix, pattern, limit}
-	if words != "" {
-		args = append(args, words)
+		args = append(args, "["+strings.Join(rids, ",")+"]")
 	}
 	// TMDB's names and ratings from their index (see fromTMDB).
 	return s.ids(ctx, hits+`SELECT title_key FROM (

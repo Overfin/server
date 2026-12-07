@@ -11,8 +11,8 @@ import (
 // A search through the index of names (migration 165) finds what the
 // names now are: TMDB's, renamed; a name an admin gave, then took back;
 // a file's own, renamed, then gone. Searches whose words are all shorter
-// than three letters, or whose words most names hold, read every name,
-// and find the same.
+// than three letters read its names one by one; those whose words most
+// names hold read every title. Each finds the same either way.
 func TestSearchIndexFollows(t *testing.T) {
 	s, ctx := openTest(t), context.Background()
 	id := func(n int) string { return strings.Repeat("0", 31) + string(rune('a'+n)) }
@@ -32,8 +32,9 @@ func TestSearchIndexFollows(t *testing.T) {
 	search := func(q string) []string {
 		t.Helper()
 		var found [][]string
-		// Through the index whatever it finds, then as Overfin does.
-		for _, share := range []int{1, 3} {
+		// Through the index whatever it finds, as Overfin does, then
+		// reading every title whatever the index finds.
+		for _, share := range []int{1, 3, 1 << 30} {
 			searchIndexShare = share
 			got, err := s.SearchLibrary(ctx, q, 10, false)
 			searchIndexShare = 3
@@ -42,8 +43,8 @@ func TestSearchIndexFollows(t *testing.T) {
 			}
 			found = append(found, got)
 		}
-		if !slices.Equal(found[0], found[1]) {
-			t.Errorf("%q: %v through the index, %v as Overfin does", q, found[0], found[1])
+		if !slices.Equal(found[0], found[1]) || !slices.Equal(found[0], found[2]) {
+			t.Errorf("%q: %v through the index, %v as Overfin does, %v reading every title", q, found[0], found[1], found[2])
 		}
 		return found[0]
 	}
