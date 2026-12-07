@@ -809,8 +809,11 @@ nothing beyond what that needs.
   cursor; Android's pages and looks, with its list of servers); Tizen still
   to come, as an app of its own.
 - **A desktop app**, on Linux first: a web view around the site, like the
-  Android and webOS apps, with a native player (such as mpv) in place of
-  the browser's.
+  Android and webOS apps, with a native player in place of the browser's.
+  ~~Linux~~ (done: [Overfin for desktop](https://github.com/overfin/desktop)
+  0.2.0, 2026-12-07, a Flatpak: Qt 6 and Qt WebEngine for the site, mpv as
+  its player through the SDK's `OverfinNative`, as on Android, the GPU
+  decoding); Windows still to come, from the same source.
 - **More SDKs** beyond JavaScript (done: [sdk/js](sdk/js), hand-written,
   with TypeScript types), for native apps.
 - **Live updates** (server-sent events): new items, playback taken over,
