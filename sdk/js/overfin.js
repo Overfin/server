@@ -801,7 +801,8 @@ function familyOf(ua) {
     safari: !firefox && !chromish && /Safari\//.test(ua),
     mac: /Mac OS X|Macintosh/.test(ua),
     android: /Android/.test(ua),
-    webos: /Web0S|webOS/.test(ua),
+    // An LG TV's own browser says NetCast, not webOS (webOS 7, 2026-12-06).
+    webos: /Web0S|webOS|NetCast/.test(ua),
     mobile,
   };
 }

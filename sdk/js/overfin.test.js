@@ -1129,6 +1129,8 @@ const UA = {
   chrome: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
   firefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0',
   safari: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15',
+  // An LG 70UQ's own browser (webOS 7), as it said on 2026-12-06.
+  lgBrowser: 'Mozilla/5.0 (Linux; NetCast; U) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.3945.79 Safari/537.36 SmartTV/10.0 Colt/2.0',
   android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/142.0.0.0 Mobile Safari/537.36',
 };
 const chrome = (more = {}) => browser({ ua: UA.chrome, containers: ['video/mp4', 'video/webm', 'video/x-matroska'],
@@ -1164,6 +1166,12 @@ test('an H.264 and AAC file plays as it is in every browser', async () => {
     assert.equal(d.reason, 'as-is');
     assert.deepEqual(d.converts, { video: false, audio: false });
   }
+});
+
+test("an LG TV's own browser is webOS, though its User-Agent says NetCast", () => {
+  const env = chrome({ ua: UA.lgBrowser });
+  assert.ok(env.family.webos && env.quirks.includes('webos-browser'));
+  assert.ok(!chrome().family.webos);
 });
 
 test('Matroska: the file in Chrome, a remux in Firefox (its quirk), in fragmented MP4', async () => {
