@@ -110,6 +110,28 @@ func TestNavigationCodes(t *testing.T) {
 	}
 }
 
+// One fixed path of a public GET route may answer any site; nothing else.
+func TestAllowCrossSite(t *testing.T) {
+	r := NewRegistrar(http.NewServeMux(), func(h http.Handler) http.Handler { return h })
+	ok := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	_ = r.HandlePublic("GET /api/v1/files/{kind}", ok)
+	_ = r.HandlePublic("POST /api/v1/notes/{kind}", ok)
+	_ = r.Handle("GET /api/v1/mine/{kind}", ok)
+	if err := r.AllowCrossSite("/api/v1/files/logo"); err != nil {
+		t.Error(err)
+	}
+	for _, path := range []string{"/api/v1/files/{kind}", "/api/v1/notes/a", "/api/v1/mine/a", "/api/v1/none"} {
+		if err := r.AllowCrossSite(path); err == nil {
+			t.Errorf("%s was allowed", path)
+		}
+	}
+	for path, want := range map[string]bool{"/api/v1/files/logo": true, "/api/v1/files/other": false, "/api/v1/mine/a": false} {
+		if r.IsCrossSite(path) != want {
+			t.Errorf("IsCrossSite(%s) = %v", path, !want)
+		}
+	}
+}
+
 // Slow requests are told by route, with their last note, streams aside.
 func TestSlowRequests(t *testing.T) {
 	mux := http.NewServeMux()

@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -36,7 +37,7 @@ type Registrar struct {
 	public  map[string]bool   // patterns registered with HandlePublic
 	nav     map[string]bool   // paths registered with HandleNavigation
 	codes   map[string]bool   // their prefixes, for those ending in a code
-	cross   map[string]bool   // paths registered with HandleCrossSite
+	cross   map[string]bool   // paths registered with HandleCrossSite, or allowed with AllowCrossSite
 	media   []string          // path prefixes registered with HandleMedia
 	// Slow, when set, is told of every request a route took longer than
 	// SlowAfter to answer, by its pattern (streams aside: they last), with
@@ -132,7 +133,7 @@ var pagePattern = regexp.MustCompile(`^/[a-z]{2,16}(/\{code\})?$`)
 // HandleCrossSite adds a public GET route that accepts any request, from
 // any site: the gate a reverse proxy consults before serving the site's
 // pages, which must answer only whether the visitor is logged in, and the
-// server's info, which is public.
+// server's info and brand, which are public.
 func (r *Registrar) HandleCrossSite(pattern string, h http.Handler) error {
 	method, path, _ := strings.Cut(pattern, " ")
 	if method != http.MethodGet || strings.Contains(path, "{") {
@@ -143,6 +144,22 @@ func (r *Registrar) HandleCrossSite(pattern string, h http.Handler) error {
 	}
 	r.cross[path] = true
 	return nil
+}
+
+// AllowCrossSite lets any site GET one fixed path of a public route already
+// added, as HandleCrossSite's: the logo, among the branding files.
+func (r *Registrar) AllowCrossSite(path string) error {
+	if strings.Contains(path, "{") || !r.publicGET(path) {
+		return fmt.Errorf("path %q: only a fixed path of a public GET route may be cross-site", path)
+	}
+	r.cross[path] = true
+	return nil
+}
+
+// publicGET reports whether a GET of path reaches a public route.
+func (r *Registrar) publicGET(path string) bool {
+	_, pattern := r.mux.Handler(&http.Request{Method: http.MethodGet, URL: &url.URL{Path: path}, Host: "x"})
+	return strings.HasPrefix(pattern, "GET ") && r.public[pattern]
 }
 
 // HandleMedia adds a public GET route for media, which another site may
@@ -164,7 +181,7 @@ func (r *Registrar) HandleMedia(pattern string, h http.Handler) error {
 }
 
 // IsCrossSite reports whether a request path belongs to a cross-site route
-// (the gate, the server's info, or media).
+// (the gate, the server's info, brand and logo, or media).
 func (r *Registrar) IsCrossSite(path string) bool {
 	for _, p := range r.media {
 		if strings.HasPrefix(path, p) {

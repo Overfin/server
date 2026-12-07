@@ -13,7 +13,11 @@ import (
 
 // Branding tells sites and the sign-in page whose brand to show: Overfin's,
 // or the operator's own (its name, logo and banners) once switched on in
-// the control panel. Anyone may ask, signed in or not.
+// the control panel. Anyone may ask, signed in or not. The brand and the
+// logo answer any site too (SECURITY.md rule 27): a TV's packaged app (as
+// webOS's), whose pages its browser labels cross-site, shows each server's
+// logo in its list. They're public, and no other site can read them (rule
+// 28: no CORS header).
 type Branding struct {
 	Store *store.Store
 }
@@ -21,10 +25,13 @@ type Branding struct {
 func (Branding) Name() string { return "branding" }
 
 func (b Branding) Register(r *routes.Registrar) error {
-	if err := r.HandlePublic("GET /api/v1/branding", http.HandlerFunc(b.get)); err != nil {
+	if err := r.HandleCrossSite("GET /api/v1/branding", http.HandlerFunc(b.get)); err != nil {
 		return err
 	}
-	return r.HandlePublic("GET /api/v1/branding/{kind}", http.HandlerFunc(b.file))
+	if err := r.HandlePublic("GET /api/v1/branding/{kind}", http.HandlerFunc(b.file)); err != nil {
+		return err
+	}
+	return r.AllowCrossSite("/api/v1/branding/logo")
 }
 
 // brandingJSON is the brand to show. Without Custom, it's Overfin's: the

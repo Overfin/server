@@ -47,4 +47,29 @@ func TestBranding(t *testing.T) {
 			t.Errorf("%s: %d", path, res.StatusCode)
 		}
 	}
+
+	// A TV's packaged app asks the brand and the logo from a page its
+	// browser labels cross-site; no other site can read them (no CORS
+	// header). The banners stay same-site.
+	st.SetBrandingFile(ctx, "logo", "image/png", []byte("png"), time.Unix(1_800_000_000, 0))
+	for path, want := range map[string]int{
+		"/api/v1/branding":             200,
+		"/api/v1/branding/logo?v=1":    200,
+		"/api/v1/branding/banner-dark": 403,
+	} {
+		req, _ := http.NewRequest("GET", srv.URL+path, nil)
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		res, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != want || res.Header.Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("cross-site %s: %d, want %d; Access-Control-Allow-Origin %q", path, res.StatusCode, want, res.Header.Get("Access-Control-Allow-Origin"))
+		}
+		if path == "/api/v1/branding/logo?v=1" && (string(b) != "png" || res.Header.Get("Content-Type") != "image/png") {
+			t.Errorf("cross-site logo: %q %s", b, res.Header.Get("Content-Type"))
+		}
+	}
 }
