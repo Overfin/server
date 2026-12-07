@@ -1132,6 +1132,8 @@ const UA = {
   chrome: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36',
   firefox: 'Mozilla/5.0 (X11; Linux x86_64; rv:145.0) Gecko/20100101 Firefox/145.0',
   safari: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15',
+  iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1',
+  linuxWebKit: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
   // An LG 70UQ's apps (webOS 7), as they said on 2026-12-07.
   lgApp: 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager',
   // An LG 70UQ's own browser (webOS 7), as it said on 2026-12-06.
@@ -1142,7 +1144,7 @@ const chrome = (more = {}) => browser({ ua: UA.chrome, containers: ['video/mp4',
   video: ['avc1', 'hvc1', 'hev1', 'av01', 'vp09'], audio: ['mp4a.40.2', 'mp4a.40.5', 'mp4a.40.34', 'Opus', 'opus', 'fLaC', 'flac'], ...more });
 const firefox = (more = {}) => browser({ ua: UA.firefox, containers: ['video/mp4', 'video/webm', 'video/x-matroska'],
   video: ['avc1', 'av01', 'vp09'], audio: ['mp4a.40.2', 'mp4a.40.34', 'Opus', 'opus', 'fLaC', 'flac', 'vorbis'], ...more });
-const safari = (more = {}) => browser({ ua: UA.safari, containers: ['video/mp4', 'video/quicktime'], hls: 'hls.js', audioTracks: true,
+const safari = (more = {}) => browser({ ua: UA.safari, containers: ['video/mp4', 'video/quicktime'], hls: 'hls.js', nativeHls: true, audioTracks: true,
   video: ['avc1', 'hvc1', 'dvh1', 'av01'], audio: ['mp4a.40.2', 'mp4a.40.34', 'ac-3', 'ec-3', 'fLaC', 'Opus', 'alac'], ...more });
 // An LG 70UQ (webOS 7), as it answered on 2026-12-07: hls.js and its own
 // HLS, its MSE refusing AC-3 and E-AC-3 beside a picture.
@@ -1183,12 +1185,21 @@ test("an LG TV's own browser is webOS, though its User-Agent says NetCast", () =
   assert.ok(!chrome().family.webos);
 });
 
-test('webOS plays HLS itself, not through hls.js, where it can; nowhere else', () => {
+test('webOS plays HLS itself, not through hls.js, where it can; not Chrome', () => {
   assert.equal(lgTV().hls, 'native');
   assert.ok(lgTV().rules.nativeHls);
   assert.equal(lgTV({ ua: UA.lgBrowser }).hls, 'native');
   assert.equal(lgTV({ nativeHls: false }).hls, 'hls.js', 'without HLS of its own');
   assert.equal(chrome({ nativeHls: true }).hls, 'hls.js');
+});
+
+test("Safari plays HLS itself, not through hls.js; Firefox and Chrome through hls.js", () => {
+  assert.equal(safari().hls, 'native');
+  assert.ok(safari().quirks.includes('safari-hls'));
+  assert.equal(safari({ ua: UA.iphone }).hls, 'native');
+  assert.equal(safari({ ua: UA.linuxWebKit }).hls, 'hls.js', "WebKit on Linux isn't Apple's player");
+  assert.equal(firefox().hls, 'hls.js');
+  assert.equal(chrome().hls, 'hls.js');
 });
 
 test("webOS: a remux keeps E-AC-3, which the TV's own HLS plays with the picture where its MSE wouldn't", async () => {

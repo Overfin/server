@@ -464,6 +464,15 @@ export const QUIRKS = [
     found: 'Overfin\'s app\'s own player decodes TrueHD and DTS (FFmpeg), not DTS:X\'s own format (DTS-UHD); PCM in a video untried',
   },
   {
+    id: 'safari-hls',
+    // Apple's: an iPhone's and an iPad's say "like Mac OS X"; WebKit on
+    // Linux (GNOME Web) plays with GStreamer, not Apple's player.
+    test: (env) => env.family.safari && env.family.mac,
+    override: { nativeHls: true },
+    date: '2026-12-07',
+    found: 'Safari (Mac, iPhone, iPad) plays HLS with Apple\'s own player; through hls.js an iPhone needs Managed Media Source, which drops what it buffered on its own; sites that tried each kept Safari\'s own (not yet tried on an Apple device with Overfin)',
+  },
+  {
     id: 'webos-browser',
     test: (env) => env.family.webos,
     override: { nativeHls: true },

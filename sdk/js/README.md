@@ -27,7 +27,7 @@ carries the behavior every client needs, so your site only handles screens:
   addresses from the answer's ticket (`streamUrls()`), attaches the
   stream (with [hls.js](https://github.com/video-dev/hls.js), which your page
   provides, as a global `Hls` or the `Hls` option, wherever it runs; else,
-  and on webOS TVs, with the browser's own HLS) and subtitles, reports progress (every `progressSeconds`
+  and in Safari and on webOS TVs, with the browser's own HLS) and subtitles, reports progress (every `progressSeconds`
   of the answer, paused too, and at once on a pause or a resume), restarts a stream
   the server freed at the same place without a word (for HLS, the new
   play names the stream it continues, `continues`, asked from where the
