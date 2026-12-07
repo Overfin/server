@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Search (POST /search).
@@ -55,6 +56,24 @@ func likeWords(query string) string {
 	return b.String()
 }
 
+// matchWords is a full-text query for search_names (migration 165) of a
+// folded query's words of three letters or more, each a phrase: the names
+// holding all of them. "" when it has none (the index has only runs of
+// three).
+func matchWords(query string) string {
+	var phrases []string
+	for _, w := range strings.Fields(query) {
+		if utf8.RuneCountInString(w) >= 3 {
+			phrases = append(phrases, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
+		}
+	}
+	return strings.Join(phrases, " AND ")
+}
+
+// searchIndexShare: a search reads the names the index finds while they
+// are fewer than this share of all (1/3); more, it reads them all.
+var searchIndexShare = 3
+
 // SearchLibrary finds the library's films and series, and those paired
 // servers hold for us (ROADMAP.md milestone 6), by title key, whose
 // name matches query: TMDB's name, or a file's own for one TMDB doesn't
@@ -73,19 +92,54 @@ func (s *Store) SearchLibrary(ctx context.Context, query string, limit int, trus
 	}
 	edited := `(SELECT min(` + rank("e.folded") + `) FROM title_edits e
 		WHERE e.kind = i.kind AND e.tmdb = i.tmdb AND e.field = 'name')`
+	// Only the titles the index of names finds, when the query has a word
+	// it can look for: those with one of their names holding every such
+	// word, which any name the query matches does. Otherwise, or when a
+	// third of the names or more hold its words (reading them all then
+	// costs less), all. Their number is told by the highest row of the
+	// index, which may be more after names gone.
+	words := matchWords(q)
+	if words != "" {
+		var names, found int
+		if err := s.read.QueryRowContext(ctx, `SELECT coalesce(max(rid), 0) FROM search_keys`).Scan(&names); err != nil {
+			return nil, err
+		}
+		if err := s.read.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM search_names WHERE search_names MATCH ? LIMIT ?)`,
+			words, names/searchIndexShare+1).Scan(&found); err != nil {
+			return nil, err
+		}
+		if found > names/searchIndexShare {
+			words = ""
+		}
+	}
+	items := `SELECT kind, tmdb, title_key, name, community_rating FROM catalog_items`
+	hits, local, peer := "", items, ""
+	if words != "" {
+		// An item found both by its own name and its TMDB page comes twice:
+		// a title's best rank and rating are the same.
+		hits = `WITH hits AS MATERIALIZED (SELECT k.kind, k.tmdb, k.item FROM search_names n JOIN search_keys k ON k.rid = n.rowid
+			WHERE search_names MATCH ?5) `
+		local = items + ` WHERE id IN (SELECT item FROM hits WHERE item IS NOT NULL)
+			UNION ALL ` + items + ` WHERE (kind, tmdb) IN (SELECT kind, tmdb FROM hits WHERE tmdb IS NOT NULL)`
+		peer = ` AND x.title_key IN (SELECT kind || '/tmdb/' || tmdb FROM hits WHERE tmdb IS NOT NULL)`
+	}
+	args := []any{q, prefix, pattern, limit}
+	if words != "" {
+		args = append(args, words)
+	}
 	// TMDB's names and ratings from their index (see fromTMDB).
-	return s.ids(ctx, `SELECT title_key FROM (
+	return s.ids(ctx, hits+`SELECT title_key FROM (
 			SELECT title_key, min(rank) AS rank, max(rating) AS rating FROM (
 				SELECT i.title_key, min(`+rank(name)+`, coalesce(`+edited+`, 3)) AS rank,
 					coalesce(t.rating, i.community_rating, 0) AS rating
-				FROM (SELECT kind, tmdb, title_key, name, community_rating FROM catalog_items
+				FROM (`+local+`
 					UNION ALL SELECT x.kind, substr(x.title_key, length(x.kind) + 7), x.title_key, '', NULL FROM peer_titles x
 					JOIN peers p ON p.id = x.peer_id AND `+readPeer(trustedOnly)+`
-					WHERE x.kind IN ('movie', 'series') AND x.title_key LIKE x.kind || '/tmdb/%') i
+					WHERE +x.kind IN ('movie', 'series') AND x.title_key LIKE x.kind || '/tmdb/%'`+peer+`) i
 				LEFT JOIN catalog_titles t INDEXED BY catalog_titles_listing ON t.kind = i.kind AND t.tmdb = i.tmdb
-				WHERE i.kind IN ('movie', 'series') AND i.title_key IS NOT NULL)
+				WHERE +i.kind IN ('movie', 'series') AND +i.title_key IS NOT NULL)
 			WHERE rank < 3 GROUP BY title_key)
-		ORDER BY rank, rating DESC, title_key LIMIT ?4`, q, prefix, pattern, limit)
+		ORDER BY rank, rating DESC, title_key LIMIT ?4`, args...)
 }
 
 // PersonHit is a person a search found.

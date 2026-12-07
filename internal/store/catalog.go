@@ -466,11 +466,20 @@ const newestOfSeries = `(SELECT max(e.added_at) FROM catalog_items e WHERE e.ser
 const filmArrivedAt = `(SELECT max(h.at) FROM title_history h
 	WHERE h.kind = 'movie' AND h.event = 'arrived' AND h.tmdb = catalog_items.tmdb AND catalog_items.kind = 'movie')`
 
+// listKeys are the orders kept on the items (migration 164): the
+// column, and the index that has it in the direction the site lists by.
+var listKeys = map[string]struct {
+	column, index string
+	descending    bool
+}{
+	"name":            {"list_name", "catalog_items_by_name", false},
+	"addedAt":         {"added_at", "catalog_items_by_added", true},
+	"premiereDate":    {"list_date", "catalog_items_by_date", true},
+	"communityRating": {"list_rating", "catalog_items_by_rating", true},
+}
+
+// listOrder are the other orders, in SQL, worked out title by title.
 var listOrder = map[string]string{
-	"name":            "coalesce(" + fromTMDB("sort_name") + ", lower(sort_name))",
-	"premiereDate":    "coalesce(" + fromTMDB("release_date") + ", premiere_date)",
-	"addedAt":         "added_at",
-	"communityRating": "coalesce(" + fromTMDB("rating") + ", community_rating)",
 	// Its rank on the server (title_ranks), 1 the most valued.
 	"rank": "(SELECT r.rank FROM title_ranks r WHERE r.title_key = catalog_items.title_key)",
 	// The later of its own date and its episodes' (either may be NULL,
@@ -512,10 +521,14 @@ func (s *Store) listedRows(ctx context.Context, q ListQuery) (string, []any, err
 		cond, a := leftOut("t.kind", "substr(t.title_key, length(t.kind) + 7)", genres)
 		notLeftOut, args = " AND NOT "+cond, a
 	}
-	return `(SELECT id, kind, title_key, tmdb, library_id, series_id, season_id, sort_name, added_at, premiere_date, community_rating, year
+	return `(SELECT id, kind, title_key, tmdb, library_id, series_id, season_id, sort_name, added_at, premiere_date, community_rating, year,
+			list_name, list_date, list_rating
 			FROM catalog_items
 		UNION ALL SELECT '` + PeerItemPrefix + `' || t.peer_id || ':' || t.title_key, t.kind, t.title_key, substr(t.title_key, length(t.kind) + 7),
-			w.menu_id, NULL, NULL, t.title_key, t.added_at, NULL, NULL, NULL
+			w.menu_id, NULL, NULL, t.title_key, t.added_at, NULL, NULL, NULL,
+			coalesce((SELECT c.sort_name FROM catalog_titles c WHERE c.kind = t.kind AND c.tmdb = substr(t.title_key, length(t.kind) + 7)), lower(t.title_key)),
+			(SELECT c.release_date FROM catalog_titles c WHERE c.kind = t.kind AND c.tmdb = substr(t.title_key, length(t.kind) + 7)),
+			(SELECT c.rating FROM catalog_titles c WHERE c.kind = t.kind AND c.tmdb = substr(t.title_key, length(t.kind) + 7))
 		FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND ` + readPeer(q.Access.TrustedOnly()) + `
 		JOIN peer_wants w ON w.peer_id = t.peer_id AND w.library_id = t.library_id
 		WHERE t.kind IN ('movie', 'series') AND t.title_key LIKE t.kind || '/tmdb/%'
@@ -527,6 +540,9 @@ func (s *Store) listedRows(ctx context.Context, q ListQuery) (string, []any, err
 // paired server's title by a PeerItemPrefix ID. What's missing a sort
 // value comes last, whichever the order.
 func (s *Store) ListCatalog(ctx context.Context, q ListQuery) ([]string, error) {
+	if _, ok := listKeys[q.Sort]; ok {
+		return s.listByKey(ctx, q)
+	}
 	order, ok := listOrder[q.Sort]
 	var orderArgs []any
 	if q.Sort == "lastPlayed" {
@@ -562,6 +578,172 @@ func (s *Store) ListCatalog(ctx context.Context, q ListQuery) ([]string, error) 
 		WHERE copy = 1 ORDER BY o IS NULL, o ` + dir + `, sort_name COLLATE NOCASE, id LIMIT ? OFFSET ?`
 	all := append(append(append(orderArgs, fromArgs...), args...), q.Limit, q.Offset)
 	return s.ids(ctx, query, all...)
+}
+
+// listByKey is ListCatalog for an order kept on the items (listKeys).
+// Rows are read in order, from the order's index when the listing is of
+// the index's films and series alone in its direction, and a title's
+// copies after the first skipped: one with no other copy (most) is kept
+// as it comes; for the others, the copy the listing keeps of the title
+// (the lowest ID among those it has, as ListCatalog always kept) is
+// looked up, by title, between reads. Reading stops once the page is
+// full.
+func (s *Store) listByKey(ctx context.Context, q ListQuery) ([]string, error) {
+	if q.Limit == 0 {
+		return nil, nil
+	}
+	key := listKeys[q.Sort]
+	where, args := q.where()
+	from, fromArgs, err := s.listedRows(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	dir := "ASC"
+	if q.Descending {
+		dir = "DESC"
+	}
+	table := from
+	if from == "catalog_items" && q.Descending == key.descending && len(q.Kinds) > 0 &&
+		!slices.ContainsFunc(q.Kinds, func(k string) bool { return k != "movie" && k != "series" }) {
+		// SQLite would rather go through the kind's or the library's
+		// index, then sort what it read: the whole library, for a page.
+		table = "catalog_items INDEXED BY " + key.index
+		where = append(where, "catalog_items.kind IN ('movie', 'series')")
+	}
+	// Whether the row is its title's only one, here or on a paired server.
+	alone := `(catalog_items.title_key IS NULL OR (NOT EXISTS (SELECT 1 FROM catalog_items c
+			WHERE c.title_key = catalog_items.title_key AND c.id <> catalog_items.id)`
+	if from != "catalog_items" {
+		alone += ` AND NOT EXISTS (SELECT 1 FROM peer_titles y WHERE y.title_key = catalog_items.title_key
+			AND '` + PeerItemPrefix + `' || y.peer_id || ':' || y.title_key <> catalog_items.id)`
+	}
+	alone += `))`
+	// A listing of all reads every row: the titles with copies, found at
+	// once, cost less than looking for each row's.
+	var copies map[string]bool
+	if q.Limit < 0 {
+		alone = "0"
+		if copies, err = s.titlesWithCopies(ctx, from != "catalog_items"); err != nil {
+			return nil, err
+		}
+	}
+	query := `SELECT id, coalesce(title_key, id), ` + alone + ` FROM ` + table + ` WHERE ` + strings.Join(where, " AND ") + `
+		ORDER BY ` + key.column + ` IS NULL, ` + key.column + ` ` + dir + `, sort_name COLLATE NOCASE, id LIMIT ? OFFSET ?`
+	type row struct {
+		id, title string
+		alone     bool
+	}
+	var out []string
+	kept := map[string]string{} // title: the copy the listing keeps, when it has others
+	listed := map[string]bool{}
+	skip := q.Offset
+	// A first read of what the page needs and some more, for the copies
+	// skipped, then larger ones; everything at once for a listing of all.
+	chunk, start := q.Offset+q.Limit+16, 0
+	if q.Limit < 0 {
+		chunk = -1
+	}
+	for {
+		var read []row
+		rows, err := s.read.QueryContext(ctx, query, append(append(append([]any{}, fromArgs...), args...), chunk, start)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.id, &r.title, &r.alone); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if copies != nil {
+				r.alone = !copies[r.title]
+			}
+			read = append(read, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		var ask []string
+		for _, r := range read {
+			if _, ok := kept[r.title]; !ok && !r.alone {
+				kept[r.title] = ""
+				ask = append(ask, r.title)
+			}
+		}
+		if err := s.keptCopies(ctx, from, fromArgs, where, args, ask, kept); err != nil {
+			return nil, err
+		}
+		for _, r := range read {
+			if listed[r.title] || (!r.alone && kept[r.title] != r.id) {
+				continue
+			}
+			listed[r.title] = true
+			if skip > 0 {
+				skip--
+				continue
+			}
+			out = append(out, r.id)
+			if len(out) == q.Limit {
+				return out, nil
+			}
+		}
+		if chunk < 0 || len(read) < chunk {
+			return out, nil
+		}
+		start += chunk
+		chunk *= 2
+	}
+}
+
+// titlesWithCopies are the titles the index has more than one row of,
+// counting paired servers' when peers is set.
+func (s *Store) titlesWithCopies(ctx context.Context, peers bool) (map[string]bool, error) {
+	from := `SELECT title_key FROM catalog_items WHERE title_key IS NOT NULL`
+	if peers {
+		from += ` UNION ALL SELECT title_key FROM peer_titles`
+	}
+	keys, err := s.ids(ctx, `SELECT title_key FROM (`+from+`) GROUP BY title_key HAVING count(*) > 1`)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		out[k] = true
+	}
+	return out, nil
+}
+
+// keptCopies puts in kept, for each of titles, the copy a listing keeps:
+// the lowest ID among those it has.
+func (s *Store) keptCopies(ctx context.Context, from string, fromArgs []any, where []string, args []any, titles []string, kept map[string]string) error {
+	for len(titles) > 0 {
+		n := min(len(titles), 500)
+		batch := titles[:n]
+		titles = titles[n:]
+		a := append(append([]any{}, fromArgs...), args...)
+		for _, t := range batch {
+			a = append(a, t)
+		}
+		rows, err := s.read.QueryContext(ctx, `SELECT title_key, min(id) FROM `+from+` WHERE `+strings.Join(where, " AND ")+`
+			AND title_key IN (`+marks(n)+`) GROUP BY title_key`, a...)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var t, id string
+			if err := rows.Scan(&t, &id); err != nil {
+				rows.Close()
+				return err
+			}
+			kept[t] = id
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // CatalogIDs lists every item a listing has, in no order, copies of a
