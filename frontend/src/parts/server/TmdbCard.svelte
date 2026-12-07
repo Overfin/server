@@ -109,12 +109,13 @@
       </select>
     {/snippet}
   </Setting>
-  <Setting label="Titles shown" hint="Of those no library has, in discovery and wishlists. A title a library has is always shown.">
+  <Setting label="Titles shown" hint="Of those no library has: in discovery, wishlists, searches, people's pages, collections and series. None: the library's only (paired servers' count as the library's), with no discovery and no wishlist; wishes already made stay. A title a library has is always shown.">
     {#snippet children(ids)}
       <select bind:value={shown} aria-labelledby={ids.label} aria-describedby={ids.hint}>
         <option value="all">All, announced ones too</option>
         <option value="released">Released, in theatres too</option>
         <option value="home">Watchable at home</option>
+        <option value="library">None: the library's only</option>
       </select>
     {/snippet}
   </Setting>

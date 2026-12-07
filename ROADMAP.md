@@ -684,6 +684,14 @@ nothing beyond what that needs.
   library has always shows: what's there stays, whoever added it. A title
   is in a genre when its page or a TMDB list says so (lists carry
   genre numbers, kept with the title). None by default.
+- **The library's titles only.** *Built* 2026-12-07. The panel's Titles
+  shown (Server, TMDB) has a fourth choice, None: no title no library has
+  shows anywhere (discovery, search, people's pages, similar titles,
+  collections, a series' missing seasons and episodes, Continue
+  Watching's next episode, its own page), and searches find only the
+  people in the cast of the library's titles. A paired server's titles
+  count as the library's. Discovery and the wishlists aren't offered
+  then; wishes already made stay, still fetched.
 - **Overtide**, when the operator sends wishes to it, is the one that
   cares about storage. It reads the wishes (never who) and the values
   through Overfin's apps API, so it needs no TMDB key or ratings of its

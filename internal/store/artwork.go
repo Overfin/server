@@ -266,8 +266,10 @@ func (s *Store) SetTMDBLanguage(ctx context.Context, lang string) error {
 }
 
 // TitlesShown is which titles no library has are shown: "all", "released"
-// (out somewhere, theatres included), or "home" (can be watched at home);
-// "released" until the panel says otherwise.
+// (out somewhere, theatres included), "home" (can be watched at home), or
+// "library" (none: no discovery, no wishlist, and searches find only the
+// library's titles and people; paired servers' titles count as the
+// library's); "released" until the panel says otherwise.
 func (s *Store) TitlesShown(ctx context.Context) (string, error) {
 	var v []byte
 	err := s.read.QueryRowContext(ctx, `SELECT value FROM meta WHERE name = 'titles-shown'`).Scan(&v)

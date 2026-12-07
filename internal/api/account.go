@@ -43,8 +43,9 @@ type Account struct {
 }
 
 // Offers says what the server offers that depends on its setup: discovery
-// (with TMDB) and wishlists. Clients show only those, without asking and
-// getting "not found".
+// (with TMDB) and wishlists, neither while the panel shows the library's
+// titles only. Clients show only those, without asking and getting "not
+// found".
 type Offers struct {
 	Discovery bool `json:"discovery"`
 	// Wishes: each profile has a wishlist (/me/wishlist).
@@ -311,6 +312,14 @@ func (s *Sessions) me(r *http.Request, acct *store.Account, prof *store.Profile)
 	}
 	if out.Home.MissingTitles, err = s.Store.HomeMissing(ctx); err != nil {
 		return meJSON{}, err
+	}
+	// The library's titles only: nothing to discover, nothing to wish for.
+	shown, err := s.Store.TitlesShown(ctx)
+	if err != nil {
+		return meJSON{}, err
+	}
+	if shown == "library" {
+		out.Offers = Offers{}
 	}
 	if out.TitlePages.Availability, err = s.Store.TitleAvailability(ctx); err != nil {
 		return meJSON{}, err

@@ -54,6 +54,32 @@ func (s *Store) SetPerson(ctx context.Context, p Person, titles []Title, at time
 	return err
 }
 
+// PeopleInLibrary are those of people (TMDB IDs) in the cast of a title a
+// library has, or a paired server holds for us (only a trusted one, with
+// trustedOnly): by the casts kept (migration 167).
+func (s *Store) PeopleInLibrary(ctx context.Context, people []string, trustedOnly bool) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(people) == 0 {
+		return out, nil
+	}
+	list, err := json.Marshal(people)
+	if err != nil {
+		return nil, err
+	}
+	found, err := s.ids(ctx, `SELECT DISTINCT c.person FROM title_cast c
+		WHERE c.person IN (SELECT value FROM json_each(?))
+			AND (EXISTS (SELECT 1 FROM catalog_items i WHERE i.title_key = c.key)
+				OR EXISTS (SELECT 1 FROM peer_titles x JOIN peers p ON p.id = x.peer_id AND `+readPeer(trustedOnly)+`
+					WHERE x.title_key = c.key))`, string(list))
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range found {
+		out[id] = true
+	}
+	return out, nil
+}
+
 // PersonByTMDB returns a person, or nil when Overfin doesn't keep them.
 func (s *Store) PersonByTMDB(ctx context.Context, id string) (*Person, error) {
 	p := Person{TMDB: id}

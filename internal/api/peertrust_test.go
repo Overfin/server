@@ -203,4 +203,25 @@ func TestPeerTitlesForKidsOnlyWhenTrusted(t *testing.T) {
 	if _, got := sources("title_movie_tmdb_14160"); got != "Bee/false Zed/true" {
 		t.Errorf("owner, Bee trusted, Up in German: %s", got)
 	}
+
+	// The panel showing the library's titles only: a paired server's count
+	// as the library's (decided 2026-12-07), a film nobody has doesn't.
+	stA.SetTitleDetails(ctx, store.Title{Kind: "movie", TMDB: "100", Name: "Nowhere", Year: 2000}, []byte(`{}`), now)
+	stA.SetTitleRatings(ctx, store.RatedTitle{Kind: "movie", TMDB: "100"}, nil, "2000-01-01", "2000-01-01", now)
+	if code := get(t, srvA, "/api/v1/titles/title_movie_tmdb_100", nil); code != 200 {
+		t.Fatalf("owner, a film nobody has, before: %d", code)
+	}
+	stA.SetTitlesShown(ctx, "library")
+	if got := titles(); !slices.Equal(got, []string{"Heat", "Up"}) || !menu() {
+		t.Errorf("the library's only: %v, menu %v", got, menu())
+	}
+	if got := searched("heat"); !slices.Equal(got, []string{"Heat"}) {
+		t.Errorf("the library's only, searching Heat: %v", got)
+	}
+	if p, got := sources("title_movie_tmdb_949"); got != "Bee/false" || !p.Playable {
+		t.Errorf("the library's only, Heat: %s %+v", got, p)
+	}
+	if code := get(t, srvA, "/api/v1/titles/title_movie_tmdb_100", nil); code != 404 {
+		t.Errorf("the library's only, a film nobody has: %d", code)
+	}
 }

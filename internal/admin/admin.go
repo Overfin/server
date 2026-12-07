@@ -770,7 +770,7 @@ func (p *Panel) ratings(w http.ResponseWriter, r *http.Request, s *session) {
 }
 
 // titlesShown are the choices for which titles no library has are shown.
-var titlesShown = []string{"all", "released", "home"}
+var titlesShown = []string{"all", "released", "home", "library"}
 
 // setRatings changes the ratings country, to one TMDB has scales for, or
 // "" to follow the server's region, and which titles no library has are

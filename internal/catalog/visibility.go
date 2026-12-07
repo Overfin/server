@@ -9,10 +9,12 @@ import (
 // Visibility says which of titles a profile with access a (nil: no limits
 // at all) may see, on day (YYYY-MM-DD): a title a library has, through its
 // copies (libraries, categories, hidden tags, kids limits); one no library
-// has, never for a profile limited to some libraries (rule 42) or in a
-// genre the panel leaves out, else when it's out as the panel asks (titles
+// has, never for a profile limited to some libraries (rule 42), when the
+// panel shows the library's only (titles shown "library"), or in a genre
+// the panel leaves out, else when it's out as the panel asks (titles
 // shown) and, for a kids profile, rated within its limits. One a paired
-// server holds for us is judged as one no library has, but counts as out;
+// server holds for us is judged as one no library has, but counts as out
+// and as the library's;
 // for a profile with an age limit, only a server the operator trusts
 // counts (trustedOnly). A file no one identified, only through its
 // copies. Specials neither a library nor a paired server has, and seasons
@@ -69,7 +71,7 @@ func Visibility(ctx context.Context, st *store.Store, a *store.Access, titles []
 		if left, err = st.TitlesLeftOut(ctx, genres, bare); err != nil {
 			return nil, nil, err
 		}
-		if shown != "all" {
+		if shown != "all" && shown != "library" {
 			if releases, err = st.TitleReleases(ctx, bare); err != nil {
 				return nil, nil, err
 			}
@@ -103,6 +105,8 @@ func Visibility(ctx context.Context, st *store.Store, a *store.Access, titles []
 		switch {
 		case a.Limited():
 			continue // limited to some libraries or categories: only what they have
+		case shown == "library" && !held:
+			continue // the panel shows the library's only (a paired server's count)
 		case held && !t.Known:
 			continue // TMDB's page of it isn't kept yet: nothing to show
 		case t.Ref.Kind == "item" || t.Ref.TMDB() == "":

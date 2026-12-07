@@ -4735,9 +4735,11 @@ components:
           description: >-
             What the server offers that depends on its setup: discovery
             (with TMDB) and wishlists (when the operator chose where
-            wishes go, or on a demo server, where they go nowhere). Clients
-            show only those, without asking and getting "not found". Since
-            0.5; wishes since 0.8, when requests went.
+            wishes go, or on a demo server, where they go nowhere);
+            neither while the operator shows the library's titles only,
+            when no title no library has is served anywhere. Clients show
+            only those, without asking and getting "not found". Since 0.5;
+            wishes since 0.8, when requests went.
           required: [discovery, wishes]
           properties:
             discovery:

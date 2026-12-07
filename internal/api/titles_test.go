@@ -200,6 +200,21 @@ func TestTitles(t *testing.T) {
 			}
 		}
 	}
+	// The library's titles only: none of them, nor the series' next
+	// episode it doesn't have; the series itself and its own still.
+	st.SetTitlesShown(ctx, "library")
+	for _, id := range []string{"title_movie_tmdb_100", "title_movie_tmdb_200", "title_movie_tmdb_300", "title_series_tmdb_1399_s1_e3"} {
+		if code := get(t, srv, "/api/v1/titles/"+id, nil); code != 404 {
+			t.Errorf("the library's only, %s: %d", id, code)
+		}
+	}
+	if code := get(t, srv, "/api/v1/titles/title_series_tmdb_1399_s1_e1", nil); code != 200 {
+		t.Errorf("the library's only, an episode it has: %d", code)
+	}
+	page.Items = nil
+	if code := get(t, srv, "/api/v1/titles/continue", &page); code != 200 || len(page.Items) != 0 {
+		t.Errorf("the library's only, continue: %d %+v", code, page.Items)
+	}
 	st.SetTitlesShown(ctx, "released")
 
 	// Nothing known, or not a title.
@@ -356,20 +371,28 @@ func TestHomeMissing(t *testing.T) {
 }
 
 // /me says what the server offers, so clients don't ask and get "not
-// found": discovery comes with TMDB.
+// found": discovery comes with TMDB, neither it nor wishlists while the
+// panel shows the library's titles only.
 func TestMeOffers(t *testing.T) {
 	var me struct {
 		Offers struct {
 			Discovery bool `json:"discovery"`
+			Wishes    bool `json:"wishes"`
 		} `json:"offers"`
 	}
 	srv, _ := newServerWith(t, options{})
 	if code := get(t, srv, "/api/v1/me", &me); code != 200 || me.Offers.Discovery {
 		t.Errorf("without TMDB: %d %+v", code, me)
 	}
-	srv, _ = newServerWith(t, options{discovery: true})
-	if code := get(t, srv, "/api/v1/me", &me); code != 200 || !me.Offers.Discovery {
+	var st *store.Store
+	srv, _ = newServerWith(t, options{store: &st, discovery: true, wishes: true})
+	if code := get(t, srv, "/api/v1/me", &me); code != 200 || !me.Offers.Discovery || !me.Offers.Wishes {
 		t.Errorf("with TMDB: %d %+v", code, me)
+	}
+	// The panel showing the library's titles only: neither.
+	st.SetTitlesShown(context.Background(), "library")
+	if code := get(t, srv, "/api/v1/me", &me); code != 200 || me.Offers.Discovery || me.Offers.Wishes {
+		t.Errorf("the library's only: %d %+v", code, me)
 	}
 }
 

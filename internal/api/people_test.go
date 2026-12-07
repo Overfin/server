@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -156,6 +157,34 @@ func TestSearch(t *testing.T) {
 	if person.Name != "Scarlett Johansson" || len(person.Credits) == 0 || src.asked != 1 {
 		t.Errorf("person found by a search: %+v, asked %d", person, src.asked)
 	}
+	// The library's titles only (the panel's titles shown): TMDB's other
+	// titles are left out, and its people but those in the cast of one of
+	// the library's.
+	st.SetTitlesShown(ctx, "library")
+	library := func() (titles, people []string) {
+		t.Helper()
+		res.Titles, res.People = nil, nil
+		if code, body := post(t, srv, "/api/v1/search", `{"query":"evasion"}`); code != 200 || json.Unmarshal([]byte(body), &res) != nil {
+			t.Fatalf("search, the library's only: %d %s", code, body)
+		}
+		for _, ti := range res.Titles {
+			titles = append(titles, ti.ID)
+		}
+		for _, p := range res.People {
+			people = append(people, p.ID)
+		}
+		return titles, people
+	}
+	if titles, people := library(); !slices.Equal(titles, []string{"title_movie_tmdb_949"}) || len(people) != 0 {
+		t.Errorf("the library's only, Sly in no cast: %v %v", titles, people)
+	}
+	cast, _ := json.Marshal(store.TitleDetails{Cast: []store.CastMember{{TMDB: "1245", Name: "Sly"}}})
+	st.SetTitleDetails(ctx, store.Title{Kind: "movie", TMDB: "949", Name: "Évasion"}, cast, time.Now())
+	if _, people := library(); !slices.Equal(people, []string{"person_tmdb_1245"}) {
+		t.Errorf("the library's only, Sly in Évasion's cast: %v", people)
+	}
+	st.SetTitlesShown(ctx, "released")
+
 	// Too short: nothing, and TMDB isn't asked; too long: refused.
 	searched := src.searched
 	if code, body := post(t, srv, "/api/v1/search", `{"query":" e "}`); code != 200 || !strings.Contains(body, `"titles":[]`) || src.searched != searched {

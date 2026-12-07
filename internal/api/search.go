@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -117,6 +119,13 @@ func (l Library) search(w http.ResponseWriter, r *http.Request) {
 		for _, t := range titles {
 			keys = append(keys, t.Kind+"/tmdb/"+t.TMDB)
 		}
+		// The library's titles only (the panel's titles shown): its
+		// people only, those in their casts. TMDB's other titles are left
+		// out with the rest (catalog.Visibility).
+		if people, err = l.libraryPeople(ctx, p, people); err != nil {
+			l.storeError(w, err)
+			return
+		}
 		for _, h := range people {
 			if store.Fold(h.Name) == store.Fold(query) {
 				out.PeopleFirst = true
@@ -148,6 +157,26 @@ func (l Library) search(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeOK(w, out)
+}
+
+// libraryPeople are those of people a search found that it shows: all of
+// them, or while the panel shows the library's titles only, those in the
+// cast of one of them.
+func (l Library) libraryPeople(ctx context.Context, p *store.Profile, people []store.PersonHit) ([]store.PersonHit, error) {
+	st := l.Provisioner.Store
+	shown, err := st.TitlesShown(ctx)
+	if err != nil || shown != "library" || len(people) == 0 {
+		return people, err
+	}
+	ids := make([]string, len(people))
+	for i, h := range people {
+		ids[i] = h.TMDB
+	}
+	in, err := st.PeopleInLibrary(ctx, ids, store.AccessOf(p).TrustedOnly())
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(people, func(h store.PersonHit) bool { return !in[h.TMDB] }), nil
 }
 
 // searchID answers a search by ID: the titles it names, as a profile may
