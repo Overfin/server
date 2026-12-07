@@ -814,6 +814,11 @@ nothing beyond what that needs.
   0.2.0, 2026-12-07, a Flatpak: Qt 6 and Qt WebEngine for the site, mpv as
   its player through the SDK's `OverfinNative`, as on Android, the GPU
   decoding); Windows still to come, from the same source.
+- **A lightweight desktop app**, later, maybe: Overfin's screens drawn
+  natively (Qt's QML) around mpv, with no web engine, for far less memory
+  than a web view needs. It would show only Overfin's own screens, not a
+  server's own site, and every change to the site would have to be made in
+  it too.
 - **More SDKs** beyond JavaScript (done: [sdk/js](sdk/js), hand-written,
   with TypeScript types), for native apps.
 - **Live updates** (server-sent events): new items, playback taken over,
