@@ -105,3 +105,91 @@ func TestListingCopiesFillPages(t *testing.T) {
 		t.Errorf("all at once: %v", every)
 	}
 }
+
+// When a film or a series came (migration 166) follows what it comes
+// from: a series' newest episode, arriving and going; a film's arrival,
+// which its upgrades (a new item) keep; the arrivals changed or gone; an
+// item matched again.
+func TestLatestKeyFollows(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	id := func(n int) string { return strings.Repeat("0", 31) + string(rune('a'+n)) }
+	base := time.Unix(1_700_000_000, 0)
+	at := func(h int) time.Time { return base.Add(time.Duration(h) * time.Hour) }
+	one := 1
+	films := []CatalogItem{{ID: id(0), Kind: "movie", Name: "A", SortName: "a", TMDB: "1", AddedAt: at(1)},
+		{ID: id(1), Kind: "movie", Name: "B", SortName: "b", TMDB: "2", AddedAt: at(2)}}
+	show := CatalogItem{ID: id(2), Kind: "series", Name: "S", SortName: "s", AddedAt: at(0)}
+	episode := []CatalogItem{{ID: id(3), Kind: "season", Name: "Season 1", SortName: "season 1", SeriesID: id(2), SeasonNumber: &one, AddedAt: at(5)},
+		{ID: id(4), Kind: "episode", Name: "E", SortName: "e", SeriesID: id(2), SeasonID: id(3), SeasonNumber: &one, EpisodeNumber: &one, AddedAt: at(5)}}
+	put := func(items ...CatalogItem) {
+		t.Helper()
+		if err := s.PutCatalog(ctx, items, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(what string, order ...int) {
+		t.Helper()
+		var want []string
+		for _, n := range order {
+			want = append(want, id(n))
+		}
+		got, err := s.ListCatalog(ctx, ListQuery{Kinds: []string{"movie", "series"}, Sort: "latest", Descending: true, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", what, got, want)
+		}
+		// Every item's, as it would be worked out now.
+		var off int
+		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM catalog_items WHERE list_latest IS NOT
+			coalesce(max(coalesce(min(added_at, (SELECT max(h.at) FROM title_history h WHERE h.kind = 'movie' AND h.event = 'arrived'
+					AND h.tmdb = catalog_items.tmdb AND catalog_items.kind = 'movie')), added_at),
+				(SELECT max(e.added_at) FROM catalog_items e WHERE e.series_id = catalog_items.id)),
+			coalesce(min(added_at, (SELECT max(h.at) FROM title_history h WHERE h.kind = 'movie' AND h.event = 'arrived'
+					AND h.tmdb = catalog_items.tmdb AND catalog_items.kind = 'movie')), added_at),
+			(SELECT max(e.added_at) FROM catalog_items e WHERE e.series_id = catalog_items.id))`).Scan(&off); err != nil {
+			t.Fatal(err)
+		}
+		if off != 0 {
+			t.Errorf("%s: %d items' wrong", what, off)
+		}
+	}
+	put(append(films, show)...)
+	check("added", 1, 0, 2)
+
+	put(append(append(films, show), episode...)...)
+	check("a new episode", 2, 1, 0)
+
+	// A's file replaced: A came when it first did.
+	upgrade := CatalogItem{ID: id(5), Kind: "movie", Name: "A", SortName: "a", TMDB: "1", AddedAt: at(6)}
+	put(films[0], films[1], show, upgrade)
+	if err := s.DeleteCatalog(ctx, []string{id(0), id(3), id(4)}); err != nil {
+		t.Fatal(err)
+	}
+	check("an upgrade, the episode gone", 1, 5, 2)
+
+	exec(`UPDATE title_history SET at = ? WHERE tmdb = '1'`, at(9).Unix())
+	check("an arrival later", 5, 1, 2)
+	exec(`UPDATE title_history SET tmdb = '2' WHERE tmdb = '1'`)
+	check("an arrival's TMDB ID changed", 5, 1, 2)
+	exec(`UPDATE title_history SET at = ? WHERE tmdb = '2'`, at(-1).Unix())
+	check("arrivals earlier", 5, 2, 1)
+	exec(`DELETE FROM title_history WHERE tmdb = '2'`)
+	check("arrivals gone", 5, 1, 2)
+
+	upgrade.TMDB = "3"
+	put(films[1], show, upgrade)
+	check("matched again", 5, 1, 2)
+	exec(`INSERT INTO title_history (event, kind, item_id, tmdb, at) VALUES ('arrived', 'movie', ?, '3', ?)`, id(5), at(-2).Unix())
+	check("an arrival recorded", 1, 2, 5)
+	films[1].AddedAt = at(-3)
+	put(films[1], show, upgrade)
+	check("added earlier", 2, 5, 1)
+}

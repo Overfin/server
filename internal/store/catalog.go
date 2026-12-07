@@ -456,17 +456,7 @@ func fromTMDB(column string) string {
 		WHERE t.kind = catalog_items.kind AND t.tmdb = catalog_items.tmdb)`
 }
 
-// newestOfSeries is when the newest of a series' seasons and episodes
-// arrived, in SQL (NULL for anything else), read from the series index.
-const newestOfSeries = `(SELECT max(e.added_at) FROM catalog_items e WHERE e.series_id = catalog_items.id)`
-
-// filmArrivedAt is when a film last arrived (title_history), in SQL (NULL
-// for anything else): a copy replacing another (an upgrade, a new file
-// name) is a new item with a new date, but the film didn't arrive again.
-const filmArrivedAt = `(SELECT max(h.at) FROM title_history h
-	WHERE h.kind = 'movie' AND h.event = 'arrived' AND h.tmdb = catalog_items.tmdb AND catalog_items.kind = 'movie')`
-
-// listKeys are the orders kept on the items (migration 164): the
+// listKeys are the orders kept on the items (migrations 164, 166): the
 // column, and the index that has it in the direction the site lists by.
 var listKeys = map[string]struct {
 	column, index string
@@ -476,17 +466,16 @@ var listKeys = map[string]struct {
 	"addedAt":         {"added_at", "catalog_items_by_added", true},
 	"premiereDate":    {"list_date", "catalog_items_by_date", true},
 	"communityRating": {"list_rating", "catalog_items_by_rating", true},
+	// The later of its own date and its episodes' (either may be NULL,
+	// which makes max of the two NULL); a film's own is the earlier of its
+	// item's and its arrival's, as the valuation takes it (migration 166).
+	"latest": {"list_latest", "catalog_items_by_latest", true},
 }
 
 // listOrder are the other orders, in SQL, worked out title by title.
 var listOrder = map[string]string{
 	// Its rank on the server (title_ranks), 1 the most valued.
 	"rank": "(SELECT r.rank FROM title_ranks r WHERE r.title_key = catalog_items.title_key)",
-	// The later of its own date and its episodes' (either may be NULL,
-	// which makes max of the two NULL); a film's own is the earlier of its
-	// item's and its arrival's, as the valuation takes it.
-	"latest": "coalesce(max(coalesce(min(added_at, " + filmArrivedAt + "), added_at), " + newestOfSeries + "), " +
-		"coalesce(min(added_at, " + filmArrivedAt + "), added_at), " + newestOfSeries + ")",
 }
 
 // PeerItemPrefix starts the IDs listings give the films and series paired
@@ -522,13 +511,15 @@ func (s *Store) listedRows(ctx context.Context, q ListQuery) (string, []any, err
 		notLeftOut, args = " AND NOT "+cond, a
 	}
 	return `(SELECT id, kind, title_key, tmdb, library_id, series_id, season_id, sort_name, added_at, premiere_date, community_rating, year,
-			list_name, list_date, list_rating
+			list_name, list_date, list_rating, list_latest
 			FROM catalog_items
 		UNION ALL SELECT '` + PeerItemPrefix + `' || t.peer_id || ':' || t.title_key, t.kind, t.title_key, substr(t.title_key, length(t.kind) + 7),
 			w.menu_id, NULL, NULL, t.title_key, t.added_at, NULL, NULL, NULL,
 			coalesce((SELECT c.sort_name FROM catalog_titles c WHERE c.kind = t.kind AND c.tmdb = substr(t.title_key, length(t.kind) + 7)), lower(t.title_key)),
 			(SELECT c.release_date FROM catalog_titles c WHERE c.kind = t.kind AND c.tmdb = substr(t.title_key, length(t.kind) + 7)),
-			(SELECT c.rating FROM catalog_titles c WHERE c.kind = t.kind AND c.tmdb = substr(t.title_key, length(t.kind) + 7))
+			(SELECT c.rating FROM catalog_titles c WHERE c.kind = t.kind AND c.tmdb = substr(t.title_key, length(t.kind) + 7)),
+			coalesce(min(t.added_at, (SELECT max(h.at) FROM title_history h WHERE h.kind = 'movie' AND h.event = 'arrived'
+				AND h.tmdb = substr(t.title_key, length(t.kind) + 7) AND t.kind = 'movie')), t.added_at)
 		FROM peer_titles t JOIN peers p ON p.id = t.peer_id AND ` + readPeer(q.Access.TrustedOnly()) + `
 		JOIN peer_wants w ON w.peer_id = t.peer_id AND w.library_id = t.library_id
 		WHERE t.kind IN ('movie', 'series') AND t.title_key LIKE t.kind || '/tmdb/%'
