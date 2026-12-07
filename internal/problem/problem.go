@@ -39,9 +39,14 @@ const (
 	// accounts; this would change the demo for the others.
 	DemoMode      Type = "demo-mode"
 	AccountExists Type = "account-exists"
+	// ClaimFailed: wrong username or password, deliberately not saying
+	// which. ClaimNotAllowed: the credentials were right, but that account
+	// can't be adopted (an administrator, or already adopted).
+	ClaimFailed Type = "claim-failed"
 	// SigninFailed: a wrong password or code, or an unusable link, never
 	// saying whether the email has an account.
 	SigninFailed     Type = "signin-failed"
+	ClaimNotAllowed  Type = "claim-not-allowed"
 	CrossSiteRequest Type = "cross-site-request"
 	NotPlayable      Type = wire.ProblemNotPlayable
 	// DeliveryRefused: the version can't be served the way asked (MSFP
@@ -115,7 +120,9 @@ var registry = map[Type]info{
 	AccountExpired:       {http.StatusForbidden, "Access to this account has ended"},
 	DemoMode:             {http.StatusForbidden, "Not available in this demo"},
 	InvitationRequired:   {http.StatusForbidden, "An invitation is needed to join"},
+	ClaimFailed:          {http.StatusForbidden, "Wrong username or password"},
 	SigninFailed:         {http.StatusUnauthorized, "Sign-in failed"},
+	ClaimNotAllowed:      {http.StatusForbidden, "This account can't be brought over"},
 	CrossSiteRequest:     {http.StatusForbidden, "Cross-site requests are not allowed"},
 	NameTaken:            {http.StatusConflict, "This name is already used in this account"},
 	ProfileLimitReached:  {http.StatusConflict, "This account has as many profiles as allowed"},
@@ -155,7 +162,13 @@ type Problem struct {
 	// Language the one it gets unless it chooses.
 	Languages []lang.Choice `json:"languages,omitempty"`
 	Language  string        `json:"language,omitempty"`
+	// Offers, for account-setup-required, are the other ways features offer
+	// to set an account up, each a member of its own: "claim": "copy", say.
+	Offers map[string]string `json:"-"`
 }
+
+// Members are the names a problem's own members use, which offers can't.
+var Members = []string{"type", "title", "status", "detail", "takenOverBy", "retryAfter", "stepUp", "stepUpUrl", "languages", "language"}
 
 // New returns the problem for t, with an optional human-readable detail.
 // The detail must never contain upstream error text or internal details
@@ -186,7 +199,19 @@ func Write(w http.ResponseWriter, p Problem) {
 		w.Header().Set("Retry-After", strconv.Itoa(p.RetryAfter))
 	}
 	w.WriteHeader(p.Status)
-	_ = json.NewEncoder(w).Encode(p)
+	if len(p.Offers) == 0 {
+		_ = json.NewEncoder(w).Encode(p)
+		return
+	}
+	b, _ := json.Marshal(p)
+	var members map[string]any
+	_ = json.Unmarshal(b, &members)
+	for name, value := range p.Offers {
+		if _, taken := members[name]; !taken {
+			members[name] = value
+		}
+	}
+	_ = json.NewEncoder(w).Encode(members)
 }
 
 // Send is New followed by Write.

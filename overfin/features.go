@@ -12,6 +12,7 @@ import (
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/feature"
 	"github.com/overfin/server/internal/invites"
+	"github.com/overfin/server/internal/migration"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/watchlist"
 )
@@ -20,6 +21,7 @@ import (
 // each in a package of its own, with its own database.
 var modules = []feature.Feature{
 	invites.Feature{},
+	migration.Feature{},
 	watchlist.Feature{},
 }
 

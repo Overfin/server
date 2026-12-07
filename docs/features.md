@@ -93,6 +93,9 @@
   those offered before stay until you turn them off), libraries, the GPU that converts videos (tested on your own files),
   seek-bar previews (off by default: they take time and disk space; Overfin makes them itself, kept by file, so a file moved keeps them), email, each title's metadata (how it's matched, its texts and artwork), what each title is
   worth to your server (Valuation).
+- **Bringing people over** from another Jellyfin, their watch history
+  included, with their old username and password, once. Nothing changes on
+  that server ([how](moving-from-jellyfin.md)).
 - **Your own identity provider** instead of Overfin's sign-in, if you have
   one: OpenID Connect (Authentik, Pocket ID…).
 - **An API** for your own apps, and a key-protected one for tools such as

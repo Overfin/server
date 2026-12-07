@@ -16,7 +16,8 @@ import (
 type AccountGate interface {
 	// NewAccount runs before an account is created for the visitor making
 	// r. Return a *Refusal to refuse it, a plan to shape it, or nil and nil
-	// to have no opinion. Nothing is created yet.
+	// to have no opinion. Nothing is created yet. Adopting(ctx) tells
+	// whether the visitor is bringing an existing account over.
 	NewAccount(ctx context.Context, h Host, r *http.Request) (*AccountPlan, error)
 	// AccountCreated runs once the account exists and the plan is applied,
 	// with the plan this feature gave (nil if none). An error undoes the
@@ -49,6 +50,11 @@ func (r *Refusal) Error() string { return "feature: account refused: " + string(
 
 // InvitationRequired refuses an account for want of a valid invitation.
 const InvitationRequired ProblemType = problem.InvitationRequired
+
+// Adopting reports, in an AccountGate's methods, whether the account is
+// being created by bringing an existing one over (Visitor.Copy) rather
+// than as a new one.
+func Adopting(ctx context.Context) bool { return creation.IsAdopting(ctx) }
 
 // Admin reports, in an AccountGate's methods, whether the account is for
 // one of the site's admins (in the control panel's group, by their login).

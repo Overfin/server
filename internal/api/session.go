@@ -36,6 +36,10 @@ type Sessions struct {
 	Logger      *slog.Logger
 	// Lifetime of a session without activity; it slides with use.
 	Lifetime time.Duration
+	// SetupOffers are the other ways features offer to set an account up
+	// than a new one, as account-setup-required carries them. While there
+	// are any, a first visit asks instead of creating an account.
+	SetupOffers map[string]string
 	// StepUpURL is where a fresh login is confirmed, and FreshFor how long
 	// it counts; without one, actions that need a fresh login are refused.
 	StepUpURL string
@@ -209,9 +213,11 @@ func (s *Sessions) noteLogin(r *http.Request, sess *store.Session) {
 	}
 }
 
-// setupRequired answers that there's no account yet.
+// setupRequired answers that there's no account yet, with the other ways
+// features offer to set one up.
 func (s *Sessions) setupRequired(w http.ResponseWriter, r *http.Request) {
 	p := problem.New(problem.AccountSetupRequired, "")
+	p.Offers = s.SetupOffers
 	if offered, def, _, err := s.Store.Languages(r.Context()); err == nil {
 		p.Language = pickLanguage(r.Header.Get("Accept-Language"), offered, def)
 		p.Languages = append(p.Languages, lang.Named(offered)...)

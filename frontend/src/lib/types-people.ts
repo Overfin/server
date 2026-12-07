@@ -28,6 +28,7 @@ export interface Account {
   subject?: string;
   createdAt?: string;
   expiresAt?: string;
+  historyCopiedAt?: string;
 }
 
 /** Person: someone who signs in here (Overfin's own sign-in). */

@@ -256,6 +256,29 @@ func between(s, start, end string) string {
 	return v
 }
 
+// An account that brought a history in says when; an admin can let it
+// bring one again.
+func TestAllowHistoryCopy(t *testing.T) {
+	_, b, db, _ := signedInPanel(t)
+	ctx := context.Background()
+	acct, _, _ := db.CreateAccount(ctx, "person-9", store.NewOwner{Name: "Main"})
+	if err := db.RecordCopy(ctx, "old-server", "old-user", acct.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rec := b.do("GET", "/admin/api/accounts", "", nil); !strings.Contains(rec.Body.String(), `"historyCopiedAt"`) {
+		t.Errorf("not shown: %s", rec.Body)
+	}
+	if rec := b.do("DELETE", "/admin/api/accounts/"+acct.ID+"/history-copy", "", nil); rec.Code != 204 {
+		t.Fatalf("allow again: %d %s", rec.Code, rec.Body)
+	}
+	if _, done, _ := db.AccountCopy(ctx, acct.ID); done {
+		t.Error("still recorded")
+	}
+	if into, _ := db.CopiedInto(ctx, "old-server", "old-user"); into != "" {
+		t.Error("the old account isn't free")
+	}
+}
+
 func TestLanguagesRoutes(t *testing.T) {
 	p, b, _, _ := signedInPanel(t)
 	changes := 0

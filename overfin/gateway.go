@@ -251,6 +251,11 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	for i := range mounts {
 		mounts[i].Peers = mounts
 	}
+	offers, err := api.SetupOffers(mounts)
+	if err != nil {
+		return nil, err
+	}
+	sessions.SetupOffers = offers
 	if managed != nil {
 		managed.Mounts = mounts // newcomers' invitations
 		b.managed = managed

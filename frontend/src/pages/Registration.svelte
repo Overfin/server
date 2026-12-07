@@ -1,7 +1,9 @@
 <!-- Registration: who may make an account here, and how. With Overfin's
      own sign-in: the password rules, and invitations, which need email
      (the person's address is confirmed by a link). With an identity
-     provider: invitations, and whether accounts are only by invitation. -->
+     provider: invitations, and whether accounts are only by invitation.
+     Either way: the other Jellyfin server people may bring their history
+     from (the migration feature). -->
 <script lang="ts">
   import { PageHead, Card, Setting, Status, Busy, Loading } from '@overfin/ui';
   import { api } from '../lib/api';
@@ -23,20 +25,24 @@
   let special = $state(false);
   // With an identity provider: accounts only by invitation.
   let only = $state(false);
+  // The other server people bring their history from; empty: none.
+  let from = $state('');
+  let fromStatus = $state<{ text: string; kind: '' | 'ok' | 'error' }>({ text: '', kind: '' });
+  const savedFrom = () => features?.features.modules?.migration?.from || '';
 
   // Leaving with changes not saved asks first.
-  $effect(() => unsaved(() => reg ? String(minLength) !== String(reg.rules.minLength) || digit !== reg.rules.digit || special !== reg.rules.special || copiedSetup !== reg.copiedSetup
-    : !!features && only !== (features.features.modules?.invites?.required === 'on')));
+  $effect(() => unsaved(() => (reg ? String(minLength) !== String(reg.rules.minLength) || digit !== reg.rules.digit || special !== reg.rules.special || copiedSetup !== reg.copiedSetup
+    : !!features && only !== (features.features.modules?.invites?.required === 'on')) || (!!features && from.trim() !== savedFrom())));
 
   async function load() {
     reg = await api<Registration>('GET', '/admin/api/registration').catch(() => null);
     if (reg) {
       ({ minLength, digit, special } = reg.rules);
       copiedSetup = reg.copiedSetup;
-    } else {
-      features = await api<FeaturesState>('GET', '/admin/api/features');
-      only = features.features.modules?.invites?.required === 'on';
     }
+    features = await api<FeaturesState>('GET', '/admin/api/features');
+    only = features.features.modules?.invites?.required === 'on';
+    from = savedFrom();
     loaded = true;
   }
 
@@ -58,6 +64,20 @@
     f.modules.invites = { ...(f.modules.invites || {}), required: only ? 'on' : 'off' };
     await api('PUT', '/admin/api/features', f);
     status = { text: 'Saved.', kind: 'ok' };
+  }
+
+  async function saveFrom() {
+    const address = from.trim();
+    if (address && !/^https?:\/\/[^\s/?#@]+/.test(address)) {
+      fromStatus = { text: 'An address starting with http:// or https://, without a user name, query or #.', kind: 'error' };
+      return;
+    }
+    const f = features!.features;
+    f.modules = f.modules || {};
+    f.modules.migration = { ...(f.modules.migration || {}), from: address };
+    await api('PUT', '/admin/api/features', f);
+    from = address;
+    fromStatus = { text: address ? 'Saved: people can bring their history from it.' : 'Saved: nobody is offered it now.', kind: 'ok' };
   }
 
   const fail = (err: Error) => (status = { text: message(err), kind: 'error' });
@@ -109,7 +129,7 @@
     {/if}
   {:else}
     <Card title="Who gets an account" description="People sign in at your identity provider; their account here is made at their first visit.">
-      <Setting label="Accounts only by invitation" hint="Without one, nobody gets an account; admins still do.">
+      <Setting label="Accounts only by invitation" hint="Without one, nobody gets an account; admins and people bringing a previous account still do.">
         {#snippet children(ids)}<input type="checkbox" bind:checked={only} aria-labelledby={ids.label} aria-describedby={ids.hint} />{/snippet}
       </Setting>
       {#snippet foot()}
@@ -118,6 +138,15 @@
       {/snippet}
     </Card>
   {/if}
+  <Card title="History from another server" description="People bring what they watched, where they stopped and their favorites from your other Jellyfin server, with their username and password there, once: when they set their account up, or later from their account page. Nothing changes on that server, and their password is never kept.">
+    <Setting label="The other server's address" hint="As Overfin reaches it, such as http://192.0.2.10:8096. Empty: nobody is offered it.">
+      {#snippet children(ids)}<input type="url" bind:value={from} placeholder="http://192.0.2.10:8096" aria-labelledby={ids.label} aria-describedby={ids.hint} />{/snippet}
+    </Setting>
+    {#snippet foot()}
+      <Status text={fromStatus.text} kind={fromStatus.kind} />
+      <Busy kind="primary" action={saveFrom} fail={(err: Error) => (fromStatus = { text: message(err), kind: 'error' })}>Save</Busy>
+    {/snippet}
+  </Card>
   {#if !reg || reg.mail}
     <Invites sendInvitation={reg ? (email, link) => api<{ summary: string }>('POST', '/admin/api/registration/send', { email, link }) : null} />
   {/if}

@@ -121,6 +121,19 @@ export class Overfin {
   tastes() { return this.request('GET', '/me/tastes'); }
   /** Keeps what the account likes; nothing said still records it was asked. Owner profile only. */
   setTastes(tastes) { return this.request('PUT', '/me/tastes', tastes); }
+  /** Starts a new account with the history of one on the server this site replaces. The password is used once. */
+  claimAccount(username, password) { return this.request('POST', '/me/claim', { username, password }); }
+  /**
+   * Whether the active profile may bring its history from the server this
+   * site replaces: offered by the operator, never done for this account,
+   * not a kids profile. Resolves with { available }.
+   */
+  historyCopy() { return this.request('GET', '/me/history/copy'); }
+  /**
+   * Copies the history of an account on that other server into the active
+   * profile, with its username and password there (used once, not kept).
+   */
+  copyHistory(username, password) { return this.request('POST', '/me/history/copy', { username, password }); }
   /**
    * Deletes the account and everything Overfin holds about it. Owner only;
    * needs a fresh login (step-up). Resolves with null.

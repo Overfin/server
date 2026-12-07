@@ -35,7 +35,8 @@ network security expert. So the rules come in two kinds:
     proxies in front of it (rule 126), a remote one's cache size (rule
     128).
   - **What the operator may share or allow**, each off or at its strictest
-    by default: apps reading totals (rule 85), notices (rule 68), IMDb's datasets
+    by default: copying history from another server (rule 87), apps
+    reading totals (rule 85), notices (rule 68), IMDb's datasets
     (rule 115), how many wrong PINs block a profile (rule 34, 3 to 10),
     the password's digit and special
     character (rule 105), and whether a copied setup link signs its person
@@ -566,7 +567,16 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 
 ### Migration
 
-87. (Removed, 2026-12-02.)
+87. Copying history from another Jellyfin server is off until the operator
+    names that server. Overfin signs in there with the person's own
+    username and password, reads what they watched, where they stopped and
+    their favorites, keeps a copy, and signs out; it changes nothing there.
+    The password and that server's token are used for that one sign-in,
+    never stored or logged. Failed tries are limited per person, and wrong
+    usernames and wrong passwords get the same answer. An account there
+    can be copied into one Overfin account only, once (an admin can allow
+    another copy), never into a kids profile. Nothing is matched by name
+    or email.
 
 ### Features
 

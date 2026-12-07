@@ -84,6 +84,7 @@ internet: [how it's built, and why](docs/architecture.md).
   account, categories (Films, Anime, Kids…), your GPU, your brand.
 - **Libraries shared with other servers**, paired by hand, with limits per
   pairing ([federation](#federation)).
+- **Bring people over** from another Jellyfin, watch history included.
 - **Your identity provider** (OpenID Connect) if you have one.
 - **An open API**: the official web app uses nothing else, so your own app
   can do everything it does.
@@ -153,6 +154,7 @@ has reviewed them yet.
   where the panel answers, getting back in.
 - [Your brand, and your emails](docs/branding-and-emails.md)
 - [Notices](docs/notices.md): emails and webhooks about accounts.
+- [Moving people over from Jellyfin](docs/moving-from-jellyfin.md)
 - [Federation](docs/federation.md): pairing with other servers, sharing
   libraries, limits.
 - [Features, in detail](docs/features.md): everything it does, TMDB,

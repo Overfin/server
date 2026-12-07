@@ -34,6 +34,7 @@ import (
 	"github.com/overfin/server/internal/identity"
 	"github.com/overfin/server/internal/identity/identitytest"
 	"github.com/overfin/server/internal/images"
+	"github.com/overfin/server/internal/migration"
 	"github.com/overfin/server/internal/oidc"
 	"github.com/overfin/server/internal/pin"
 	"github.com/overfin/server/internal/playback"
@@ -155,6 +156,8 @@ type options struct {
 	maxBitrateKbps int
 	// previews, when set, makes the seek-bar previews Overfin keeps.
 	previews func(*store.Store) *previews.Keeper
+	// migration mounts the history copy, from otherServer.
+	migration bool
 }
 
 func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
@@ -309,8 +312,9 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 		*o.playback = pb
 	}
 	checker := &pin.Checker{Key: []byte("pin-key"), Store: st}
-	// The watchlist module, mounted as the real program mounts it, with a
-	// database of its own.
+	// The watchlist feature, mounted as the real program mounts it, with a
+	// database of its own, and migration, copying histories from another
+	// server, when asked.
 	dbs := map[string]*sql.DB{}
 	moduleDB := func(m feature.Feature) *sql.DB {
 		db, err := store.OpenModule(context.Background(), m.Info().Name,
@@ -325,6 +329,11 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 	all := append([]feature.Feature{watchlist.Feature{}}, o.modules...)
 	mounts := []api.Mount{
 		{Module: watchlist.Feature{}, Library: lib, DB: moduleDB(watchlist.Feature{}), Logger: logger},
+	}
+	if o.migration {
+		all = append(all, migration.Feature{})
+		mounts = append(mounts, api.Mount{Module: migration.Feature{}, Library: lib, DB: moduleDB(migration.Feature{}),
+			Logger: logger, Settings: map[string]string{"from": otherServer(t)}})
 	}
 	for _, m := range o.modules {
 		mounts = append(mounts, api.Mount{Module: m, Library: lib, DB: moduleDB(m), Logger: logger,
@@ -341,6 +350,9 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 	}
 	sessions.Offers = api.Offers{Discovery: o.discovery, Wishes: o.wishes || o.demo}
 	sessions.Demo = o.demo
+	if sessions.SetupOffers, err = api.SetupOffers(mounts); err != nil {
+		t.Fatal(err)
+	}
 	if managed != nil {
 		managed.Mounts = mounts
 	}
@@ -794,6 +806,40 @@ func (f testForgetter) ForgetAccount(ctx context.Context, id string) {
 			mf.ForgetAccount(ctx, f.dbs[m.Info().Name], id)
 		}
 	}
+}
+
+// otherServer is the Jellyfin server a site replaces, for migration: its
+// user "old" (password "pw") watched one film, Fight Club; "boss" too, an
+// administrator. Its address is returned.
+func otherServer(t *testing.T) string {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/System/Info/Public":
+			json.NewEncoder(w).Encode(map[string]any{"Version": "10.11.0", "Id": "0123456789abcdef0123456789abcdef", "StartupWizardCompleted": true})
+		case "/Users/AuthenticateByName":
+			var in struct{ Username, Pw string }
+			json.NewDecoder(r.Body).Decode(&in)
+			ids := map[string]string{"old": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "old2": "cccccccccccccccccccccccccccccccc"}
+			if ids[in.Username] == "" || in.Pw != "pw" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"AccessToken": "old-token", "User": map[string]string{"Id": ids[in.Username]}})
+		case "/Items":
+			if r.URL.Query().Get("isPlayed") != "true" {
+				json.NewEncoder(w).Encode(map[string]any{"Items": []any{}})
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"Items": []any{map[string]any{"Id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "Type": "Movie",
+				"Name": "Fight Club", "ProviderIds": map[string]string{"Tmdb": "550"}, "UserData": map[string]any{"Played": true, "PlayCount": 1}}}})
+		case "/Sessions/Logout":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 // testProof is the pages' check against scripts in tests: solve answers

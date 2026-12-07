@@ -52,6 +52,16 @@
     reload('');
   }
 
+  // historyCopy: the account brought a history from another server; it may
+  // bring one again, if the wrong one came, or the wrong person took
+  // someone's.
+  async function allowAgain() {
+    if (!(await ask('Let this account bring a history again? What was copied stays; the account it came from can be copied again, by anyone with its login.', { yes: 'Allow' }))) return;
+    await api('DELETE', `/admin/api/accounts/${a.id}/history-copy`);
+    toast('This account may bring a history again.');
+    reload(a.id);
+  }
+
   const profileHint = (p: Account['profiles'][number]) => [
     p.kind === 'kids' && (p.maxAge !== undefined ? `Up to ${p.maxAge} years` : 'Age not chosen yet'),
     p.hasPin ? (p.pinLocked ? 'PIN locked' : 'PIN set') : 'No PIN',
@@ -107,6 +117,14 @@
     </li>
   {/each}
 </ul>
+
+{#if a.historyCopiedAt}
+  <h3>History brought over</h3>
+  <div class="box">
+    <div>From the other server, {when(a.historyCopiedAt)}.</div>
+    <div class="actions-row"><Busy small action={allowAgain}>Allow it again</Busy></div>
+  </div>
+{/if}
 
 <h3>Signed-in devices ({a.sessions.length})</h3>
 {#if a.sessions.length}

@@ -26,6 +26,9 @@ type accountJSON struct {
 	Status    string      `json:"status"` // active, disabled, expired
 	ExpiresAt string      `json:"expiresAt,omitempty"`
 	Template  templateRef `json:"template"`
+	// HistoryCopiedAt is when a history from another server was copied
+	// in (migration), which it may do once until allowed again.
+	HistoryCopiedAt string `json:"historyCopiedAt,omitempty"`
 	// Person is who the identity provider says this is, live from the
 	// connector; absent without one, or when the provider doesn't know.
 	Person   *connector.Person `json:"person,omitempty"`
@@ -64,6 +67,11 @@ func (p *Panel) accountJSON(r *http.Request, a *store.Account) (accountJSON, err
 	}
 	if !a.Expires.IsZero() {
 		out.ExpiresAt = a.Expires.Format(time.RFC3339)
+	}
+	if at, done, err := p.Store.AccountCopy(ctx, a.ID); err != nil {
+		return out, err
+	} else if done {
+		out.HistoryCopiedAt = at.Format(time.RFC3339)
 	}
 	profiles, err := p.Store.Profiles(ctx, a.ID)
 	if err != nil {
@@ -272,6 +280,21 @@ func (p *Panel) endSession(w http.ResponseWriter, r *http.Request, _ *session) {
 		return
 	}
 	p.endPlaybacksOf(r.PathValue("id"), r.PathValue("session"))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// allowHistoryCopy lets an account bring a history from another server
+// again, and frees the accounts it came from to be copied again. What was
+// copied stays.
+func (p *Panel) allowHistoryCopy(w http.ResponseWriter, r *http.Request, s *session) {
+	n, err := p.Store.ForgetCopies(r.Context(), r.PathValue("id"))
+	if err != nil {
+		p.fail(w, "allowing a history copy again", err)
+		return
+	}
+	if n > 0 {
+		p.Logger.Info("an account may bring a history again", "account", p.logID(r.PathValue("id")), "by", s.logID)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
