@@ -28,6 +28,8 @@ input {
   background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
 }
 input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* On a TV (page.js), whatever has the remote's focus is outlined. */
+.tv button:focus, .tv a:focus, .tv select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 button {
   font: inherit; min-height: 2.75rem; padding: .45em 1.1em; cursor: pointer;
   background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px;

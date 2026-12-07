@@ -439,19 +439,41 @@ if ($('link') && /^#[A-Za-z-]{8,9}$/.test(location.hash)) {
 // On a TV the arrows are the only way between fields, as on the site
 // (overfin-web's spatial.ts): up and down go to the field, button or link
 // before or after, a text field keeping left and right (its cursor), and
-// left and right do the same elsewhere. A TV as the site tells one: its
-// browser says so, or the site was asked to act as one (?tv=1).
+// left and right do the same elsewhere. What has the focus is outlined
+// (.tv, page.css). A text field stays read-only while the arrows pass over
+// it, since a TV opens its keyboard on any field focused that can be
+// typed in: OK (or a click) opens it for typing, leaving it closes it
+// again. A TV as the site tells one: its browser says so, or the site was
+// asked to act as one (?tv=1).
 const onTV = /SMART-TV|SmartTV|Tizen|Web0S|webOS|NetCast|BRAVIA|HbbTV|AFT[A-Z]|GoogleTV|Android TV|AndroidTV|OverfinTV/i.test(navigator.userAgent)
   || (() => { try { return localStorage.getItem('overfin-web-tv') === '1'; } catch { return false; } })();
 const steps = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -1, ArrowRight: 1 };
 const notText = ['button', 'submit', 'reset', 'checkbox', 'radio', 'image'];
+const isText = (el) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !notText.includes(el.type));
+// typeIn makes a text field editable and focuses it again, which opens the keyboard.
+function typeIn(el) {
+  el.readOnly = false;
+  el.blur();
+  el.focus();
+}
 if (onTV) {
+  document.documentElement.classList.add('tv');
+  const focused = document.activeElement;
+  if (isText(focused)) focused.blur();
+  document.querySelectorAll('input, textarea').forEach((el) => { if (isText(el)) el.readOnly = true; });
+  if (isText(focused)) focused.focus();
+  document.addEventListener('focusout', (e) => { if (isText(e.target)) e.target.readOnly = true; });
+  document.addEventListener('mousedown', (e) => { if (isText(e.target) && e.target.readOnly) e.target.readOnly = false; });
   document.addEventListener('keydown', (e) => {
+    const at = document.activeElement;
+    if (e.key === 'Enter' && isText(at) && at.readOnly) {
+      e.preventDefault();
+      typeIn(at);
+      return;
+    }
     const step = steps[e.key];
     if (!step || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const at = document.activeElement;
-    const text = at instanceof HTMLTextAreaElement || (at instanceof HTMLInputElement && !notText.includes(at.type));
-    if (text && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+    if (isText(at) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
     const items = Array.from(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled])'))
       .filter((el) => el.getClientRects().length > 0);
     const i = items.indexOf(at);
