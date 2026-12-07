@@ -813,7 +813,9 @@ nothing beyond what that needs.
   ~~Linux~~ (done: [Overfin for desktop](https://github.com/overfin/desktop)
   0.2.0, 2026-12-07, a Flatpak: Qt 6 and Qt WebEngine for the site, mpv as
   its player through the SDK's `OverfinNative`, as on Android, the GPU
-  decoding); Windows still to come, from the same source.
+  decoding; 0.2.1, the same day, uses less memory: mpv only while a video
+  plays, Chromium's GPU caches sized for one page); Windows still to come,
+  from the same source.
 - **A lightweight desktop app**, later, maybe: Overfin's screens drawn
   natively (Qt's QML) around mpv, with no web engine, for far less memory
   than a web view needs. It would show only Overfin's own screens, not a
