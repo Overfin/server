@@ -44,7 +44,8 @@ func (f *slowReleases) Release(_ context.Context, _ string, id int) (*tmdb.Relea
 }
 
 // A search asks TMDB the first ten titles' releases a few at a time, not
-// one after another, and keeps them all.
+// one after another, and keeps them all. Counted, not timed: a busy machine
+// (CI's, with the race detector) takes longer either way.
 func TestSearchAsksReleasesTogether(t *testing.T) {
 	ctx := context.Background()
 	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
@@ -55,16 +56,12 @@ func TestSearchAsksReleasesTogether(t *testing.T) {
 	defer st.Close()
 	src := &slowReleases{}
 	titles := NewTitles(func() TitleSource { return src }, st, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Hour, 0)
-	start := time.Now()
 	found, _, _, err := titles.Search(ctx, "film")
 	if err != nil || len(found) != 12 {
 		t.Fatalf("search: %d %v", len(found), err)
 	}
-	if took := time.Since(start); took > 300*time.Millisecond {
-		t.Errorf("took %v: one after another", took)
-	}
 	if src.most < 2 || src.most > searchReleases {
-		t.Errorf("at most %d at once", src.most)
+		t.Errorf("at most %d at once, want 2 to %d: one after another, or too many", src.most, searchReleases)
 	}
 	for i := 1; i <= 10; i++ {
 		if _, _, known, _ := st.TitleRelease(ctx, "movie", strconv.Itoa(i)); !known {
