@@ -87,11 +87,13 @@ fi
 
 # The services: started on a first install, restarted on an update.
 install -m 0644 "$here/systemd/overfin-backend.service" "$here/systemd/overfin-gateway.service" "$units/"
-# The GPUs' VAAPI drivers (Intel's, AMD's) are the system's, in a folder
-# that depends on the distribution: ffmpeg is told where.
+# The GPUs' VAAPI drivers (Intel's, AMD's) are the system's, in folders
+# that depend on the distribution: ffmpeg is told all those that have
+# one. Fedora keeps Intel's apart from Mesa's (dri-nonfree), first so
+# Mesa's folder doesn't hide it.
 drivers=
-for d in /usr/lib64/dri /usr/lib/x86_64-linux-gnu/dri /usr/lib/aarch64-linux-gnu/dri /usr/lib/dri; do
-	if ls "$d"/*_drv_video.so >/dev/null 2>&1; then drivers=$d; break; fi
+for d in /usr/lib64/dri-nonfree /usr/lib64/dri /usr/lib/x86_64-linux-gnu/dri /usr/lib/aarch64-linux-gnu/dri /usr/lib/dri; do
+	if ls "$d"/*_drv_video.so >/dev/null 2>&1; then drivers=${drivers:+$drivers:}$d; fi
 done
 dropin=$units/overfin-backend.service.d
 rm -f "$dropin/drivers.conf"
