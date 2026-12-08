@@ -3,8 +3,8 @@
 **Open-Source Self-Hosted Media Server.**
 
 Overfin is a complete streaming service you run yourself: sign-in by email,
-profiles, kids limits that hold, wishlists, a fast web app and an Android
-app, and servers that can share their libraries with each other.
+profiles, kids limits that hold, wishlists, a fast web app, apps for Android
+and LG TVs, and servers that can share their libraries with each other.
 It reads your files and converts them for each device itself, with
 ffmpeg, on your NVIDIA GPU or the processor.
 
@@ -125,8 +125,10 @@ Overfin started in October 2026. It runs one real server every day, and
 that's its only real-world use so far:
 
 - **The browser first**: [Overfin for Android](https://github.com/overfin/android)
-  shows a server's site in an app, on phones and on Android TV; there's no
-  iPhone app, nor one for other TVs, yet.
+  shows a server's site in an app, on phones and on Android TV, and
+  [Overfin for webOS](https://github.com/overfin/webos) does on LG TVs (installed in
+  Developer Mode, for now); there's no iPhone app, nor one for other TVs,
+  yet.
 - **Pre-releases (0.x)**: the API and settings can still change; the
   database migrates itself (back up before updating: [Updating](deploy/README.md#updating)).
 - **HTTPS by itself is new**: tested, but not yet run on a real domain.

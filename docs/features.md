@@ -53,7 +53,8 @@
   type on signs in with a code confirmed from a phone
   ([Sign-in](sign-in.md#signing-a-tv-in-with-a-code)). On Android TV,
   [Overfin for Android](https://github.com/overfin/android) shows the site
-  in an app; on other TVs, there's no app yet: this is for a TV's browser,
+  in an app, and on LG TVs [Overfin for webOS](https://github.com/overfin/webos)
+  does; on other TVs, there's no app yet: this is for a TV's browser,
   when it passes its remote's keys to the page (not all do).
 
 **Across servers**
@@ -114,17 +115,18 @@ Every app, official or not, talks to Overfin through the same public,
 documented API, so a site or an app of your own can do everything the
 official ones do, with total freedom on looks and feel. This repository is
 the server; [overfin-web](https://github.com/overfin/web) is its web app,
-and [Overfin for Android](https://github.com/overfin/android) shows it in an
-app.
+and [Overfin for Android](https://github.com/overfin/android) and
+[Overfin for webOS](https://github.com/overfin/webos) show it in an app.
 
 ## What's missing
 
 The main gaps (details in [ROADMAP.md](../ROADMAP.md)):
 
-- An iPhone app, apps for TVs other than Android TV, and a sign-in for
-  native apps. On Android phones and Android TV,
+- An iPhone app, apps for TVs other than Android TV and LG's, and a
+  sign-in for native apps. On Android phones and Android TV,
   [Overfin for Android](https://github.com/overfin/android) shows a
-  server's site in an app.
+  server's site in an app, and on LG TVs [Overfin for webOS](https://github.com/overfin/webos)
+  does.
 - Emails beyond accounts and federation (confirming an address, a new
   password, invitations, notices about accounts, pairing codes and
   pairing requests are there).
