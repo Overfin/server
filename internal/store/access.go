@@ -58,6 +58,14 @@ func (a *Access) Limited() bool {
 	return a != nil && (a.Libraries != nil || a.Categories != nil || a.TemplateCategories != nil)
 }
 
+// Unrestricted says whether the access keeps nothing out at all: it is
+// the whole library, as an operator sees it. The genre list reads its
+// kept counts only then (migration 169).
+func (a *Access) Unrestricted() bool {
+	return a == nil || (a.Ceiling == nil && len(a.BlockedTags) == 0 &&
+		a.Libraries == nil && a.Categories == nil && a.TemplateCategories == nil)
+}
+
 // inAny is a list of categories as SQL, for the catalog_items row named
 // table: in any of them.
 func inAny(table string, cats []*CategoryFilter) (string, []any) {

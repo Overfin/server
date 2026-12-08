@@ -870,8 +870,16 @@ type GenreCount struct {
 
 // CatalogGenres lists the genres (TMDB's) of a library's films and series
 // (any library's, with libraryID empty), within a category when one is
-// given, counting only what access lets the profile see, by name.
+// given, counting only what access lets the profile see, by name. A
+// request that keeps nothing out reads the counts kept by triggers
+// (migration 169); the others count on the spot.
 func (s *Store) CatalogGenres(ctx context.Context, libraryID string, category *CategoryFilter, access *Access) ([]GenreCount, error) {
+	if category == nil && access.Unrestricted() {
+		out, ok, err := s.keptGenres(ctx, libraryID)
+		if err != nil || ok {
+			return out, err
+		}
+	}
 	where := []string{"catalog_items.kind IN ('movie', 'series')"}
 	var args []any
 	if libraryID != "" {
@@ -908,6 +916,36 @@ func (s *Store) CatalogGenres(ctx context.Context, libraryID string, category *C
 	// By name, accents aside.
 	slices.SortFunc(out, func(a, b GenreCount) int { return strings.Compare(SortName(a.Name), SortName(b.Name)) })
 	return out, rows.Err()
+}
+
+// keptGenres reads the genre counts kept by triggers (migration 169) for
+// a whole library, or for all of them when libraryID is empty. They count
+// this server's items alone, so a paired server holding titles for us
+// sends the caller back to counting; ok says whether they were read.
+func (s *Store) keptGenres(ctx context.Context, libraryID string) ([]GenreCount, bool, error) {
+	var held bool
+	if err := s.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM peer_titles)`).Scan(&held); err != nil || held {
+		return nil, false, err
+	}
+	rows, err := s.read.QueryContext(ctx, `SELECT name, titles FROM catalog_genre_counts WHERE library_id = ?`, libraryID)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	out := []GenreCount{}
+	for rows.Next() {
+		var g GenreCount
+		if err := rows.Scan(&g.Name, &g.Count); err != nil {
+			return nil, false, err
+		}
+		out = append(out, g)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	// By name, accents aside, as the counted list is.
+	slices.SortFunc(out, func(a, b GenreCount) int { return strings.Compare(SortName(a.Name), SortName(b.Name)) })
+	return out, true, nil
 }
 
 // RealItem is the library item that holds an index row: the row itself,
