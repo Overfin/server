@@ -117,14 +117,16 @@ documented API, so a site or an app of your own can do everything the
 official ones do, with total freedom on looks and feel. This repository is
 the server; [overfin-web](https://github.com/overfin/web) is its web app,
 and [Overfin for Android](https://github.com/overfin/android) and
-[Overfin for webOS](https://github.com/overfin/webos) show it in an app.
+[Overfin for webOS](https://github.com/overfin/webos) show it in an app;
+[Overfin for desktop](https://github.com/overfin/desktop), being built, will on computers.
 
 ## What's missing
 
 The main gaps (details in [ROADMAP.md](../ROADMAP.md)):
 
-- An iPhone app, apps for TVs other than Android TV and LG's, and a
-  sign-in for native apps. On Android phones and Android TV,
+- An iPhone app, apps for TVs other than Android TV and LG's, a desktop
+  app ([Overfin for desktop](https://github.com/overfin/desktop) is being built: Linux
+  first, then Windows), and a sign-in for native apps. On Android phones and Android TV,
   [Overfin for Android](https://github.com/overfin/android) shows a
   server's site in an app, and on LG TVs [Overfin for webOS](https://github.com/overfin/webos)
   does.
