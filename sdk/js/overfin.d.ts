@@ -635,6 +635,11 @@ export function deviceEnv(options?: { Hls?: unknown }): DeviceEnv;
  */
 export function nativeVideo(): string;
 /**
+ * Tells Overfin's app whether the player's controls show (the desktop
+ * app's title bar comes and goes with them); nothing in a browser.
+ */
+export function nativeControls(shown: boolean): void;
+/**
  * Chooses the copy, its audio and its delivery for this device: own copies
  * that play as they are first (the best picture), then a paired server's,
  * then own ones converted; the cheapest delivery that plays.

@@ -615,6 +615,17 @@ export function nativeVideo() {
   return NATIVE_TAG;
 }
 
+/**
+ * nativeControls tells Overfin's app whether the player's controls show:
+ * the desktop app's title bar comes and goes with them. Nothing in a
+ * browser, or in an app that doesn't ask.
+ */
+export function nativeControls(shown) {
+  const native = nativePlayer();
+  if (!native || typeof native.controls !== 'function') return;
+  try { native.controls(!!shown); } catch { /* the app is gone */ }
+}
+
 // mediaSessionForApp gives the page a Media Session where Android's
 // WebView has none: what the page sets (the title, series and episode,
 // picture) is kept for the app's own controls (overfin-video passes it

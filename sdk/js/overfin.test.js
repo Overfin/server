@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   Overfin, OverfinError, Player, deviceEnv, chooseDelivery, audioMenu, subtitleMenu, forcedFor, subtitlesFor,
   copyLabel, audioLabel, subtitleLabel, playRequest, streamUrls, previewSheets, dolbyVisionCodecs,
-  parseVTT, assToVTT, placeCue,
+  parseVTT, assToVTT, placeCue, nativeControls,
 } from './overfin.js';
 
 // fakeServer answers fetch() from a table of handlers, and records calls.
@@ -1919,4 +1919,17 @@ test("Overfin's app's own player plays TrueHD and DTS as they are; a browser has
   // DTS:X's own format (DTS-UHD) isn't FFmpeg's: converted in the app too.
   const uhd = copy({ video: hevc, audio: [{ codec: 'dtsuhd', channels: 8, language: 'en', default: true }] });
   assert.equal((await chooseDelivery([uhd], app, { encoders })).converts.audio, true);
+});
+
+test('nativeControls tells the app whether the controls show, and nothing without one', () => {
+  nativeControls(true); // a browser: nothing, no error
+  const said = [];
+  globalThis.OverfinNative = { canPlay: () => '', load() {}, controls: (shown) => said.push(shown) };
+  try {
+    nativeControls(false);
+    nativeControls(1);
+  } finally { delete globalThis.OverfinNative; }
+  assert.deepEqual(said, [false, true]);
+  globalThis.OverfinNative = { canPlay: () => '', load() {} };
+  try { nativeControls(true); } finally { delete globalThis.OverfinNative; }
 });
