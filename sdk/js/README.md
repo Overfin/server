@@ -36,6 +36,11 @@ carries the behavior every client needs, so your site only handles screens:
   copy and quality with a new play that replaces the old one
   (`replaces`), switches subtitles, and reports a takeover by another
   device.
+- **Overfin's apps:** `nativeVideo()` names the element to play in where
+  Overfin's app plays with its own player (`overfin-video`, with the video
+  element's API), and `nativeControls(shown)` tells the app whether the
+  player's controls show (a desktop app's title bar comes and goes with
+  them). In a browser, neither does anything.
 - **Picture subtitles (PGS):** `decodePGS()` reads a track Overfin serves,
   and `PictureSubtitles` draws it on a canvas over the video, so the video
   is never converted for them.

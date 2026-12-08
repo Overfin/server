@@ -117,7 +117,7 @@ Overfin is two programs, a gateway and a backend (since 2026-11-29;
 [docs/architecture.md](docs/architecture.md)), with a **core** that stays
 the security boundary (the server and its guards, identity, sessions and
 step-up, accounts and profiles), and **features** on top (library,
-playback, watchlist, invites). Everything is built in: nothing is added or
+playback, watchlist, invites, migration). Everything is built in: nothing is added or
 loaded while running. Pluggable modules that others could write, with custom builds, were
 the plan for a while and were dropped: every Overfin offers the same
 features, so every app can count on them.
@@ -127,11 +127,12 @@ features, so every app can count on them.
    logging, and a hook for the data export. Since: control panel tabs and
    routes, settings, account gates, visitor routes, setup offers and
    invitation links.
-2. ~~The watchlist on it, as the pilot~~; then invites.
+2. ~~The watchlist on it, as the pilot~~; then invites and migration.
    Library and playback stay in the core.
 3. ~~Everything built in~~ Done: no custom builds and no public feature
-   contract anymore. Library, playback, the watchlist and invites are
-   always on.
+   contract anymore. Library, playback, the watchlist, invites and
+   migration are always on (migration offers nothing until the operator
+   names the other server).
 
 **The feature contract is for self-contained features**: the watchlist and
 invites, each with data of its own and few ties to the
@@ -189,6 +190,15 @@ Everything is off by default.
    other, and only can't be deleted. Operators make their own. Access length stays individual. A template only sets
    how many profiles an account may have: every account starts with its
    owner profile alone, never a kids one, and its owner creates the rest.
+2d. ~~Migration as a feature of its own~~ Done (`migration`), removed
+   on 2026-12-02 with Overfin's own Jellyfin and back on 2026-12-07: it
+   reads any Jellyfin by its address, set on the panel's Registration
+   page. People bring what they watched, where they stopped and their
+   favorites with their username and password there, once: when they set
+   their account up, or later from their account page; never into a kids
+   profile. An account there goes into one Overfin account only, until an
+   admin allows it again. Nothing is matched by name or email. Emby and
+   Plex later.
 3. ~~Invites~~ Done (`invites`): made in the panel from invite
    templates (an account template, how long access lasts, how long the
    link works, how many uses), each for someone; the link is shown once
@@ -342,6 +352,10 @@ Overfin's catalog (from TMDB), so a title looks the same wherever it is.
    and the unwatched filters. History belongs to its profile: only its
    owner sees it, never admins; it's in the data download, its owner can
    clear it, and it goes with the profile (a new SECURITY.md rule).
+   ~~A history page~~ Done (2026-12-07): `GET /titles/history` lists each
+   film and episode the profile played, the last played first, each with
+   its date, one line each at its last play; the site shows it at
+   `/history`, from the profile menu.
 3. **Overfin enforces the rules**, on the catalog, for every title wherever
    it comes from: kids profiles' ages, which libraries a profile gets, blocked
    tags. It fails closed: an unrated, unmatched or unknown title is hidden

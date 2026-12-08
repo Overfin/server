@@ -109,7 +109,9 @@ what arrived was watched, how much of the library, how much of what left
 was wished for again), and asks, before removing, which titles should
 wait (`POST /apps/v1/departures`): a film, a season or a series someone
 keeps for later or is partway through is held a week for a last watch,
-and those people see when it leaves. The answer only says until when.
+and those people see when it leaves. A title is named by its TMDB ID, or
+a series or a season by its TVDB ID instead, the season numbered as its
+files are (Sonarr's numbering). The answer only says until when.
 
 ---
 

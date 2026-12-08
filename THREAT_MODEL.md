@@ -33,6 +33,7 @@ in front) or a remote one, over the link [119, 120].
 | Other Overfin servers (federation) | No: each proves who it is and gets only what was shared with it [94, 96] |
 | Other sites on the same domain (sibling subdomains) | No |
 | ffmpeg and TMDB as services | Yes |
+| The other Jellyfin server people bring their history from, when the operator names one | Partly: Overfin signs in there with each person's own password, once, and keeps only what it reads [87] |
 | Data from TMDB, and the media files (metadata, streams, subtitles, images) | No |
 | The operator | Yes, by design |
 
@@ -61,7 +62,8 @@ logged-in user's browser on that site.
   browser [9].
 - **Nothing else can do what it does.** Only same-origin requests are
   accepted, which excludes other sites and sibling subdomains alike, and state
-  changes must be JSON [27, 28]. The compromised site is the only way in.
+  changes must be JSON [27, 28]; the server's public info, brand and logo
+  may be asked from anywhere, but no other site can read the answers [27]. The compromised site is the only way in.
 - **It can act as the user, but not do lasting damage.** Rare destructive
   actions need a fresh login: on the identity provider's own domain, which
   the script can't read or fake; or, with Overfin's own sign-in, the
@@ -183,6 +185,11 @@ server the operator doesn't fully trust. Suppose an attacker controls it.
   can end it. Seeing a code isn't enough: only the screen that asked can
   collect the sign-in, and guessing one is limited per person and address
   [116–118].
+- **Taking someone else's history:** copying it from another Jellyfin
+  server requires that account's password there, attempts are limited, and
+  an account there can be copied into only one Overfin account, never into
+  a kids profile. The password and the token that sign-in gives are used
+  once and dropped, never stored or logged [87].
 
 ## Known limitations
 

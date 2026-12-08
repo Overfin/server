@@ -59,8 +59,9 @@
 
 **Across servers**
 
-- **Federation**: pair your server with friends' Overfin servers, by hand
-  with a one-time code, and share libraries both ways, each side choosing
+- **Federation**: pair your server with friends' servers (Overfin, or
+  Jellyfin with the MSFP plugin), by hand with a one-time code or through
+  a group of friends' servers, and share libraries both ways, each side choosing
   what it offers and what it wants. Their titles show on your site in
   your menu or your categories, with search and title pages; they play
   through your server, which keeps everything personal and never lets the
@@ -93,7 +94,7 @@
   a language TMDB has: Canada offers English and French, Switzerland
   German, French and Italian;
   those offered before stay until you turn them off), libraries, the GPU that converts videos (tested on your own files),
-  seek-bar previews (off by default: they take time and disk space; Overfin makes them itself, kept by file, so a file moved keeps them), email, each title's metadata (how it's matched, its texts and artwork), what each title is
+  seek-bar previews (off by default: they take time and disk space; Overfin makes them itself, kept by file, so a file moved keeps them), email, which titles the site shows (Server, TMDB, Titles shown: all, released, watchable at home, or None, the library's titles only), each title's metadata (how it's matched, its texts and artwork), what each title is
   worth to your server (Valuation).
 - **Bringing people over** from another Jellyfin, their watch history
   included, with their old username and password, once. Nothing changes on
@@ -176,6 +177,7 @@ first, as the table says.
 | Catalog | The library's index, matched to TMDB by Overfin | Always on |
 | Discovery | Trending, popular and upcoming titles, from TMDB | With a TMDB token, unless the panel shows the library's titles only; kids profiles see what their age allows |
 | Wishlists | Each profile's films and seasons to get, taken in turns account by account | When the operator sends wishes to Overtide, unless the panel shows the library's titles only |
+| History import | People bring their history from another Jellyfin server, once | When the operator names that server (People, Registration) |
 | Leaving soon | A title someone keeps for later or is partway through waits a week before an app (Overtide) removes it; those people see when it leaves, and a Last chance row on Home | With an app that removes titles and asks first |
 
 Everything people see about a title, its text and its images, comes from

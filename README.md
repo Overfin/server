@@ -73,7 +73,8 @@ internet: [how it's built, and why](docs/architecture.md).
 - **A page for every episode**, and what each copy holds: its video, audio
   and subtitle languages.
 - **Recommendations** per profile, **Not interested** to hide a title, a
-  list, favorites, and their language.
+  list, favorites, a history of what each profile watched, and their
+  language.
 - **Your friends' servers' titles** beside yours ([federation](#federation)).
 
 **For you, running it**
@@ -81,7 +82,8 @@ internet: [how it's built, and why](docs/architecture.md).
 - **One compose file** for Overfin, with HTTPS by
   itself when you give it a domain.
 - **A control panel**: people and invitations, what's playing, limits per
-  account, categories (Films, Anime, Kids…), your GPU, your brand.
+  account, categories (Films, Anime, Kids…), your GPU, your brand, and
+  whether the site shows titles you don't have or the library's alone.
 - **Libraries shared with other servers**, paired by hand, with limits per
   pairing ([federation](#federation)).
 - **Bring people over** from another Jellyfin, watch history included.
