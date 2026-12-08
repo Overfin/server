@@ -87,6 +87,18 @@ fi
 
 # The services: started on a first install, restarted on an update.
 install -m 0644 "$here/systemd/overfin-backend.service" "$here/systemd/overfin-gateway.service" "$units/"
+# The GPUs' VAAPI drivers (Intel's, AMD's) are the system's, in a folder
+# that depends on the distribution: ffmpeg is told where.
+drivers=
+for d in /usr/lib64/dri /usr/lib/x86_64-linux-gnu/dri /usr/lib/aarch64-linux-gnu/dri /usr/lib/dri; do
+	if ls "$d"/*_drv_video.so >/dev/null 2>&1; then drivers=$d; break; fi
+done
+dropin=$units/overfin-backend.service.d
+rm -f "$dropin/drivers.conf"
+if [ -n "$drivers" ]; then
+	mkdir -p "$dropin"
+	printf '# Written by install.sh: the system'"'"'s VAAPI drivers.\n[Service]\nEnvironment=LIBVA_DRIVERS_PATH=%s\n' "$drivers" >"$dropin/drivers.conf"
+fi
 systemctl daemon-reload
 systemctl enable overfin-backend.service overfin-gateway.service
 systemctl restart overfin-backend.service overfin-gateway.service
