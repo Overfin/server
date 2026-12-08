@@ -25,9 +25,9 @@
   subtitles, audio tracks, quality choice, seek previews, skipping intros
   and credits (found by Overfin in each video file, recaps too), the
   next episode lined up, and picking up where they left off on any device.
-- **Their language and their look**: each account picks its language among
-  those you offer (the site, titles' names and synopses, emails), and each
-  profile light, dark, or the device's.
+- **Their language**: each account picks its language among those you
+  offer (the site, titles' names and synopses, emails). The site itself is
+  always dark.
 - **A page for every episode**: its picture, rating, guests and crew, the
   episodes before and after, its season's row; and, for films and
   episodes, what each copy holds (its video, audio and subtitle

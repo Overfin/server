@@ -5025,6 +5025,7 @@ components:
         theme:
           type: string
           description: The profile's look; absent, it follows the device.
+            Overfin's own site is always dark and doesn't use it.
           enum: [light, dark]
 
     ProfileCreate:
@@ -5082,7 +5083,7 @@ components:
         theme:
           type: string
           description: The profile's look; empty or absent, it follows the
-            device.
+            device. Overfin's own site is always dark and doesn't use it.
           enum: [light, dark, ""]
 
     ProfileUpdate:
@@ -5150,7 +5151,8 @@ components:
         theme:
           type: string
           description: The profile's look; "" follows the device. Each profile
-            may change its own; only the owner changes another's.
+            may change its own; only the owner changes another's. Overfin's
+            own site is always dark and doesn't use it.
           enum: ["", light, dark]
         pin:
           description: The owner profile's PIN, required when changing the

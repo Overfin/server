@@ -5,7 +5,7 @@ and banner in place of Overfin's: on the site, its sign-in page and its
 emails. A logo or banner you don't upload stays Overfin's. Upload them as PNG or JPEG (not SVG, which emails can't show):
 Overfin keeps them as PNG, no wider than they're shown (a logo 512 pixels,
 a banner 1200); a banner for light pages is optional, for the sign-in page on
-light screens (the site's header is dark on every page). Under your banner,
+light screens (the site itself is always dark). Under your banner,
 the site and emails say "Powered by Overfin", discreetly. The control panel
 stays Overfin's. The same page's **Home page** card chooses whether the
 site's home page also shows titles no library has, to be wished for (off by
