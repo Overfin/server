@@ -291,7 +291,8 @@ provider.
 Libraries from the panel, the GPU chosen from a list and tested on the
 server's own videos, languages per account (texts per language),
 invitation links on the site's own address, one theme for every page with
-light and dark per profile, and the setup wizard.
+light and dark per profile (the site is dark only since 2026-12-08), and
+the setup wizard.
 
 ## Milestone 4: Overfin owns people
 
