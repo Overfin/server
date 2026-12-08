@@ -15,7 +15,7 @@ name: overfin
 services:
   gateway:
     container_name: overfin-gateway
-    image: ${OVERFIN_GATEWAY_IMAGE:-ghcr.io/overfin/overfin-gateway:${OVERFIN_VERSION:-0.13.0}}
+    image: ${OVERFIN_GATEWAY_IMAGE:-ghcr.io/overfin/overfin-gateway:${OVERFIN_VERSION:-0.14.0}}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -49,7 +49,7 @@ services:
 
   backend:
     container_name: overfin-backend
-    image: ${OVERFIN_BACKEND_IMAGE:-ghcr.io/overfin/overfin-backend:${OVERFIN_VERSION:-0.13.0}}
+    image: ${OVERFIN_BACKEND_IMAGE:-ghcr.io/overfin/overfin-backend:${OVERFIN_VERSION:-0.14.0}}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -86,8 +86,7 @@ services:
       # addresses only (your LAN, a VPN).
       - "${OVERFIN_LAN_ADDRESS:-127.0.0.1}:8081:8081"
     # A GPU, then choose it in the control panel (Server, Transcoding).
-    # NVIDIA converts videos and makes previews; Intel or AMD make seek-bar
-    # previews only, for now. Intel or AMD:
+    # NVIDIA, Intel or AMD convert videos and make previews. Intel or AMD:
     # devices:
     #   - /dev/dri:/dev/dri
     # NVIDIA (with the NVIDIA Container Toolkit installed):
