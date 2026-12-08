@@ -133,8 +133,8 @@ type ffmpegDelivery struct {
 // Encoders are what ffmpeg makes on the hardware chosen now.
 func (m *FFmpegMaker) Encoders(ctx context.Context) (Encoders, error) {
 	hw := m.Hardware(ctx)
-	e := Encoders{Video: []string{"h264", "hevc", "av1"}, ToneMapping: true, Hardware: hw.NVIDIA}
-	if hw.NVIDIA {
+	e := Encoders{Video: []string{"h264", "hevc", "av1"}, ToneMapping: true, Hardware: hw.API != ""}
+	if hw.API != "" {
 		e.Video = hw.Encodes
 	}
 	e.Audio = []string{"aac", "ac3", "eac3", "mp3", "opus", "flac"}

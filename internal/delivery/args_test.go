@@ -14,8 +14,47 @@ var (
 	sdr1080 = &wire.VideoStream{Codec: "h264", Width: 1920, Height: 1080}
 	hdr2160 = &wire.VideoStream{Codec: "hevc", Width: 3840, Height: 2160, BitDepth: 10,
 		Colour: &wire.VideoColour{Primaries: intp(9), Transfer: intp(wire.TransferPQ), Matrix: intp(9)}}
-	nvidia = Hardware{NVIDIA: true, Decodes: []string{"h264", "hevc", "hevc10"}}
+	nvidia = Hardware{API: CUDA, Decodes: []string{"h264", "hevc", "hevc10"}}
+	intel  = Hardware{API: VAAPI, Render: "/dev/dri/renderD128", ToneMaps: true, Decodes: []string{"h264", "hevc", "hevc10"}}
 )
+
+// On an Intel or AMD GPU, by VA-API: a picture of a codec it decodes is
+// decoded, filtered and encoded there, HDR10 tone mapped by Intel's
+// video processing; one tone mapped by the processor (HLG, or on AMD) or
+// decoded there is uploaded to the GPU to be encoded.
+func TestArgsVAAPI(t *testing.T) {
+	o := Order{Segments: SegmentsTS, Video: &VideoOrder{Codec: "h264", MaxHeight: 720, MaxBitrate: 3_605_960}}
+	got := argsOf(t, job{Demuxer: "matroska", Order: o, Video: sdr1080, Dir: "/d"}, intel)
+	has(t, got, "-init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -hwaccel vaapi -hwaccel_output_format vaapi -noautorotate -protocol_whitelist",
+		"-codec:v:0 h264_vaapi -rc_mode VBR -b:v 3605960 -maxrate 3605960 -bufsize 7211920 -force_key_frames:0 expr:gte(t,n_forced*6)",
+		"-vf setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709,scale_vaapi=w=-2:h=720:format=nv12 ")
+	tm := Order{Segments: SegmentsTS, Video: &VideoOrder{Codec: "hevc", MaxHeight: 2160, MaxBitrate: 9_203_848, ToneMap: true}}
+	got = argsOf(t, job{Demuxer: "matroska", Order: tm, Video: hdr2160, Dir: "/d"}, intel)
+	has(t, got, "-hwaccel vaapi", "-codec:v:0 hevc_vaapi",
+		"-vf setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709 ")
+	cpuToneMap := func(name string, v *wire.VideoStream, hw Hardware) {
+		got := argsOf(t, job{Demuxer: "matroska", Order: tm, Video: v, Dir: "/d"}, hw)
+		has(t, got, "-init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -protocol_whitelist", "-codec:v:0 hevc_vaapi",
+			"tonemapx=tonemap=bt2390", ",format=nv12,hwupload ")
+		if strings.Contains(got, "-hwaccel") || strings.Contains(got, "tonemap_vaapi") {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	hlg := *hdr2160
+	hlg.Colour = &wire.VideoColour{Primaries: intp(9), Transfer: intp(wire.TransferHLG), Matrix: intp(9)}
+	cpuToneMap("HLG", &hlg, intel)
+	amd := intel
+	amd.ToneMaps = false
+	cpuToneMap("AMD", hdr2160, amd)
+	// HDR kept on AMD: decoded there.
+	keep := Order{Segments: SegmentsTS, Video: &VideoOrder{Codec: "hevc", MaxHeight: 1080, MaxBitrate: 4_000_000}}
+	has(t, argsOf(t, job{Demuxer: "matroska", Order: keep, Video: hdr2160, Dir: "/d"}, amd), "-hwaccel vaapi", "scale_vaapi=w=-2:h=1080:format=nv12")
+	// A copied picture uses no GPU.
+	cp := Order{Segments: SegmentsTS, Video: &VideoOrder{Copy: true}}
+	if got := argsOf(t, job{Demuxer: "matroska", Order: cp, Video: hdr2160, Dir: "/d"}, intel); strings.Contains(got, "vaapi") {
+		t.Errorf("copied: %s", got)
+	}
+}
 
 func argsOf(t *testing.T, j job, hw Hardware) string {
 	t.Helper()

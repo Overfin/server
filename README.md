@@ -6,11 +6,7 @@ Overfin is a complete streaming service you run yourself: sign-in by email,
 profiles, kids limits that hold, wishlists, a fast web app, apps for Android
 and LG TVs, and servers that can share their libraries with each other.
 It reads your files and converts them for each device itself, with
-ffmpeg, on your NVIDIA GPU or the processor.
-
-> **GPUs: NVIDIA only, for now.** Overfin converts video on NVIDIA GPUs
-> and on the processor. Intel and AMD GPUs make seek-bar previews, not
-> conversions.
+ffmpeg, on your NVIDIA, Intel or AMD GPU, or the processor.
 
 **Pair your server with your friends' servers**, and their libraries show
 on your site beside yours, playable with the sign-in your people already

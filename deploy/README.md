@@ -87,8 +87,10 @@ Uncomment the lines for yours under `backend` in `compose.yaml` (Intel or
 AMD: `/dev/dri`; NVIDIA: the `deploy` block, with the NVIDIA Container
 Toolkit installed), run `docker compose up -d`, then choose it in the
 control panel and test it on your own videos. Overfin converts video on
-NVIDIA GPUs and on the processor; Intel and AMD GPUs make seek-bar
-previews only, for now.
+NVIDIA GPUs (CUDA), on Intel and AMD GPUs (VA-API) and on the processor.
+Intel GPUs tone map HDR10 themselves; AMD's driver can't, so an HDR
+video made SDR on an AMD GPU is tone mapped by the processor and encoded
+on the GPU.
 
 ## A gateway on another machine
 

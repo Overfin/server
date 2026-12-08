@@ -1128,25 +1128,30 @@ func ffmpegPath() string { return os.Getenv("OVERFIN_FFMPEG") }
 // control panel names (hardwareOf).
 func hardware(db *store.Store) func(ctx context.Context) delivery.Hardware {
 	return func(ctx context.Context) delivery.Hardware {
-		family, _, err := db.Transcoding(ctx)
+		family, device, err := db.Transcoding(ctx)
 		if err != nil {
 			return delivery.Hardware{}
 		}
 		f, _ := gpu.Find(family)
-		return hardwareOf(f)
+		return hardwareOf(f, device)
 	}
 }
 
-// hardwareOf is where Overfin's ffmpeg converts pictures on family f:
-// an NVIDIA GPU (NVENC), else the processor (the transcoder plan: NVIDIA
-// and the processor first).
-func hardwareOf(f gpu.Family) delivery.Hardware {
-	if f.Mode != "nvenc" {
+// hardwareOf is where Overfin's ffmpeg converts pictures on family f, at
+// its render device for Intel and AMD: an NVIDIA GPU by CUDA, an Intel or
+// AMD one by VA-API, else the processor.
+func hardwareOf(f gpu.Family, device string) delivery.Hardware {
+	var hw delivery.Hardware
+	switch {
+	case f.Mode == "nvenc":
+		hw = delivery.Hardware{API: delivery.CUDA}
+	case (f.Mode == "qsv" || f.Mode == "vaapi") && strings.HasPrefix(device, "/dev/dri/renderD"):
+		hw = delivery.Hardware{API: delivery.VAAPI, Render: device, ToneMaps: f.Vendor == "Intel"}
+	default:
 		return delivery.Hardware{}
 	}
 	tokens := map[gpu.Codec]string{gpu.H264: "h264", gpu.HEVC: "hevc", gpu.HEVC10: "hevc10", gpu.VP9: "vp9", gpu.VP910: "vp910",
 		gpu.AV1: "av1", gpu.MPEG2: "mpeg2video", gpu.VC1: "vc1"}
-	hw := delivery.Hardware{NVIDIA: true}
 	for _, c := range f.Decodes {
 		if t := tokens[c]; t != "" && !slices.Contains(hw.Decodes, t) {
 			hw.Decodes = append(hw.Decodes, t)
@@ -1156,6 +1161,10 @@ func hardwareOf(f gpu.Family) delivery.Hardware {
 		if t := tokens[c]; (t == "h264" || t == "hevc" || t == "av1") && !slices.Contains(hw.Encodes, t) {
 			hw.Encodes = append(hw.Encodes, t)
 		}
+	}
+	if len(hw.Encodes) == 0 {
+		// A GPU with no encoder (AMD's Navi 24): the processor converts.
+		return delivery.Hardware{}
 	}
 	return hw
 }

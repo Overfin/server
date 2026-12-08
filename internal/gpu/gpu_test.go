@@ -39,7 +39,12 @@ func TestKind(t *testing.T) {
 	if f, _ := Find("nvidia-pascal"); !f.Converts() {
 		t.Error("pascal doesn't convert")
 	}
-	if f, _ := Find("intel-arc"); f.Converts() {
-		t.Error("arc converts")
+	for _, id := range []string{"intel-arc", "amd-vcn4", Software} {
+		if f, _ := Find(id); id != Software && !f.Converts() {
+			t.Errorf("%s doesn't convert", id)
+		}
+	}
+	if f, _ := Find("rockchip-rk3588"); f.Converts() {
+		t.Error("rk3588 converts")
 	}
 }

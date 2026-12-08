@@ -584,7 +584,7 @@ func (g *gateway) TestTranscoding(ctx context.Context, family, device string) er
 		return admin.Problem("Overfin doesn't know that GPU.")
 	}
 	if !f.Converts() {
-		return admin.Problem("Overfin converts video on NVIDIA GPUs and on the processor for now: this GPU makes seek-bar previews only.")
+		return admin.Problem("Overfin converts video on NVIDIA, Intel and AMD GPUs and on the processor for now: this GPU makes seek-bar previews only.")
 	}
 	if g.sh.maker == nil {
 		return admin.Problem("Overfin converts no video here: its image's ffmpeg isn't there.")
@@ -621,7 +621,7 @@ func (g *gateway) testGPU(ctx context.Context, f gpu.Family, progress func(admin
 	}
 	state.Total = len(copies)
 	progress(state)
-	hw := hardwareOf(f)
+	hw := hardwareOf(f, state.Device)
 	for _, c := range copies {
 		r := gpu.Result{Kind: gpu.Kind(c.Facts.Video)}
 		name, took, reason, err := g.sh.maker.Try(ctx, c, hw)

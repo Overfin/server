@@ -21,9 +21,11 @@ type Problem string
 func (p Problem) Error() string { return string(p) }
 
 // Converts says whether Overfin's ffmpeg converts video on family f:
-// NVIDIA's GPUs and the processor (the transcoder plan: those first).
-// The others make seek-bar previews only.
-func (f Family) Converts() bool { return f.ID == Software || f.Mode == "nvenc" }
+// NVIDIA's, Intel's and AMD's GPUs and the processor. The others make
+// seek-bar previews only.
+func (f Family) Converts() bool {
+	return f.ID == Software || f.Mode == "nvenc" || f.Mode == "qsv" || f.Mode == "vaapi"
+}
 
 // Kind names a picture's format for people.
 func Kind(v *wire.VideoStream) string {

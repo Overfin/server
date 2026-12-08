@@ -15,13 +15,24 @@ import (
 // restart (a seek) cuts where the first run would have.
 const SegmentSeconds = 6
 
-// Hardware is where Overfin's ffmpeg converts video: on an NVIDIA GPU
-// (CUDA decoding where the GPU decodes the codec, NVENC encoding), else
-// on the processor.
+// The GPU APIs Overfin's ffmpeg converts video with.
+const (
+	CUDA  = "cuda"  // NVIDIA: CUDA decoding and filters, NVENC encoding
+	VAAPI = "vaapi" // Intel and AMD: VA-API decoding, filters and encoding
+)
+
+// Hardware is where Overfin's ffmpeg converts video: on a GPU (decoding
+// there where it decodes the codec), else on the processor (API "").
 type Hardware struct {
-	NVIDIA bool
+	API string
 	// Device is the CUDA device's index.
 	Device int
+	// Render is VA-API's render device (/dev/dri/renderD…).
+	Render string
+	// ToneMaps says the VA-API GPU tone maps HDR10 (Intel's video
+	// processing; AMD's driver has none): else an HDR picture to tone map
+	// is decoded and tone mapped on the processor, encoded on the GPU.
+	ToneMaps bool
 	// Decodes and Encodes are the codecs (registry tokens) the GPU
 	// decodes and encodes.
 	Decodes, Encodes []string
@@ -30,7 +41,7 @@ type Hardware struct {
 // decodes says whether the GPU decodes a picture: its codec, and for HEVC
 // and VP9 deeper than 8 bits, their 10-bit decoder ("hevc10", "vp910").
 func (h Hardware) decodes(v *wire.VideoStream) bool {
-	if !h.NVIDIA || v == nil {
+	if h.API == "" || v == nil {
 		return false
 	}
 	codec := v.Codec
@@ -114,6 +125,11 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 		return nil, errArgs
 	}
 	gpuDecode := convert && hw.decodes(j.Video)
+	if gpuDecode && hw.API == VAAPI && o.Video.ToneMap && hdr(j.Video) && (!hw.ToneMaps || !pq(j.Video)) {
+		// VA-API tone maps HDR10 on Intel only: anything else is tone
+		// mapped by the processor, so decoded there.
+		gpuDecode = false
+	}
 	a := []string{"-hide_banner", "-nostdin", "-loglevel", "warning", "-analyzeduration", "200M", "-probesize", "1G"}
 	copyMKV := o.Video != nil && o.Video.Copy && o.Segments == SegmentsMP4 && j.Demuxer == "matroska"
 	if seek := max(j.SeekSeconds, j.StartSeconds); seek > 0 || copyMKV {
@@ -131,9 +147,17 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 			a = append(a, "-noaccurate_seek")
 		}
 	}
-	if gpuDecode {
+	switch {
+	case gpuDecode && hw.API == CUDA:
 		a = append(a, "-init_hw_device", "cuda=cu:"+strconv.Itoa(hw.Device), "-filter_hw_device", "cu",
 			"-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-noautorotate", "-hwaccel_flags", "+unsafe_output", "-threads", "1")
+	case convert && hw.API == VAAPI:
+		// The device for the encoder too: a picture decoded on the
+		// processor is uploaded to it.
+		a = append(a, "-init_hw_device", "vaapi=va:"+hw.Render, "-filter_hw_device", "va")
+		if gpuDecode {
+			a = append(a, "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi", "-noautorotate")
+		}
 	}
 	if j.Demuxer == "avi" && o.Video != nil && o.Video.Copy {
 		// AVI keeps no picture's time but its place: ffmpeg gives a
@@ -262,13 +286,22 @@ func videoArgs(j job, hw Hardware, gpuDecode bool) ([]string, error) {
 	buf := strconv.Itoa(v.MaxBitrate * 2)
 	keys := []string{"-force_key_frames:0", "expr:gte(t,n_forced*" + strconv.Itoa(SegmentSeconds) + ")"}
 	var a []string
-	if hw.NVIDIA {
+	switch hw.API {
+	case CUDA:
 		enc := map[string]string{"h264": "h264_nvenc", "hevc": "hevc_nvenc", "av1": "av1_nvenc"}[v.Codec]
 		if enc == "" {
 			return nil, errArgs
 		}
 		a = append(a, "-codec:v:0", enc, "-preset", "p1", "-b:v", rate, "-maxrate", rate, "-bufsize", buf, "-forced-idr", "1")
-	} else {
+	case VAAPI:
+		enc := map[string]string{"h264": "h264_vaapi", "hevc": "hevc_vaapi", "av1": "av1_vaapi"}[v.Codec]
+		if enc == "" {
+			return nil, errArgs
+		}
+		// A frame forced to a keyframe is an IDR frame to VA-API's
+		// encoders.
+		a = append(a, "-codec:v:0", enc, "-rc_mode", "VBR", "-b:v", rate, "-maxrate", rate, "-bufsize", buf)
+	default:
 		switch v.Codec {
 		case "h264":
 			a = append(a, "-codec:v:0", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", rate, "-bufsize", buf,
@@ -289,6 +322,17 @@ func videoArgs(j job, hw Hardware, gpuDecode bool) ([]string, error) {
 	toneMap := v.ToneMap && hdr(j.Video)
 	var f []string
 	switch {
+	case gpuDecode && hw.API == VAAPI:
+		if toneMap {
+			f = append(f, hdrParams(j.Video), "tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709")
+		} else {
+			f = append(f, sdrParams(j.Video))
+		}
+		if scaled {
+			f = append(f, "scale_vaapi=w=-2:h="+strconv.Itoa(h)+":format=nv12")
+		} else if !toneMap {
+			f = append(f, "scale_vaapi=format=nv12")
+		}
 	case gpuDecode:
 		if toneMap {
 			f = append(f, hdrParams(j.Video),
@@ -310,9 +354,18 @@ func videoArgs(j job, hw Hardware, gpuDecode bool) ([]string, error) {
 		if scaled {
 			f = append(f, "scale=w=-2:h="+strconv.Itoa(h))
 		}
-		f = append(f, "format=yuv420p")
+		if hw.API == VAAPI {
+			f = append(f, "format=nv12", "hwupload")
+		} else {
+			f = append(f, "format=yuv420p")
+		}
 	}
 	return append(a, "-vf", strings.Join(f, ",")), nil
+}
+
+// pq says a picture is HDR10's (PQ), the HDR VA-API tone maps.
+func pq(v *wire.VideoStream) bool {
+	return v != nil && v.Colour != nil && v.Colour.Transfer != nil && *v.Colour.Transfer == wire.TransferPQ
 }
 
 // hdrParams labels an HDR picture for the GPU's tone mapping: BT.2020,

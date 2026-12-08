@@ -71,8 +71,7 @@
 **For you, running it**
 
 - **Overfin in one compose file**, converting video itself with ffmpeg,
-  on an NVIDIA GPU or the processor (Intel and AMD GPUs make seek-bar
-  previews only, for now). HTTPS
+  on an NVIDIA, Intel or AMD GPU, or the processor. HTTPS
   by itself (Let's Encrypt) when you give it a domain, behind your own
   reverse proxy, or plain http on a LAN. The LAN keeps a site of its own
   when the internet is down, and a second gateway can face the internet
