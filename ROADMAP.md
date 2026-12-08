@@ -822,6 +822,18 @@ nothing beyond what that needs.
   an app of its own, since webOS's browser keeps the remote's arrows for its
   cursor; Android's pages and looks, with its list of servers); Tizen still
   to come, as an app of its own.
+- **A desktop app**, Linux first, then Windows: a web view around a
+  server's site, like the Android and webOS apps (the same server list and
+  screens, drawn natively, and a launcher per server with its logo), with
+  libmpv playing the video under the page through the SDK's
+  `OverfinNative`, as on Android. On Linux, GTK 4 and WebKitGTK, packaged
+  as .deb and .rpm for current Debian, Ubuntu and Fedora releases, in apt
+  and dnf repositories of its own; on Windows, WebView2 and an installer.
+  x86-64 first, ARM64 later. Built for Linux on 2026-12-07
+  ([Overfin for desktop](https://github.com/overfin/desktop)), not released
+  yet: playback still stutters on a laptop. The site makes room for its
+  title bar and tells it when the player's controls show (overfin-web
+  v0.99.72, the SDK's `nativeControls`).
 - **A lightweight desktop app**, later, maybe: Overfin's screens drawn
   natively (Qt's QML) around mpv, with no web engine, for far less memory
   than a web view needs. It would show only Overfin's own screens, not a
