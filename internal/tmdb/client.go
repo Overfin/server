@@ -607,6 +607,8 @@ type rawDetails struct {
 			Character   string `json:"character"`
 			ProfilePath string `json:"profile_path"`
 		} `json:"cast"`
+		// A film's crew: who directed and wrote it.
+		Crew []rawEpPerson `json:"crew"`
 	} `json:"credits"`
 	Seasons []struct {
 		SeasonNumber int    `json:"season_number"`

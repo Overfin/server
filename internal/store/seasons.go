@@ -29,6 +29,27 @@ type TitleDetails struct {
 	// Similar are the TMDB IDs of the titles of its kind TMDB recommends
 	// with it, best first.
 	Similar []string `json:"similar,omitempty"`
+	// Crew are who directed and wrote a film, or created a series
+	// (Character holds "Director", "Writer" or "Creator").
+	Crew []CastMember `json:"crew,omitempty"`
+	// ReleaseDate is a film's release or a series' first air date, and
+	// LastAirDate a series' last episode's (YYYY-MM-DD, or "").
+	ReleaseDate string `json:"releaseDate,omitempty"`
+	LastAirDate string `json:"lastAirDate,omitempty"`
+	// Studios made it; Networks air a series; Countries are where it
+	// comes from (ISO 3166-1 alpha-2).
+	Studios   []string `json:"studios,omitempty"`
+	Networks  []string `json:"networks,omitempty"`
+	Countries []string `json:"countries,omitempty"`
+	// Status is a series' state (running, ended, canceled, planned);
+	// SeasonCount and EpisodeCount, its size as TMDB counts it.
+	Status       string `json:"status,omitempty"`
+	SeasonCount  int    `json:"seasonCount,omitempty"`
+	EpisodeCount int    `json:"episodeCount,omitempty"`
+	// IMDb is its IMDb ID ("tt0133093"), "" when TMDB gives none;
+	// Trailer, its trailer on YouTube or Vimeo, as a link.
+	IMDb    string `json:"imdb,omitempty"`
+	Trailer string `json:"trailer,omitempty"`
 }
 
 // CastMember is someone in a title's cast.

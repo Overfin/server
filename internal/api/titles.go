@@ -77,8 +77,9 @@ type titleDetail struct {
 	// NotInterested says the profile said it isn't interested in this film
 	// or series: its recommendations leave it out.
 	NotInterested bool `json:"notInterested,omitempty"`
-	// Crew are who directed and wrote an episode (Character holds
-	// "Director" or "Writer"); its guest stars are in Cast.
+	// Crew are who directed and wrote a film or an episode, or created a
+	// series (Character holds "Director", "Writer" or "Creator"); an
+	// episode's guest stars are in Cast.
 	Crew []titleCast `json:"crew,omitempty"`
 	// Copies are a film's or an episode's copies the profile may see,
 	// MSFP's copy objects as they are, in Overfin's order (copies.go);
@@ -101,6 +102,22 @@ type titleDetail struct {
 	// among the titles of its kind the profile may see (1 the most
 	// valued); absent when it has none.
 	Rank *int `json:"rank,omitempty"`
+	// A film's or a series' facts, from TMDB (makers.go): its name in its
+	// own language and that language (ISO 639-1), its release date and a
+	// series' last air date, studios, networks, countries (ISO 3166-1),
+	// a series' state and size, its IMDb ID and its trailer's link.
+	OriginalName     string   `json:"originalName,omitempty"`
+	OriginalLanguage string   `json:"originalLanguage,omitempty"`
+	ReleaseDate      string   `json:"releaseDate,omitempty"`
+	LastAirDate      string   `json:"lastAirDate,omitempty"`
+	Studios          []string `json:"studios,omitempty"`
+	Networks         []string `json:"networks,omitempty"`
+	Countries        []string `json:"countries,omitempty"`
+	Status           string   `json:"status,omitempty"`
+	SeasonTotal      int      `json:"seasonTotal,omitempty"`
+	EpisodeTotal     int      `json:"episodeTotal,omitempty"`
+	IMDb             string   `json:"imdb,omitempty"`
+	Trailer          string   `json:"trailer,omitempty"`
 }
 
 // collectionRef names a collection.
@@ -472,7 +489,12 @@ func (l Library) title(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for _, c := range t.Crew {
+	crew := t.Crew
+	if ref.Kind == "movie" || ref.Kind == "series" {
+		crew = t.Details.Crew
+		makers(&out, t.Details)
+	}
+	for _, c := range crew {
 		tc := titleCast{Name: c.Name, Character: c.Character}
 		if c.TMDB != "" {
 			tc.ID = personID(c.TMDB)

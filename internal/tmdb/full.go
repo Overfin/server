@@ -62,6 +62,24 @@ type Full struct {
 	// Keywords are TMDB's words for what it's about ("anime",
 	// "christmas", "based on novel"), each once.
 	Keywords []string
+	// Crew are who directed and wrote a film, or created a series, the
+	// job as Character: "Director", "Writer" or "Creator".
+	Crew []Person
+	// Studios are the companies that made it; Networks, the TV networks
+	// that air a series; Countries, where it comes from (ISO 3166-1
+	// alpha-2: a film's production countries, a series' origin).
+	Studios, Networks, Countries []string
+	// Status is a series' state: "running", "ended", "canceled" or
+	// "planned"; "" for a film, or when TMDB doesn't say.
+	Status string
+	// SeasonCount and EpisodeCount are a series' seasons and episodes as
+	// TMDB counts them (specials aside); LastAirDate, its last episode's
+	// air date (YYYY-MM-DD, "" when none).
+	SeasonCount, EpisodeCount int
+	LastAirDate               string
+	// Trailer is its trailer on YouTube or Vimeo, as a link, in the
+	// language asked first; "" when TMDB lists none.
+	Trailer string
 }
 
 // maxNames caps how many other names a title keeps; maxKeywords, how many
@@ -81,12 +99,31 @@ func (c *Client) Title(ctx context.Context, kind string, tmdbID int) (*Full, err
 	lang := c.language()
 	var raw struct {
 		rawDetails
-		Runtime        int     `json:"runtime"`
-		EpisodeRunTime []int   `json:"episode_run_time"`
-		Tagline        string  `json:"tagline"`
-		VoteAverage    float64 `json:"vote_average"`
-		VoteCount      int     `json:"vote_count"`
-		Popularity     float64 `json:"popularity"`
+		Runtime        int   `json:"runtime"`
+		EpisodeRunTime []int `json:"episode_run_time"`
+		// Who made it, where, and a series' state and size.
+		CreatedBy           []rawEpPerson `json:"created_by"`
+		ProductionCompanies []struct {
+			Name string `json:"name"`
+		} `json:"production_companies"`
+		Networks []struct {
+			Name string `json:"name"`
+		} `json:"networks"`
+		ProductionCountries []struct {
+			Code string `json:"iso_3166_1"`
+		} `json:"production_countries"`
+		OriginCountry    []string `json:"origin_country"`
+		Status           string   `json:"status"`
+		NumberOfSeasons  int      `json:"number_of_seasons"`
+		NumberOfEpisodes int      `json:"number_of_episodes"`
+		LastAirDate      string   `json:"last_air_date"`
+		Videos           struct {
+			Results []rawVideo `json:"results"`
+		} `json:"videos"`
+		Tagline     string  `json:"tagline"`
+		VoteAverage float64 `json:"vote_average"`
+		VoteCount   int     `json:"vote_count"`
+		Popularity  float64 `json:"popularity"`
 		// A series' cast over all its seasons (credits has its latest
 		// season's only).
 		AggregateCredits struct {
@@ -136,11 +173,12 @@ func (c *Client) Title(ctx context.Context, kind string, tmdbID int) (*Full, err
 		} `json:"translations"`
 	}
 	// The certifications and release dates come along: one request.
-	extra := "credits,images,alternative_titles,translations,release_dates,external_ids,recommendations,keywords"
+	extra := "credits,images,alternative_titles,translations,release_dates,external_ids,recommendations,keywords,videos"
 	if kind == "series" {
-		extra = "aggregate_credits,images,alternative_titles,translations,content_ratings,external_ids,recommendations,keywords"
+		extra = "aggregate_credits,images,alternative_titles,translations,content_ratings,external_ids,recommendations,keywords,videos"
 	}
-	q := c.withLanguage(url.Values{"append_to_response": {extra}, "include_image_language": {c.imageLanguages(lang, true)}})
+	q := c.withLanguage(url.Values{"append_to_response": {extra}, "include_image_language": {c.imageLanguages(lang, true)},
+		"include_video_language": {c.imageLanguages(lang, true)}})
 	path := "/" + k + "/" + strconv.Itoa(tmdbID)
 	if err := c.get(ctx, path, q, &raw); err != nil {
 		return nil, err
@@ -249,6 +287,40 @@ func (c *Client) Title(ctx context.Context, kind string, tmdbID int) (*Full, err
 			out.Keywords = append(out.Keywords, name)
 		}
 	}
+	out.Crew = people(raw.Credits.Crew, true)
+	for _, p := range people(raw.CreatedBy, false) {
+		p.Character = "Creator"
+		out.Crew = append(out.Crew, p)
+	}
+	for _, co := range raw.ProductionCompanies {
+		out.Studios = addName(out.Studios, co.Name)
+	}
+	for _, n := range raw.Networks {
+		out.Networks = addName(out.Networks, n.Name)
+	}
+	countries := raw.OriginCountry
+	if kind == "movie" {
+		countries = nil
+		for _, pc := range raw.ProductionCountries {
+			countries = append(countries, pc.Code)
+		}
+	}
+	for _, cc := range countries {
+		if countryCode.MatchString(cc) && !slices.Contains(out.Countries, cc) && len(out.Countries) < maxMakers {
+			out.Countries = append(out.Countries, cc)
+		}
+	}
+	if kind == "series" {
+		out.Status = seriesStatus(raw.Status)
+		if raw.NumberOfSeasons > 0 && raw.NumberOfSeasons < 10_000 {
+			out.SeasonCount = raw.NumberOfSeasons
+		}
+		if raw.NumberOfEpisodes > 0 && raw.NumberOfEpisodes < 1_000_000 {
+			out.EpisodeCount = raw.NumberOfEpisodes
+		}
+		out.LastAirDate = date(raw.LastAirDate)
+	}
+	out.Trailer = trailer(raw.Videos.Results, lang)
 	// The poster TMDB picks for the language, else the best one listed.
 	out.Artwork = Artwork{Poster: t.Poster, Backdrop: t.Backdrop, Logo: pickLogo(raw.Images.Logos, lang, c.languages()...)}
 	out.Artwork.Textless = pickTextless(raw.Images.Posters)
@@ -817,4 +889,93 @@ func (c *Client) Search(ctx context.Context, query string) ([]Title, []PersonHit
 		}
 	}
 	return titles, people, nil
+}
+
+// maxMakers caps how many studios, networks and countries a title keeps.
+const maxMakers = 8
+
+// countryCode is what an ISO 3166-1 alpha-2 code looks like.
+var countryCode = regexp.MustCompile(`^[A-Z]{2}$`)
+
+// addName adds a company's or a network's name, in plain text, once.
+func addName(names []string, name string) []string {
+	name = textclean.Plain(name, 200)
+	if name == "" || slices.Contains(names, name) || len(names) == maxMakers {
+		return names
+	}
+	return append(names, name)
+}
+
+// seriesStatus is TMDB's state of a series, in Overfin's words.
+func seriesStatus(s string) string {
+	switch s {
+	case "Returning Series", "In Production":
+		return "running"
+	case "Ended":
+		return "ended"
+	case "Canceled":
+		return "canceled"
+	case "Planned", "Pilot":
+		return "planned"
+	}
+	return ""
+}
+
+// rawVideo is one of a title's videos, as TMDB lists them.
+type rawVideo struct {
+	Language string `json:"iso_639_1"`
+	Key      string `json:"key"`
+	Site     string `json:"site"`
+	Type     string `json:"type"`
+	Official bool   `json:"official"`
+}
+
+// youTubeKey and vimeoKey are what their videos' IDs look like.
+var (
+	youTubeKey = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
+	vimeoKey   = regexp.MustCompile(`^[0-9]{1,12}$`)
+)
+
+// trailer picks a title's trailer, as a link: one in the language asked
+// first, then in English, then in any; at each, a trailer before a teaser,
+// an official one first; "" when there's none on YouTube or Vimeo.
+func trailer(videos []rawVideo, lang string) string {
+	lang, _, _ = strings.Cut(lang, "-")
+	if lang == "" {
+		lang = "en"
+	}
+	best, bestRank := "", -1
+	for _, v := range videos {
+		var link string
+		switch {
+		case v.Site == "YouTube" && youTubeKey.MatchString(v.Key):
+			link = "https://www.youtube.com/watch?v=" + v.Key
+		case v.Site == "Vimeo" && vimeoKey.MatchString(v.Key):
+			link = "https://vimeo.com/" + v.Key
+		default:
+			continue
+		}
+		rank := 0
+		switch v.Type {
+		case "Trailer":
+			rank += 4
+		case "Teaser":
+			rank += 2
+		default:
+			continue
+		}
+		switch v.Language {
+		case lang:
+			rank += 16
+		case "en":
+			rank += 8
+		}
+		if v.Official {
+			rank++
+		}
+		if rank > bestRank {
+			best, bestRank = link, rank
+		}
+	}
+	return best
 }

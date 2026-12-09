@@ -5457,12 +5457,68 @@ components:
         - $ref: "#/components/schemas/TitleSummary"
         - type: object
           properties:
+            originalName:
+              type: string
+              description: A film's or a series' name in its own language. Since 0.16.
+            originalLanguage:
+              type: string
+              description: That language, ISO 639-1. Since 0.16.
+            releaseDate:
+              type: string
+              format: date
+              description: A film's release or a series' first air date. Since 0.16.
+            lastAirDate:
+              type: string
+              format: date
+              description: A series' last episode's air date. Since 0.16.
+            studios:
+              type: array
+              description: The companies that made a film or a series. Since 0.16.
+              items:
+                type: string
+            networks:
+              type: array
+              description: The TV networks that air a series. Since 0.16.
+              items:
+                type: string
+            countries:
+              type: array
+              description: >-
+                Where a film or a series comes from, ISO 3166-1 alpha-2 (a
+                film's production countries, a series' origin). Since 0.16.
+              items:
+                type: string
+            status:
+              type: string
+              enum: [running, ended, canceled, planned]
+              description: A series' state. Since 0.16.
+            seasonTotal:
+              type: integer
+              description: >-
+                A series' seasons as TMDB counts them, specials aside, those
+                no library has included. Since 0.16.
+            episodeTotal:
+              type: integer
+              description: >-
+                A series' episodes as TMDB counts them, specials aside, those
+                no library has included (episodeCount counts those here and
+                those aired). Since 0.16.
+            imdb:
+              type: string
+              description: A film's or a series' IMDb ID, such as tt0133093. Since 0.16.
+            trailer:
+              type: string
+              format: uri
+              description: >-
+                A film's or a series' trailer, a link to YouTube or Vimeo:
+                the site only links to it, it never plays it. Since 0.16.
             crew:
               type: array
               description: >-
-                Who directed and wrote an episode, its job as `character`
-                ("Director" or "Writer"); its guest stars are in `cast`. Since
-                0.9.
+                Who directed and wrote a film or an episode, or created a
+                series, the job as `character` ("Director", "Writer" or
+                "Creator"); an episode's guest stars are in `cast`. Since
+                0.9 for an episode, 0.16 for a film or a series.
               items:
                 type: object
                 required: [name]

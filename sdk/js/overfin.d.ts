@@ -374,8 +374,26 @@ export interface TitleSource {
 
 /** A title's page: a series with its seasons, a season with its episodes. */
 export interface Title extends TitleSummary {
-  /** Who directed and wrote an episode, the job as character ("Director", "Writer"); its guest stars are in cast (since 0.9). */
+  /** Who directed and wrote a film or an episode, or created a series, the job as character ("Director", "Writer", "Creator"); an episode's guest stars are in cast (since 0.9 for an episode, 0.16 for a film or a series). */
   crew?: { id?: string; name: string; character?: string; image?: ImageRef }[];
+  /** A film's or a series' name in its own language, and that language, ISO 639-1 (since 0.16). */
+  originalName?: string;
+  originalLanguage?: string;
+  /** A film's release or a series' first air date, and a series' last episode's, YYYY-MM-DD (since 0.16). */
+  releaseDate?: string;
+  lastAirDate?: string;
+  /** The companies that made it, the TV networks that air a series, and where it comes from, ISO 3166-1 alpha-2 (since 0.16). */
+  studios?: string[];
+  networks?: string[];
+  countries?: string[];
+  /** A series' state, and its seasons and episodes as TMDB counts them, specials aside, those no library has included (since 0.16). */
+  status?: 'running' | 'ended' | 'canceled' | 'planned';
+  seasonTotal?: number;
+  episodeTotal?: number;
+  /** Its IMDb ID, such as tt0133093 (since 0.16). */
+  imdb?: string;
+  /** Its trailer, a link to YouTube or Vimeo: to link to, never to play on the page (since 0.16). */
+  trailer?: string;
   /**
    * A film's or an episode's copies the profile may see, MSFP's copy
    * objects as they are, the server's own first: facts only, labels built

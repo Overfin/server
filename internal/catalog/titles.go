@@ -386,9 +386,19 @@ func (a *Titles) page(ctx context.Context, src TitleSource, kind string, id int,
 		return nil, err
 	}
 	det := store.TitleDetails{Genres: full.Genres, Runtime: full.Runtime, Tagline: full.Tagline,
-		OriginalName: full.OriginalName, Language: full.Language, Names: full.Names}
+		OriginalName: full.OriginalName, Language: full.Language, Names: full.Names,
+		ReleaseDate: full.ReleaseDate, LastAirDate: full.LastAirDate, Studios: full.Studios, Networks: full.Networks,
+		Countries: full.Countries, Status: full.Status, SeasonCount: full.SeasonCount, EpisodeCount: full.EpisodeCount,
+		IMDb: full.IMDb, Trailer: full.Trailer}
 	if full.TVDB > 0 {
 		det.TVDB = strconv.Itoa(full.TVDB)
+	}
+	for _, c := range full.Crew {
+		cm := store.CastMember{Name: c.Name, Character: c.Character, Profile: c.Profile}
+		if c.ID > 0 {
+			cm.TMDB = strconv.Itoa(c.ID)
+		}
+		det.Crew = append(det.Crew, cm)
 	}
 	for _, c := range full.Cast {
 		cm := store.CastMember{Name: c.Name, Character: c.Character, Profile: c.Profile}
