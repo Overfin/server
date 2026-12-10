@@ -758,7 +758,10 @@ func (c *Config) validate() error {
 		add("site.csp must be a single line, 1 to 2048 characters")
 	}
 	if s := c.Site.URL; s != "" {
+		// The scheme as written, in lower case: what's served reads it so
+		// (HTTPS cookies, HSTS), and "HTTPS://" would turn them off.
 		if u, err := url.Parse(s); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
+			!strings.HasPrefix(s, u.Scheme+"://") ||
 			u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
 			add("site.url must be the site's address alone, e.g. \"https://media.example.org\"")
 		}
@@ -768,7 +771,7 @@ func (c *Config) validate() error {
 		if !domainPattern.MatchString(h.Domain) || len(h.Domain) > 253 {
 			add("https.domain must be a domain name, e.g. \"media.example.org\", got %q", h.Domain)
 		}
-		if u, err := url.Parse(c.Site.URL); err == nil && u.Host != h.Domain {
+		if u, err := url.Parse(c.Site.URL); err == nil && (u.Scheme != "https" || u.Host != h.Domain) {
 			add("site.url must be https://%s, the domain the gateway serves HTTPS for", h.Domain)
 		}
 	}

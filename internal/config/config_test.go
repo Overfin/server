@@ -462,6 +462,7 @@ username = "media@example.org"
 		"[mail]\nhost = \"smtp.example.org\"\nfrom = \"a@example.org\"\ntls = \"none\"\nusername = \"a\"\n": "needs TLS",
 		"[mail]\nfrom = \"a@example.org\"\n":                                                                "mail.host is required",
 		"[site]\nurl = \"https://media.example.org/movies\"\n":                                              "site.url",
+		"[site]\nurl = \"HTTPS://media.example.org\"\n":                                                     "site.url",
 		"[oidc]\nissuer = \"https://auth.example.org\"\n":                                                   "[oidc] is for",
 	} {
 		_, err := Load(writeFile(t, file), env(vars))
@@ -489,6 +490,7 @@ func TestNoFileAndHTTPS(t *testing.T) {
 		"[https]\ndomain = \"localhost\"\n":                                                      "https.domain",
 		"[https]\ndomain = \"media.example.org\"\nemail = \"x\"\n":                               "unknown keys",
 		"[site]\nurl = \"https://other.example.org\"\n[https]\ndomain = \"media.example.org\"\n": "site.url must be https://media.example.org",
+		"[site]\nurl = \"http://media.example.org\"\n[https]\ndomain = \"media.example.org\"\n":  "site.url must be https://media.example.org",
 	} {
 		_, err := Load(writeFile(t, file), env(vars))
 		if err == nil || !strings.Contains(err.Error(), want) {
