@@ -64,7 +64,10 @@ func (s *Source) Details(ctx context.Context, kind rtmdb.Kind, id int) (*rtmdb.D
 	if !ok {
 		// Under the builder's lock: a title TMDB doesn't know isn't
 		// retired from here (that matches again, through the same lock).
-		if err := s.Fetch.FetchTitle(catalog.Matching(ctx), k, key); errors.Is(err, tmdb.ErrNotFound) {
+		// One it answers unusably (another ID, no name) can't be matched
+		// to either: the match goes on without it (a hint dropped, the
+		// name searched), rather than failing the folder on every pass.
+		if err := s.Fetch.FetchTitle(catalog.Matching(ctx), k, key); errors.Is(err, tmdb.ErrNotFound) || errors.Is(err, tmdb.ErrUnusable) {
 			return nil, rtmdb.ErrNotFound
 		} else if err != nil {
 			return nil, err
