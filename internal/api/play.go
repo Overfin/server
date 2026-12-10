@@ -239,7 +239,7 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 			out.Next = next
 		}
 	}
-	s.View = out
+	pb.Tickets.SetView(s, out)
 	pb.Tickets.Describe(s, describe(out.Title))
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -286,7 +286,7 @@ func (pb Playback) playPeerCopy(w http.ResponseWriter, r *http.Request, caller *
 			}
 		}
 	}
-	s.View = out
+	pb.Tickets.SetView(s, out)
 	pb.Tickets.Describe(s, describe(out.Title))
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)

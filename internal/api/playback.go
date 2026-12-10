@@ -362,7 +362,7 @@ func (pb Playback) current(w http.ResponseWriter, r *http.Request) {
 
 func (pb Playback) writeView(w http.ResponseWriter, s *playback.Stream) {
 	position := pb.Tickets.Snapshot(s).PositionTicks / 10_000
-	switch view := s.View.(type) {
+	switch view := pb.Tickets.ViewOf(s).(type) {
 	case playJSON:
 		view.PositionMs = position
 		writeOK(w, view)

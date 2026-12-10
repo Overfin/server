@@ -684,6 +684,20 @@ func (t *Tickets) Live(now time.Time) []Live {
 	return out
 }
 
+// SetView keeps what was answered of s, for restoring it (ViewOf).
+func (t *Tickets) SetView(s *Stream, view any) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s.View = view
+}
+
+// ViewOf is what SetView kept of s: nil until its start was answered.
+func (t *Tickets) ViewOf(s *Stream) any {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return s.View
+}
+
 // Describe sets what a playback plays, in words, for the live view.
 func (t *Tickets) Describe(s *Stream, title string) {
 	t.mu.Lock()
@@ -743,7 +757,8 @@ func (t *Tickets) Latest(sessionID, profileID string, now time.Time) (*Stream, b
 	defer t.mu.Unlock()
 	var best *Stream
 	for _, s := range t.byID {
-		if s.SessionID == sessionID && s.ProfileID == profileID && !t.expired(s, now) &&
+		// One still starting, or not yet answered, has nothing to restore.
+		if s.SessionID == sessionID && s.ProfileID == profileID && !t.expired(s, now) && !s.starting && s.View != nil &&
 			(best == nil || s.started.After(best.started)) {
 			best = s
 		}
