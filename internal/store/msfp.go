@@ -568,6 +568,11 @@ func (t *msfpTx) PutPeerTitles(peer string, reading int64, titles []msfp.Title) 
 			jsonList(v.SubtitleLanguages()), jsonList(with), ids, copies, now, reading); err != nil {
 			return err
 		}
+		if k.Kind == "series" && peerKey != nil {
+			if err := t.rekeySeries(peer, v.Key, key); err != nil {
+				return err
+			}
+		}
 		if k.Kind == "movie" || k.Kind == "series" {
 			kinds[v.Libraries[0]] = map[string]string{"movie": "films", "series": "series"}[k.Kind]
 		}
@@ -576,6 +581,48 @@ func (t *msfpTx) PutPeerTitles(peer string, reading int64, titles []msfp.Title) 
 	// no library kind), for the site's menu.
 	for library, kind := range kinds {
 		if err := t.exec(`UPDATE peer_wants SET kind = ? WHERE peer_id = ? AND library_id = ? AND kind = ''`, kind, peer, library); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rekeySeries follows a TheTVDB-keyed series of a paired server (peerKey)
+// whose TMDB ID changed, now kept under key: its episodes under the key
+// before move under it (their ages and tags are the new series'), what
+// is under both keeps the new key's, and the series' row under the key
+// before goes. Without it, the episodes stayed under the old series,
+// judged by its age, and its row stayed until a whole reading.
+func (t *msfpTx) rekeySeries(peer, peerKey, key string) error {
+	rows, err := t.tx.QueryContext(t.ctx, `SELECT title_key FROM peer_titles WHERE peer_id = ? AND peer_key = ? AND title_key != ?`,
+		peer, peerKey, key)
+	if err != nil {
+		return err
+	}
+	var old []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			rows.Close()
+			return err
+		}
+		old = append(old, k)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, o := range old {
+		// Only what came of this series (by the paired server's keys): a
+		// series it keys by TMDB under the key before keeps its own.
+		if err := t.exec(`UPDATE OR IGNORE peer_titles SET title_key = ? || substr(title_key, ?)
+			WHERE peer_id = ? AND title_key LIKE ? ESCAPE '\' AND peer_key LIKE ? ESCAPE '\'`,
+			key, len(o)+1, peer, likePrefix(o+"/"), likePrefix(peerKey+"/")); err != nil {
+			return err
+		}
+		if err := t.exec(`DELETE FROM peer_titles WHERE peer_id = ? AND peer_key IS NOT NULL
+			AND (title_key = ? AND peer_key = ? OR title_key LIKE ? ESCAPE '\' AND peer_key LIKE ? ESCAPE '\')`,
+			peer, o, peerKey, likePrefix(o+"/"), likePrefix(peerKey+"/")); err != nil {
 			return err
 		}
 	}
