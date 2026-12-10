@@ -183,9 +183,10 @@ func MakeDetails(t Title, genres []string, cast []Person, seasons []Season) *Det
 var country = regexp.MustCompile(`^[A-Z]{2}$`)
 
 // certification checks a certification as TMDB writes it, such as "PG-13",
-// "12" or "TV-Y7"; "" when it isn't one.
+// "12", "TV-Y7" or South Korea's "Restricted Screening"; "" when it isn't
+// one.
 func certification(s string) string {
-	if s = strings.TrimSpace(s); len(s) > 16 || textclean.Plain(s, 16) != s {
+	if s = strings.TrimSpace(s); len(s) > 32 || textclean.Plain(s, 32) != s {
 		return ""
 	}
 	return s
