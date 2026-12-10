@@ -516,7 +516,8 @@ func hasQuery(r *http.Request) bool {
 // sanitized, sheets re-encoded, media passed on with the headers
 // streaming needs, a 206 only for the range asked (MSFP media, section
 // 2). A failed fetch is a 404 to the browser, never the paired server's
-// body; its 416 and 503 are passed on as such. HEAD fetches nothing.
+// body; its 416 and 503 are passed on as such; one failing once its
+// answer began just ends. HEAD fetches nothing.
 func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback.Stream, path msfp.MediaPath) {
 	eng := s.Playback.engine()
 	if eng == nil || r.Method != http.MethodGet {
@@ -548,6 +549,9 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 	}
 	switch {
 	case err == nil, ctx.Err() != nil:
+	case sw.started:
+		// Cut short once the answer began (the paired server gone mid-way):
+		// it ends there, with nothing written after it.
 	case errors.Is(err, msfp.ErrRangeNotSatisfiable):
 		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
 	case errors.Is(err, msfp.ErrServerBusy):
