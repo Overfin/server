@@ -3,6 +3,7 @@ package tmdb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"regexp"
 	"slices"
@@ -179,8 +180,8 @@ func (c *Client) EpisodeOrders(ctx context.Context, seriesID int) (*EpisodeOrder
 // language.
 func (c *Client) rawSeasons(ctx context.Context, path string, numbers []int, q url.Values) (map[int]*rawSeason, error) {
 	out := map[int]*rawSeason{}
-	for start := 0; start < len(numbers); start += seasonsPerRequest {
-		batch := numbers[start:min(start+seasonsPerRequest, len(numbers))]
+	var fetch func(batch []int) error
+	fetch = func(batch []int) error {
 		parts := make([]string, 0, len(batch))
 		for _, n := range batch {
 			parts = append(parts, "season/"+strconv.Itoa(n))
@@ -190,8 +191,15 @@ func (c *Client) rawSeasons(ctx context.Context, path string, numbers []int, q u
 			query[k] = v
 		}
 		var raw map[string]json.RawMessage
-		if err := c.get(ctx, path, query, &raw); err != nil {
-			return nil, err
+		if err := c.get(ctx, path, query, &raw); errors.Is(err, errTooLarge) && len(batch) > 1 {
+			// Past maxResponse: in halves (Seasons).
+			half := len(batch) / 2
+			if err := fetch(batch[:half]); err != nil {
+				return err
+			}
+			return fetch(batch[half:])
+		} else if err != nil {
+			return err
 		}
 		for _, n := range batch {
 			msg, ok := raw["season/"+strconv.Itoa(n)]
@@ -200,9 +208,15 @@ func (c *Client) rawSeasons(ctx context.Context, path string, numbers []int, q u
 			}
 			var season rawSeason
 			if err := json.Unmarshal(msg, &season); err != nil {
-				return nil, err
+				return err
 			}
 			out[n] = &season
+		}
+		return nil
+	}
+	for start := 0; start < len(numbers); start += seasonsPerRequest {
+		if err := fetch(numbers[start:min(start+seasonsPerRequest, len(numbers))]); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil

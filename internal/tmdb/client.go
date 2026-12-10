@@ -329,7 +329,7 @@ func (c *Client) getOnce(ctx context.Context, path string, q url.Values, out any
 		return fmt.Errorf("tmdb: %s: %w", path, upstream.Plain(err))
 	}
 	defer res.Body.Close()
-	body := io.LimitReader(res.Body, maxResponse)
+	body := &cappedBody{r: io.LimitReader(res.Body, maxResponse)}
 	switch {
 	case res.StatusCode == http.StatusUnauthorized:
 		io.Copy(io.Discard, body)
@@ -348,9 +348,29 @@ func (c *Client) getOnce(ctx context.Context, path string, q url.Values, out any
 		return fmt.Errorf("tmdb: %s answered %d", path, res.StatusCode)
 	}
 	if err := json.NewDecoder(body).Decode(out); err != nil {
+		if body.n >= maxResponse {
+			return fmt.Errorf("tmdb: %s: %w", path, errTooLarge)
+		}
 		return fmt.Errorf("tmdb: %s: decoding the answer: %w", path, err)
 	}
 	return nil
+}
+
+// errTooLarge: an answer past maxResponse, cut there (a request bundling
+// fewer things may fit).
+var errTooLarge = errors.New("an answer larger than Overfin reads")
+
+// cappedBody counts what's read of an answer, to tell one cut at
+// maxResponse from one malformed.
+type cappedBody struct {
+	r io.Reader
+	n int64
+}
+
+func (b *cappedBody) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.n += int64(n)
+	return n, err
 }
 
 // rawTitle is a title as TMDB sends it, films and series alike.

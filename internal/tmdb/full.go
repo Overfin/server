@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"regexp"
 	"slices"
@@ -421,8 +422,7 @@ func (c *Client) Seasons(ctx context.Context, seriesID int, seasons []int) (map[
 		return nil, ErrNotFound
 	}
 	out := map[int]*SeasonFull{}
-	for start := 0; start < len(seasons); start += seasonsPerRequest {
-		batch := seasons[start:min(start+seasonsPerRequest, len(seasons))]
+	one := func(batch []int) error {
 		var parts []string
 		for _, n := range batch {
 			if n >= 0 && n <= 1000 {
@@ -430,12 +430,12 @@ func (c *Client) Seasons(ctx context.Context, seriesID int, seasons []int) (map[
 			}
 		}
 		if len(parts) == 0 {
-			continue
+			return nil
 		}
 		var raw map[string]json.RawMessage
 		q := c.withLanguage(url.Values{"append_to_response": {strings.Join(parts, ",")}})
 		if err := c.get(ctx, "/tv/"+strconv.Itoa(seriesID), q, &raw); err != nil {
-			return nil, err
+			return err
 		}
 		got := map[int]*rawSeason{}
 		lacking := false
@@ -446,7 +446,7 @@ func (c *Client) Seasons(ctx context.Context, seriesID int, seasons []int) (map[
 			}
 			var rs rawSeason
 			if err := json.Unmarshal(msg, &rs); err != nil {
-				return nil, err
+				return err
 			}
 			got[n] = &rs
 			lacking = lacking || rs.lacks()
@@ -469,6 +469,26 @@ func (c *Client) Seasons(ctx context.Context, seriesID int, seasons []int) (map[
 			if se, err := rs.full(n); err == nil {
 				out[n] = se
 			}
+		}
+		return nil
+	}
+	// A batch whose answer is past maxResponse (a long daily show's): in
+	// halves, down to a season a request, rather than failing every pass.
+	var fetch func(batch []int) error
+	fetch = func(batch []int) error {
+		err := one(batch)
+		if errors.Is(err, errTooLarge) && len(batch) > 1 {
+			half := len(batch) / 2
+			if err := fetch(batch[:half]); err != nil {
+				return err
+			}
+			return fetch(batch[half:])
+		}
+		return err
+	}
+	for start := 0; start < len(seasons); start += seasonsPerRequest {
+		if err := fetch(seasons[start:min(start+seasonsPerRequest, len(seasons))]); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
