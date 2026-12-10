@@ -38,14 +38,21 @@ func TestPlaylist(t *testing.T) {
 // Maker on the processor; skipped without ffmpeg.
 func ffmpegSetup(t *testing.T) (*FFmpegMaker, Order) {
 	t.Helper()
+	return ffmpegSetupOf(t, "20", "20", 20_000)
+}
+
+// ffmpegSetupOf is ffmpegSetup's with its picture's and its sound's
+// lengths (seconds), and the copy's.
+func ffmpegSetupOf(t *testing.T, video, audio string, durationMs int64) (*FFmpegMaker, Order) {
+	t.Helper()
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("no ffmpeg")
 	}
 	media := t.TempDir()
 	in := filepath.Join(media, "film.mkv")
-	gen := exec.Command(ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=20",
-		"-f", "lavfi", "-i", "sine=frequency=440:duration=20", "-c:v", "libx264", "-g", "50", "-c:a", "aac", "-y", in)
+	gen := exec.Command(ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration="+video,
+		"-f", "lavfi", "-i", "sine=frequency=440:duration="+audio, "-c:v", "libx264", "-g", "50", "-c:a", "aac", "-y", in)
 	if out, err := gen.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -67,7 +74,7 @@ func ffmpegSetup(t *testing.T) (*FFmpegMaker, Order) {
 		t.Fatal(err)
 	}
 	c := store.IndexedCopy{ItemID: "i", SourceID: "s", Fingerprint: fp, Streams: map[string]int{"v": 0, "a1": 1},
-		Facts: wire.Copy{DurationMs: 20_000, Video: &wire.VideoStream{Codec: "h264", Width: 640, Height: 360},
+		Facts: wire.Copy{DurationMs: durationMs, Video: &wire.VideoStream{Codec: "h264", Width: 640, Height: 360},
 			AudioTracks: []wire.CopyAudio{{ID: "a1", Codec: "aac", Channels: 1}}}}
 	return m, Order{ItemID: "i", SourceID: "s", Copy: c, Segments: SegmentsTS, Audio: &AudioOrder{Index: 1, Copy: true}}
 }
@@ -112,6 +119,36 @@ func TestFFmpegMakerTranscode(t *testing.T) {
 	}
 	if _, err := m.Segment(context.Background(), made.ID, "0.ts"); err != ErrGone {
 		t.Errorf("after stopping: %v", err)
+	}
+}
+
+// A picture ending before its sound, short of a segment's start the
+// sound reaches: ffmpeg cuts at the picture's keyframes, so it never makes
+// the playlist's last segment. Every segment it made is served once it
+// ended, the last too, and the one it never made is answered at once.
+func TestFFmpegMakerPictureEndsFirst(t *testing.T) {
+	m, o := ffmpegSetupOf(t, "11.96", "12.2", 12_200)
+	o.Video = &VideoOrder{Codec: "h264", MaxHeight: 240, MaxBitrate: 500_000}
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+	if n := strings.Count(string(made.Playlist), "#EXTINF"); n != 3 {
+		t.Fatalf("made: %d segments", n)
+	}
+	if segment(t, m, made.ID, "0.ts") == 0 {
+		t.Error("s0 empty")
+	}
+	start := time.Now()
+	if segment(t, m, made.ID, "1.ts") == 0 {
+		t.Error("s1 empty")
+	}
+	if _, err := m.Segment(context.Background(), made.ID, "2.ts"); err != errNoSegment {
+		t.Errorf("the segment never made: %v", err)
+	}
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("answered in %v", took)
 	}
 }
 

@@ -559,28 +559,36 @@ func (d *ffmpegDelivery) segmentPath(n int) string {
 }
 
 // refresh notes which segments of the run are complete: each one whose
-// next was begun, and the run's last once it ended well. d.mu is held.
+// next was begun, and, once the run ended well, every one it made. Its
+// last may come before the playlist's: ffmpeg cuts at the picture's
+// keyframes, and a picture ending before the file does (its sound going
+// on) has none to start the segments after it. d.mu is held.
 func (d *ffmpegDelivery) refresh() int {
 	high := d.runStart - 1
+	ended := d.cmd != nil && d.exitedWell()
 	for n := d.runStart; n < len(d.starts); n++ {
 		if d.done[n] {
 			high = n
 			continue
 		}
-		if _, err := os.Stat(d.segmentPath(n + 1)); err == nil {
+		next := d.segmentPath(n + 1)
+		if ended {
+			next = d.segmentPath(n)
+		}
+		if _, err := os.Stat(next); err == nil {
 			d.done[n] = true
 			high = n
 			continue
 		}
-		if n == len(d.starts)-1 && d.cmd != nil && d.exitedWell() {
-			if _, err := os.Stat(d.segmentPath(n)); err == nil {
-				d.done[n] = true
-				high = n
-			}
-		}
 		break
 	}
 	return high
+}
+
+// unmade says whether segment n will never be made: the run that would
+// make it ended well without it. d.mu is held.
+func (d *ffmpegDelivery) unmade(n int) bool {
+	return n >= d.runStart && !d.done[n] && d.cmd != nil && d.exitedWell()
 }
 
 // exitedWell says whether the run ended, without an error. d.mu is held.
@@ -660,6 +668,9 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 			high := d.refresh()
 			if d.done[n] {
 				return os.Open(d.segmentPath(n))
+			}
+			if d.unmade(n) {
+				return nil, errNoSegment
 			}
 			// Another request restarted the run where this segment isn't
 			// made (a seek after this one, the player gone past it): it's
