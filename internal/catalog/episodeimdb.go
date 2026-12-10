@@ -37,6 +37,10 @@ type EpisodeIMDb struct {
 	// waits between two, to go easy on TMDB.
 	Every, Pause time.Duration
 	now          func() time.Time
+	// Episodes TMDB failed on lately (not 404), by TMDB ID, and when: left
+	// failedFor, so one that always fails at the head of the list doesn't
+	// stop every pass before the rest. Once runs alone (Run).
+	failedAt map[int]time.Time
 }
 
 func (e *EpisodeIMDb) clock() time.Time {
@@ -61,7 +65,8 @@ func (e *EpisodeIMDb) Run(ctx context.Context) {
 }
 
 // Once deletes what's too old to keep, then, with IMDb's data on, asks
-// every episode not asked lately.
+// every episode not asked lately. An episode TMDB fails on is left an
+// hour; ten failures in a row stop the pass.
 func (e *EpisodeIMDb) Once(ctx context.Context) error {
 	if err := e.Store.PurgeEpisodeIMDb(ctx, e.clock().Add(-Kept)); err != nil {
 		return err
@@ -76,29 +81,47 @@ func (e *EpisodeIMDb) Once(ctx context.Context) error {
 			e.Logger.Info("catalog: episodes' IMDb IDs asked of TMDB", "episodes", asked)
 		}
 	}()
+	if e.failedAt == nil {
+		e.failedAt = map[int]time.Time{}
+	}
+	failed := lately(e.failedAt, e.clock())
+	streak := 0
 	for {
 		src := e.Source()
 		if src == nil {
 			return nil
 		}
 		now := e.clock()
-		todo, err := e.Store.EpisodesToLink(ctx, now, now.Add(-TitlesFresh), now.Add(-noneAgain), 100)
-		if err != nil || len(todo) == 0 {
+		todo, err := e.Store.EpisodesToLink(ctx, now, now.Add(-TitlesFresh), now.Add(-noneAgain), 100+len(failed))
+		if err != nil {
 			return err
 		}
+		progress := false
 		for _, ep := range todo {
-			id, err := strconv.Atoi(ep.Series)
-			if err != nil {
+			if failed[ep.TMDBID] {
 				continue
 			}
-			imdb, err := src.EpisodeIMDb(ctx, id, ep.Season, ep.Episode)
+			progress = true
+			id, err := strconv.Atoi(ep.Series)
+			imdb := ""
+			if err == nil {
+				imdb, err = src.EpisodeIMDb(ctx, id, ep.Season, ep.Episode)
+			}
 			switch {
 			case errors.Is(err, tmdb.ErrNotFound):
 				// TMDB doesn't have it at those numbers any more: kept as
 				// none, asked again with the rest of the series' data.
-			case err != nil:
+			case errors.Is(err, tmdb.ErrUnauthorized), ctx.Err() != nil:
 				return err
+			case err != nil:
+				failed[ep.TMDBID] = true
+				e.failedAt[ep.TMDBID] = e.clock()
+				if streak++; streak == 10 {
+					return err
+				}
+				continue
 			}
+			streak = 0
 			if err := e.Store.SetEpisodeIMDb(ctx, ep.Series, ep.TMDBID, imdb, e.clock()); err != nil {
 				return err
 			}
@@ -108,6 +131,9 @@ func (e *EpisodeIMDb) Once(ctx context.Context) error {
 				return ctx.Err()
 			case <-time.After(e.Pause):
 			}
+		}
+		if !progress {
+			return nil
 		}
 	}
 }

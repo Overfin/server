@@ -102,3 +102,48 @@ func TestEpisodeIMDb(t *testing.T) {
 		t.Errorf("left: %+v %v", todo, err)
 	}
 }
+
+// failingEpisodeIMDb fails (not 404) for season 1's first episode.
+type failingEpisodeIMDb struct{ fakeEpisodeIMDb }
+
+func (f *failingEpisodeIMDb) EpisodeIMDb(ctx context.Context, series, season, episode int) (string, error) {
+	if season == 1 && episode == 1 {
+		f.asked++
+		return "", tmdb.ErrUnusable
+	}
+	return f.fakeEpisodeIMDb.EpisodeIMDb(ctx, series, season, episode)
+}
+
+// An episode TMDB always fails on, at the head of the list, doesn't stop
+// every pass before the rest: it's left a while once failed.
+func TestEpisodeIMDbFailing(t *testing.T) {
+	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	one, two := 1, 2
+	st.PutCatalog(ctx, []store.CatalogItem{{ID: id(1), Kind: "series", Name: "GoT", SortName: "got", TMDB: "1399"},
+		{ID: id(2), Kind: "episode", Name: "E1", SortName: "e1", SeriesID: id(1), SeasonNumber: &one, EpisodeNumber: &one},
+		{ID: id(3), Kind: "episode", Name: "E2", SortName: "e2", SeriesID: id(1), SeasonNumber: &one, EpisodeNumber: &two}}, 1)
+	st.RefreshTitleKeys(ctx)
+	if err := st.SetSeason(ctx, "1399", store.Season{Number: 1, Name: "Season 1", Episodes: []store.Episode{
+		{ID: 63056, Number: 1, Name: "Winter", AirDate: "2011-04-17"},
+		{ID: 63057, Number: 2, Name: "Kingsroad", AirDate: "2011-04-24"},
+	}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	src := &failingEpisodeIMDb{fakeEpisodeIMDb{ids: map[[3]int]string{{1399, 1, 2}: "tt1668746"}}}
+	job := &EpisodeIMDb{Store: st, Source: func() EpisodeIMDbSource { return src }, On: func(context.Context) (bool, error) { return true, nil },
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	job.Once(ctx)
+	job.Once(ctx)
+	if len(src.log) != 1 {
+		t.Errorf("episode 2 asked %d times after 2 passes, want 1 (the failing one asked %d times)", len(src.log), src.asked-len(src.log))
+	}
+	if failing := src.asked - len(src.log); failing != 1 {
+		t.Errorf("the failing episode asked %d times within the hour, want 1", failing)
+	}
+}
