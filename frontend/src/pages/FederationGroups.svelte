@@ -188,6 +188,15 @@
   async function saveEditing() {
     if (!editing) return;
     const g = editing.group;
+    // The lists reload whatever failed half-way: some calls went through.
+    try {
+      await saveCalls(g);
+    } finally {
+      await reload();
+    }
+  }
+  async function saveCalls(g: Group | undefined) {
+    if (!editing) return;
     if (g) {
       if (isOwner(g) && (editing.name !== g.name || Number(editing.capPerDay) !== g.capPerDay)) {
         await api('PUT', `/admin/api/federation/groups/${g.id}`, { name: editing.name, capPerDay: n(editing.capPerDay) });
@@ -201,10 +210,12 @@
       const made = await api<Group>('POST', '/admin/api/federation/groups', {
         name: editing.name, capPerDay: n(editing.capPerDay) || 5, offer: editing.offer, limits: limitsOut(editing.limits),
       });
+      // Made: the window now edits it, so saving again after a failure
+      // below doesn't make a second group.
+      editing.group = made;
       if (editing.accept) await api('PUT', `/admin/api/federation/groups/${made.id}/answer`, { accept: true });
       toast(`Group "${made.name}" created. Invite servers to it.`);
     }
-    await reload();
   }
 
   // What you show from the group: each member's libraries, all shown
