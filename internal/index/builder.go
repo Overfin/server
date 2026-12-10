@@ -688,11 +688,21 @@ type episode struct {
 // episode's versions.
 func (b *Builder) series(ctx context.Context, library string, w *work, t *analyse.Title, byRel map[string]walk.File, known map[string]store.IndexedItem, used map[string]bool, tmdbID string,
 	places map[string]match.Place, now time.Time) error {
-	// The series' item: the one its files' episodes are in, kept.
-	seriesID, added := "", now
-	for _, it := range known {
-		if it.SeriesID != "" && !used[it.SeriesID] && (seriesID == "" || it.SeriesID < seriesID) {
-			seriesID = it.SeriesID
+	// The series' item: the one its files' episodes are in, kept; first
+	// those of files this folder held, before one moved in from another
+	// series' folder (a misfiled episode put back keeps neither series
+	// from its own ID).
+	here := map[string]bool{}
+	for _, o := range w.old {
+		here[o.ItemID] = true
+	}
+	seriesID, added, fromHere := "", now, false
+	for id, it := range known {
+		if it.SeriesID != "" && !used[it.SeriesID] {
+			h := here[id]
+			if seriesID == "" || (h && !fromHere) || (h == fromHere && it.SeriesID < seriesID) {
+				seriesID, fromHere = it.SeriesID, h
+			}
 		}
 		if !it.AddedAt.IsZero() && it.AddedAt.Before(added) {
 			added = it.AddedAt
@@ -758,7 +768,7 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 		}
 	}
 	for _, it := range known {
-		if it.Kind == "episode" && it.SeasonID != "" && it.Season >= 0 {
+		if it.Kind == "episode" && it.SeriesID == seriesID && it.SeasonID != "" && it.Season >= 0 {
 			if _, ok := seasons[it.Season]; !ok && !used[it.SeasonID] {
 				seasons[it.Season] = it.SeasonID
 			}
