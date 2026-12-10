@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -18,10 +19,14 @@ func TestBatchAnswerCapped(t *testing.T) {
 			w.Write([]byte(`"` + strings.Repeat("x", maxBatchAnswer) + `"`))
 			return
 		}
+		if r.URL.Path == "/api/v1/huge-string" { // io.WriteString: the same cap
+			io.WriteString(w, `"`+strings.Repeat("x", maxBatchAnswer)+`"`)
+			return
+		}
 		w.Write([]byte(`{"ok":true}`))
 	})
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", "/api/v1/batch", strings.NewReader(`{"requests":["/api/v1/huge","/api/v1/small"]}`))
+	req := httptest.NewRequest("POST", "/api/v1/batch", strings.NewReader(`{"requests":["/api/v1/huge","/api/v1/small","/api/v1/huge-string"]}`))
 	batch(api, slog.New(slog.DiscardHandler)).ServeHTTP(rec, req)
 	var out struct {
 		Responses []struct {
@@ -29,7 +34,7 @@ func TestBatchAnswerCapped(t *testing.T) {
 			Body   json.RawMessage
 		}
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Responses) != 2 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out.Responses) != 3 {
 		t.Fatalf("%v %s", err, rec.Body.String()[:min(200, rec.Body.Len())])
 	}
 	if r := out.Responses[0]; r.Status != http.StatusInsufficientStorage || len(r.Body) != 0 {
@@ -37,5 +42,8 @@ func TestBatchAnswerCapped(t *testing.T) {
 	}
 	if r := out.Responses[1]; r.Status != 200 || string(r.Body) != `{"ok":true}` {
 		t.Errorf("small: %d %s", r.Status, r.Body)
+	}
+	if r := out.Responses[2]; r.Status != http.StatusInsufficientStorage || len(r.Body) != 0 {
+		t.Errorf("huge, by WriteString: %d, %d bytes", r.Status, len(r.Body))
 	}
 }

@@ -46,6 +46,11 @@ func (c *cappedRecorder) Write(b []byte) (int, error) {
 	return c.ResponseRecorder.Write(b)
 }
 
+// WriteString goes through Write: the recorder's own would skip the cap.
+func (c *cappedRecorder) WriteString(s string) (int, error) {
+	return c.Write([]byte(s))
+}
+
 var errBatchAnswer = errors.New("server: a batch's answer too large")
 
 // notBatched are the GET routes a batch refuses: they answer with media or
