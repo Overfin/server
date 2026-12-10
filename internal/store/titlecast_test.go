@@ -39,7 +39,7 @@ func TestPeopleInLibrary(t *testing.T) {
 		}
 		out := ""
 		for _, id := range []string{"1", "2", "3", "4", "5"} {
-			if got[id] {
+			if len(got[id]) > 0 {
 				out += id
 			}
 		}

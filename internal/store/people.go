@@ -56,9 +56,10 @@ func (s *Store) SetPerson(ctx context.Context, p Person, titles []Title, at time
 
 // PeopleInLibrary are those of people (TMDB IDs) in the cast of a title a
 // library has, or a paired server holds for us (only a trusted one, with
-// trustedOnly): by the casts kept (migration 167).
-func (s *Store) PeopleInLibrary(ctx context.Context, people []string, trustedOnly bool) (map[string]bool, error) {
-	out := map[string]bool{}
+// trustedOnly), with the keys of those titles: by the casts kept
+// (migration 167).
+func (s *Store) PeopleInLibrary(ctx context.Context, people []string, trustedOnly bool) (map[string][]string, error) {
+	out := map[string][]string{}
 	if len(people) == 0 {
 		return out, nil
 	}
@@ -66,7 +67,7 @@ func (s *Store) PeopleInLibrary(ctx context.Context, people []string, trustedOnl
 	if err != nil {
 		return nil, err
 	}
-	found, err := s.ids(ctx, `SELECT DISTINCT c.person FROM title_cast c
+	rows, err := s.read.QueryContext(ctx, `SELECT DISTINCT c.person, c.key FROM title_cast c
 		WHERE c.person IN (SELECT value FROM json_each(?))
 			AND (EXISTS (SELECT 1 FROM catalog_items i WHERE i.title_key = c.key)
 				OR EXISTS (SELECT 1 FROM peer_titles x JOIN peers p ON p.id = x.peer_id AND `+readPeer(trustedOnly)+`
@@ -74,10 +75,15 @@ func (s *Store) PeopleInLibrary(ctx context.Context, people []string, trustedOnl
 	if err != nil {
 		return nil, err
 	}
-	for _, id := range found {
-		out[id] = true
+	defer rows.Close()
+	for rows.Next() {
+		var person, key string
+		if err := rows.Scan(&person, &key); err != nil {
+			return nil, err
+		}
+		out[person] = append(out[person], key)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // PersonByTMDB returns a person, or nil when Overfin doesn't keep them.

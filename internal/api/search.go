@@ -202,7 +202,8 @@ func (l Library) search(w http.ResponseWriter, r *http.Request) {
 
 // libraryPeople are those of people a search found that it shows: all of
 // them, or while the panel shows the library's titles only, those in the
-// cast of one of them.
+// cast of one of them the profile may see (rule 41: a person shown says
+// the library holds a title with them).
 func (l Library) libraryPeople(ctx context.Context, p *store.Profile, people []store.PersonHit) ([]store.PersonHit, error) {
 	st := l.Provisioner.Store
 	shown, err := st.TitlesShown(ctx)
@@ -217,7 +218,40 @@ func (l Library) libraryPeople(ctx context.Context, p *store.Profile, people []s
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(people, func(h store.PersonHit) bool { return !in[h.TMDB] }), nil
+	a, err := l.access(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if !a.Unrestricted() {
+		var keys []string
+		for _, k := range in {
+			keys = append(keys, k...)
+		}
+		infos, err := st.TitleInfos(ctx, keys, today(), p.TextLanguage)
+		if err != nil {
+			return nil, err
+		}
+		var list []*store.TitleInfo
+		for _, t := range infos {
+			list = append(list, t)
+		}
+		visible, err := l.visibleTitles(ctx, p, list)
+		if err != nil {
+			return nil, err
+		}
+		seen := map[string]bool{}
+		for i, t := range list {
+			if visible[i] {
+				seen[t.Ref.Key()] = true
+			}
+		}
+		for person, k := range in {
+			if !slices.ContainsFunc(k, func(key string) bool { return seen[key] }) {
+				delete(in, person)
+			}
+		}
+	}
+	return slices.DeleteFunc(people, func(h store.PersonHit) bool { return len(in[h.TMDB]) == 0 }), nil
 }
 
 // searchID answers a search by ID: the titles it names, as a profile may
