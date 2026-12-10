@@ -624,8 +624,15 @@ func (k *Keeper) ownPictures(ctx context.Context, path, fp string) []reelmark.Pi
 			fmt.Fprintf(&sb, "%x\n", hashGrey(raw[i:i+72]))
 		}
 		b = []byte(sb.String())
+		// Written whole or not at all: a list cut short by a crash would
+		// be read as the file's, for good.
 		if os.MkdirAll(dir, 0o700) == nil {
-			_ = os.WriteFile(name, b, 0o600)
+			if tmp, err := os.CreateTemp(dir, ".new-*"); err == nil {
+				_, werr := tmp.Write(b)
+				if cerr := tmp.Close(); werr != nil || cerr != nil || os.Rename(tmp.Name(), name) != nil {
+					os.Remove(tmp.Name())
+				}
+			}
 		}
 	}
 	var pics []reelmark.Picture
