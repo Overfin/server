@@ -22,6 +22,10 @@ import (
 // Stream is one active playback, as Overfin keeps it. Playback state is
 // short-lived and only kept in memory (rule 58).
 type Stream struct {
+	// Recording is held while where the profile is in the title is
+	// written: a progress report's write and the stop's come in order.
+	Recording sync.Mutex
+
 	ID            string // play_…, the playback's public ID
 	Ticket        string // secret, in stream URLs only
 	AccountID     string
@@ -587,6 +591,13 @@ func (t *Tickets) Progress(s *Stream, positionTicks int64, paused bool, now time
 	}
 	s.earliestTicks = min(s.earliestTicks, positionTicks)
 	return true
+}
+
+// Current reports whether s is still live, not ended.
+func (t *Tickets) Current(s *Stream) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.byID[s.ID] == s
 }
 
 // Snapshot returns a stream's latest activity.

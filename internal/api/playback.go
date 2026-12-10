@@ -135,6 +135,22 @@ func (pb Playback) end(s *playback.Stream, reason, by string) {
 	}
 }
 
+// replacedBy ends old, which s (started at startMs) replaces. Of the same
+// title, where s starts is where the profile was: a switch of track,
+// quality or delivery just past the watched mark, before old's next
+// report, still counts it watched (s, starting past the mark, counts as a
+// restart). Never backwards: a play from the start keeps old's place.
+func (pb Playback) replacedBy(old, s *playback.Stream, startMs int64) {
+	same := old.ItemID != "" && old.ItemID == s.ItemID
+	if old.Remote != nil && s.Remote != nil {
+		same = old.Remote.PeerID == s.Remote.PeerID && old.Remote.Key == s.Remote.Key
+	}
+	if snap := pb.Tickets.Snapshot(old); same && startMs*10_000 > snap.PositionTicks {
+		pb.Tickets.Progress(old, startMs*10_000, snap.Paused, time.Now())
+	}
+	pb.end(old, "replaced", "")
+}
+
 // stopped ends a playback just removed for reason (as Tickets.Remove has
 // it): where the profile stopped is kept, and its transcode stopped.
 func (pb Playback) stopped(s *playback.Stream, reason string) {
@@ -148,7 +164,9 @@ func (pb Playback) stopped(s *playback.Stream, reason string) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
+			s.Recording.Lock()
 			pb.record(ctx, s, snap.PositionTicks/10_000, true)
+			s.Recording.Unlock()
 			if eng != nil && !rm.Replaced.Load() {
 				eng.Stop(ctx, rm.ID(), snap.PositionTicks/10_000)
 			}
@@ -173,7 +191,9 @@ func (pb Playback) stopped(s *playback.Stream, reason string) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
+			s.Recording.Lock()
 			pb.record(ctx, s, snap.PositionTicks/10_000, true)
+			s.Recording.Unlock()
 			if pb.Delivery != nil {
 				if err := pb.Delivery.Stop(ctx, s.Delivery); err != nil {
 					pb.Logger.Warn("could not stop a playback's delivery", "playback", s.ID, "err", err)
@@ -309,7 +329,7 @@ func (pb Playback) progress(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	pb.record(r.Context(), s, req.PositionMs, false)
+	pb.progressed(r.Context(), s, req.PositionMs)
 	if rm := s.Remote; rm != nil {
 		// Played on a paired server: its stream's use keeps it alive
 		// there; the engine tells it where the viewer is, now and then,
@@ -322,6 +342,17 @@ func (pb Playback) progress(w http.ResponseWriter, r *http.Request) {
 	}
 	// What the executor's delivery makes was checked when it started.
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// progressed keeps where a progress report says the profile is, unless
+// the playback stopped meanwhile: the stop's write, past this report,
+// wins (a finished title stays out of Continue Watching).
+func (pb Playback) progressed(ctx context.Context, s *playback.Stream, positionMs int64) {
+	s.Recording.Lock()
+	defer s.Recording.Unlock()
+	if pb.Tickets.Current(s) {
+		pb.record(ctx, s, positionMs, false)
+	}
 }
 
 // stop is safe to call more than once: a playback already ended, or unknown,

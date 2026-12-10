@@ -335,7 +335,7 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 		return nil, msfp.RemotePlayback{}, false
 	}
 	if old != nil {
-		pb.end(old, "replaced", "")
+		pb.replacedBy(old, s, got.PositionMs)
 	}
 	pb.Logger.Info("playback started on a paired server", "playback", s.ID, "peer", peer, "method", got.Method,
 		"delivery", rp.req.Delivery)
