@@ -329,3 +329,26 @@ func TestCacheKeepsOnlyWhole(t *testing.T) {
 		t.Error("kept for a visitor who left")
 	}
 }
+
+// A check refused for another reason than access (the backend busy or
+// down, the streams' limit) gives its own answer for a cached image, not
+// a 404 that shows it broken.
+func TestCacheCheckBusy(t *testing.T) {
+	c := &Cache{Dir: t.TempDir(), Limit: 1 << 30, Logger: quiet}
+	c.Load()
+	b := &imageBackend{fetches: map[string]int{}, checks: map[string]int{}, deny: map[string]bool{}}
+	busy := false
+	h := c.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if busy && r.Header.Get(link.CheckOnly) != "" {
+			w.Header().Set("Retry-After", "5")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		b.ServeHTTP(w, r)
+	}))
+	get(h, "/api/v1/images/a", "L1")
+	busy = true
+	if rec := get(h, "/api/v1/images/a", "L2"); rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "5" {
+		t.Errorf("busy: %d %v", rec.Code, rec.Header())
+	}
+}

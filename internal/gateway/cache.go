@@ -145,7 +145,7 @@ func (c *Cache) Wrap(next http.Handler) http.Handler {
 		}
 		k := key(r)
 		if e, ok := c.lookup(k); ok {
-			if c.may(next, r, sess, k) {
+			if ok, refusal := c.may(next, r, sess, k); ok {
 				if f, err := os.Open(e.file); err == nil {
 					defer f.Close()
 					c.used1(k, sess)
@@ -162,6 +162,16 @@ func (c *Cache) Wrap(next http.Handler) http.Handler {
 					return
 				}
 			} else {
+				// Refused for another reason than access (the streams'
+				// limit, the backend down, signed out): its own answer.
+				if refusal != nil && refusal.wrote && refusal.Code != http.StatusNotFound && r.Context().Err() == nil {
+					for name, v := range refusal.Header() {
+						w.Header()[name] = v
+					}
+					w.WriteHeader(refusal.Code)
+					_, _ = w.Write(refusal.Body.Bytes())
+					return
+				}
 				notFound(w)
 				return
 			}
@@ -185,15 +195,16 @@ func (c *Cache) Wrap(next http.Handler) http.Handler {
 }
 
 // may asks the backend whether this session may have k (the image's own
-// request, with CheckOnly), unless it said yes in the last minutes.
-func (c *Cache) may(next http.Handler, r *http.Request, sess [sha256.Size]byte, k string) bool {
+// request, with CheckOnly), unless it said yes in the last minutes; with
+// a no, the answer that said it, when there was one.
+func (c *Cache) may(next http.Handler, r *http.Request, sess [sha256.Size]byte, k string) (bool, *answered) {
 	ak := string(sess[:]) + k
 	c.mu.Lock()
 	until, ok := c.allowed[ak]
 	epoch := c.epoch
 	c.mu.Unlock()
 	if ok && time.Now().Before(until) {
-		return true
+		return true, nil
 	}
 	check := r.Clone(r.Context())
 	check.Header.Set(link.CheckOnly, "1")
@@ -202,7 +213,7 @@ func (c *Cache) may(next http.Handler, r *http.Request, sess [sha256.Size]byte, 
 	// Only a yes the backend gave: a visitor who left gets nothing written
 	// (the recorder would still say 200), and nothing is kept for them.
 	if !rec.wrote || r.Context().Err() != nil || (rec.Code != http.StatusNoContent && rec.Code != http.StatusOK) {
-		return false
+		return false, rec
 	}
 	c.mu.Lock()
 	if c.allowed == nil {
@@ -221,7 +232,7 @@ func (c *Cache) may(next http.Handler, r *http.Request, sess [sha256.Size]byte, 
 		c.allowed[ak] = time.Now().Add(allowedFor)
 	}
 	c.mu.Unlock()
-	return true
+	return true, nil
 }
 
 // ForgetAccess drops every access answer kept: what a profile may see
