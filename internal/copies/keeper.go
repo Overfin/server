@@ -286,6 +286,11 @@ func (k *Keeper) keyframes(ctx context.Context, libs files.Libraries, listed []v
 			times = nil // kept as read, with none
 		case err != nil:
 			continue // the file couldn't be read now: the next pass
+		case !inOrder(times):
+			// A crafted file's times (an overflow gone negative): none.
+			// Refused by the store, they failed every pass, and the files
+			// after this one were never read.
+			times = nil
 		}
 		if err := k.DB.SetKeyframes(ctx, v.fingerprint, times, k.clock()); err != nil {
 			return err
@@ -294,6 +299,19 @@ func (k *Keeper) keyframes(ctx context.Context, libs files.Libraries, listed []v
 	}
 	k.Logger.Info("copy index: keyframes read", "files", done, "left", len(todo)-done)
 	return nil
+}
+
+// inOrder says whether keyframe times are as the store keeps them: from 0
+// on, never going back.
+func inOrder(times []int64) bool {
+	last := int64(0)
+	for _, t := range times {
+		if t < last {
+			return false
+		}
+		last = t
+	}
+	return true
 }
 
 // distinct keeps one version of each file: a file listed twice (under

@@ -727,3 +727,41 @@ func TestKeeperKeyframes(t *testing.T) {
 		t.Errorf("read %d times, want 4 (c again)", asked)
 	}
 }
+
+// A crafted file whose keyframe times come out negative (an overflow) is
+// kept as read, with none: refused by the store, they failed every pass,
+// and the files after it were never read.
+func TestKeeperKeyframesOutOfOrder(t *testing.T) {
+	ctx := context.Background()
+	k, db, mediaDir := keeperSetup(t)
+	write(t, filepath.Join(mediaDir, "a.mp4"), []byte("crafted"))
+	write(t, filepath.Join(mediaDir, "b.mkv"), []byte("film b"))
+	k.Files = fakeFiles{
+		{ItemID: id(0), SourceID: id(0), Path: filepath.Join(mediaDir, "a.mp4"), Container: "mp4", Parts: 1},
+		{ItemID: id(1), SourceID: id(1), Path: filepath.Join(mediaDir, "b.mkv"), Container: "mkv", Parts: 1},
+	}.list
+	k.Keyframes = func(_ context.Context, file io.ReaderAt, size int64) ([]int64, error) {
+		b := make([]byte, size)
+		file.ReadAt(b, 0)
+		if string(b) == "crafted" {
+			return []int64{-432345564227567616, 0}, nil
+		}
+		return []int64{0, 4000}, nil
+	}
+	if err := k.pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fpOf := func(name string) string {
+		libs, _ := k.Libraries(ctx)
+		f, _ := libs.Open(filepath.Join(mediaDir, name))
+		defer f.Close()
+		fp, _ := files.Fingerprint(f)
+		return fp
+	}
+	if got, ok, _ := db.Keyframes(ctx, fpOf("a.mp4")); !ok || len(got) != 0 {
+		t.Errorf("crafted: %v %v, want read, none", got, ok)
+	}
+	if got, ok, _ := db.Keyframes(ctx, fpOf("b.mkv")); !ok || len(got) != 2 {
+		t.Errorf("the file after it: %v %v", got, ok)
+	}
+}

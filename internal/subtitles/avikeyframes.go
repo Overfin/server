@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 )
 
@@ -113,6 +114,9 @@ func aviKeyframes(ctx context.Context, r io.ReaderAt, size int64) ([]int64, erro
 		if binary.LittleEndian.Uint32(e[4:8])&aviKeyframe != 0 {
 			if len(out) >= maxKeyframes {
 				return nil, errNotRead
+			}
+			if frame > math.MaxInt64/1000/max(uint64(scale), 1) {
+				return nil, errNotRead // a crafted file: in ms, it went negative
 			}
 			out = append(out, int64(frame*uint64(scale)*1000/uint64(rate)))
 		}

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"slices"
 )
 
@@ -263,6 +264,9 @@ func trakKeyframes(trak []byte, movieScale uint32) ([]int64, error) {
 		pts += shift
 		if pts < 0 {
 			continue
+		}
+		if pts > math.MaxInt64/1000 {
+			return nil, errNotRead // a crafted file: in ms, it went negative
 		}
 		out = append(out, pts*1000/int64(scale))
 	}

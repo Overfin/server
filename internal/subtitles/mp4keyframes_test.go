@@ -145,3 +145,25 @@ func TestMP4TablesReadInPlace(t *testing.T) {
 		t.Errorf("a %d MB file took %d MB", len(f)>>20, took>>20)
 	}
 }
+
+// A keyframe whose time in ms overflows (timescale 1, samples 2^31 apart,
+// a keyframe at sample 2^23+1) makes the file's keyframes unreadable: it
+// came out negative, which the store refused, failing every pass of the
+// copy keeper.
+func TestMP4KeyframesOverflow(t *testing.T) {
+	full := func(kind string, parts ...[]byte) []byte { return box(kind, append([][]byte{u32s(0)}, parts...)...) }
+	trak := box("trak", box("mdia",
+		full("mdhd", u32s(0, 0, 1, 0xFFFFFFFF)),
+		full("hdlr", u32s(0), []byte("vide"), make([]byte, 12)),
+		box("minf", box("stbl", full("stts", u32s(1, 0xFFFFFFFF, 1<<31)), full("stss", u32s(2, 1, 1<<23+1))))))
+	f := bytes.Join([][]byte{box("ftyp", []byte("isom"), u32s(512)), box("moov", full("mvhd", u32s(0, 0, 1, 0xFFFFFFFF)), trak)}, nil)
+	got, err := Keyframes(context.Background(), bytes.NewReader(f), int64(len(f)))
+	for _, k := range got {
+		if k < 0 {
+			t.Fatalf("a negative keyframe: %v", got)
+		}
+	}
+	if err == nil {
+		t.Errorf("read: %v", got)
+	}
+}
