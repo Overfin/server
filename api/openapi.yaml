@@ -2783,6 +2783,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserState"
+        "400":
+          description: An episode (`invalid-request`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "404":
           $ref: "#/components/responses/NotFound"
     delete:
