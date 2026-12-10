@@ -122,7 +122,8 @@
 
     <Card title="Files" description={'PNG or JPEG (not SVG, which emails can\'t show), 4 MB at most each. Overfin keeps them as PNG, no wider than they\'re shown: the logo 512 pixels, banners 1200.'}>
       {#each kinds as [kind, label, hint] (kind)}
-        <BrandingFile {kind} {label} {hint} branding={b} changed={settle} />
+        <!-- A file's answer leaves the name and the switch as typed. -->
+        <BrandingFile {kind} {label} {hint} branding={b} changed={(next) => (b = next)} />
       {/each}
     </Card>
 
