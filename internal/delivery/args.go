@@ -241,10 +241,13 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	}
 	// A converted picture is cut every SegmentSeconds (its keyframes
 	// forced there); a copied one at every keyframe it has, whatever the
-	// run's start, so a restart cuts where the first run did.
+	// run's start, so a restart cuts where the first run did. ffmpeg cuts
+	// once the run's average reaches hls_time: at 0.1 s, a keyframe less
+	// than that after the run's first got no segment of its own, and every
+	// later one held the playlist's next.
 	step := strconv.Itoa(SegmentSeconds)
 	if o.Video != nil && o.Video.Copy {
-		step = "0.1"
+		step = "0.001"
 	}
 	// MP4 segments carry the run's own times (frag_discont below), which
 	// an MP4 fragment can't have below zero: a run from the start, its

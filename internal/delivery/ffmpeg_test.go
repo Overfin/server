@@ -710,3 +710,54 @@ func TestFFmpegMakerPausedRestartFails(t *testing.T) {
 		t.Fatal("served without a run")
 	}
 }
+
+// A remux whose first two keyframes are less than 0.1 s apart: each
+// keyframe still starts its own segment, so the segments are those the
+// playlist names (ffmpeg merged the first two, and every segment after
+// held the playlist's next; the last was never made).
+func TestFFmpegMakerRemuxCloseKeyframes(t *testing.T) {
+	probe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("no ffprobe")
+	}
+	m, o := ffmpegSetupOf(t, "12", "12", 12_000)
+	in, _ := m.Path(context.Background(), "", "")
+	gen := exec.Command(m.FFmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=12",
+		"-c:v", "libx264", "-g", "1000", "-sc_threshold", "0", "-force_key_frames", "0,0.04,2,4,6,8,10", "-y", in)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	f, err := files.NewLibraries([]string{filepath.Dir(in)}).Open(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Copy.Fingerprint, _ = files.Fingerprint(f)
+	f.Close()
+	o.Copy.Streams, o.Copy.Facts.AudioTracks, o.Audio = map[string]int{"v": 0}, nil, nil
+	m.Keyframes = func(context.Context, string) ([]int64, bool, error) {
+		return []int64{0, 40, 2000, 4000, 6000, 8000, 10000}, true, nil
+	}
+	o.Video = &VideoOrder{Copy: true}
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+	length := func(name string) float64 {
+		sf, err := m.Segment(context.Background(), made.ID, name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		defer sf.Close()
+		out, _ := exec.Command(probe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", sf.Name()).Output()
+		d, _ := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+		return d
+	}
+	if d := length("0.ts"); d > 0.5 {
+		t.Errorf("0.ts: %.2f s, want the first keyframe's 0.04", d)
+	}
+	if d := length("1.ts"); d < 1.5 || d > 2.5 {
+		t.Errorf("1.ts: %.2f s, want 1.96", d)
+	}
+	length("6.ts")
+}
