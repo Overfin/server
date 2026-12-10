@@ -196,6 +196,16 @@ func (p *Panel) changeAccount(w http.ResponseWriter, r *http.Request, s *session
 			return
 		}
 	}
+	// The template first: one deleted since the check refuses the change
+	// before anything else is saved.
+	if c.TemplateID != nil {
+		if terr := p.Store.SetAccountTemplate(ctx, a.ID, *c.TemplateID); errors.Is(terr, store.ErrNotFound) {
+			invalid(w, "no such template")
+			return
+		} else {
+			err = errors.Join(err, terr)
+		}
+	}
 	if c.Label != nil {
 		err = errors.Join(err, p.Store.SetAccountLabel(ctx, a.ID, *c.Label))
 	}
@@ -204,14 +214,6 @@ func (p *Panel) changeAccount(w http.ResponseWriter, r *http.Request, s *session
 	}
 	if c.ExpiresAt != nil {
 		err = errors.Join(err, p.Store.SetAccountExpiry(ctx, a.ID, expires))
-	}
-	if c.TemplateID != nil {
-		if terr := p.Store.SetAccountTemplate(ctx, a.ID, *c.TemplateID); errors.Is(terr, store.ErrNotFound) {
-			invalid(w, "no such template")
-			return
-		} else {
-			err = errors.Join(err, terr)
-		}
 	}
 	// Its playbacks end when it may no longer play them: on another
 	// template, disabled, or expired. The form sends the template it has,
