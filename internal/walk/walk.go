@@ -514,7 +514,7 @@ func fileOf(library, root, path string) (File, bool) {
 		return File{}, false
 	}
 	rel, err := filepath.Rel(root, path)
-	if err != nil || files.Escapes(rel) {
+	if err != nil || strings.HasPrefix(rel, "..") {
 		return File{}, false
 	}
 	return File{Library: library, Root: root, Rel: filepath.ToSlash(rel), Size: info.Size(), Mod: info.ModTime()}, true

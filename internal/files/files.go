@@ -76,13 +76,6 @@ func under(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
 }
 
-// Escapes says whether rel, a path made relative by filepath.Rel, leaves
-// its base: ".." or under it, not a name that only starts with two dots
-// ("..Film (2001)").
-func Escapes(rel string) bool {
-	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
 // Owned says whether path, links resolved, is one of Own or under one:
 // the walk leaves such folders out. A path that doesn't resolve isn't.
 func Owned(path string) bool {
@@ -161,7 +154,7 @@ func (l Libraries) Open(path string) (*File, error) {
 		return nil, ErrNotRegular
 	}
 	rel, err := filepath.Rel(root, real)
-	if err != nil || rel == "." || Escapes(rel) {
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
 		f.Close()
 		return nil, ErrOutside
 	}
