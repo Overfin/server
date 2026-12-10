@@ -2015,3 +2015,19 @@ test("a title that can't be read for want of the server (the network, a 502) say
   fakeServer({});
   await assert.rejects(new Overfin().play(fakeVideo(), 'title_movie_tmdb_1', { startMs: 5000, env: chrome() }), (err) => err.type === 'not-playable');
 });
+
+test('before the video reaches the place it started at, a step down or a stop goes by that place, not 0', async () => {
+  const page = { id: 'title_movie_tmdb_1', copies: [copy({ mediaType: 'video/mp4' })], encoders };
+  const calls = copyServer(page);
+  const video = fakeVideo();
+  const player = await new Overfin().play(video, page.id, { env: chrome(), startMs: 1_800_000, Hls: fakeHls(video, []) });
+  // A decode error before the file's start was read: the video never got to 1800 s.
+  video.error = { code: 3 };
+  video.emit('error');
+  await settle();
+  const asked = calls.filter((x) => x.url === '/api/v1/playback').map((x) => [x.body.delivery, x.body.startPositionMs]);
+  assert.deepEqual(asked, [['file', 1_800_000], ['remux', 1_800_000]]);
+  await player.close();
+  const stops = calls.filter((x) => x.url.endsWith('/stop')).map((x) => x.body.positionMs);
+  assert.deepEqual(stops.slice(-1), [1_800_000]);
+});

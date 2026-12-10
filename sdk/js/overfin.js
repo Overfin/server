@@ -1643,7 +1643,12 @@ export class Player {
     // for the stream continued): it starts over where the video is.
     if (cont && pb.stream.url !== cont.url) return this.restart(cont.playing);
     if (cont) this.resume();
-    else this.attach(pb);
+    else {
+      // Until the video gets there (settled), its place is where it
+      // starts: a step down or a stop before goes by it, not by 0.
+      if (at > 0) this.held = at;
+      this.attach(pb);
+    }
     for (const [event, fn] of Object.entries(this.handlers)) this.video.addEventListener(event, fn);
     globalThis.document?.addEventListener?.('visibilitychange', this.hidden);
     this.attachedRun = this.starts;
