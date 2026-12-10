@@ -29,7 +29,8 @@ Overfin's are the place to start, at the release you run:
   server's operator (`code`) and the admins' email when another server
   asks to pair or to join a group (`request`) are each email's own (`.html`
   and `.txt`). The
-  subject is the `.txt` file's `subject` block.
+  subject is the `.txt` file's `subject` block, on one line (written
+  over several, its lines are joined).
 - `reset.html` replaces it in every language; `reset.fr.html`, in
   French only; `reset.fr-CA.html`, in Canadian French only. Your own
   templates' languages are yours to cover.
