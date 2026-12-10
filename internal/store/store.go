@@ -1046,7 +1046,9 @@ func (s *Store) LoginCheckedUnconfirmed(ctx context.Context, id, refreshToken st
 
 // DeleteLogin ends a login.
 func (s *Store) DeleteLogin(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM logins WHERE id = ?`, id)
+	// Its sessions too, as DeleteOtherLogins: kept, the next login in that
+	// browser would take one up again (its profile, past its PIN; as fresh).
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE login_id = ?; DELETE FROM logins WHERE id = ?`, id, id)
 	return err
 }
 
