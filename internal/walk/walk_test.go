@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/overfin/server/internal/files"
 )
 
 func write(t *testing.T, path string, old bool) {
@@ -302,5 +304,34 @@ func TestLinkedLibraryFolder(t *testing.T) {
 	c = next(t, changes)
 	if !slices.Contains(rels(c.Files), "Heat (1995)/Heat.srt.mkv") {
 		t.Fatalf("added: %v", rels(c.Files))
+	}
+}
+
+// Overfin's own folders inside a library folder are left out, even
+// reached through a link; a library folder that is one of them holds
+// nothing.
+func TestOwnFoldersLeftOut(t *testing.T) {
+	root := t.TempDir()
+	data := t.TempDir()
+	write(t, filepath.Join(root, "Heat (1995)", "Heat.mkv"), true)
+	write(t, filepath.Join(root, "overfin", "cache", "seg.mkv"), true)
+	write(t, filepath.Join(data, "store.mkv"), true)
+	if err := os.Symlink(data, filepath.Join(root, "Data")); err != nil {
+		t.Fatal(err)
+	}
+	was := files.Own
+	files.Own = []string{filepath.Join(root, "overfin"), data}
+	t.Cleanup(func() { files.Own = was })
+	changes := make(chan Change, 10)
+	w := newWalker(root, changes)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.Run(ctx)
+	c := next(t, changes)
+	if got := rels(c.Files); !slices.Equal(got, []string{"Heat (1995)/Heat.mkv"}) {
+		t.Fatalf("walked: %v", got)
+	}
+	if !files.Owned(filepath.Join(root, "overfin")) || files.Owned(root) {
+		t.Error("Owned")
 	}
 }

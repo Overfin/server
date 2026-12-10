@@ -76,6 +76,13 @@ func under(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
 }
 
+// Owned says whether path, links resolved, is one of Own or under one:
+// the walk leaves such folders out. A path that doesn't resolve isn't.
+func Owned(path string) bool {
+	real, err := filepath.EvalSymlinks(path)
+	return err == nil && ownFolder(filepath.Clean(real))
+}
+
 func ownFolder(path string) bool {
 	for _, o := range Own {
 		if under(path, o) {

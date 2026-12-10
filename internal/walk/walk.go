@@ -24,6 +24,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/overfin/server/internal/files"
 )
 
 // Library is a library to keep: its ID and folders.
@@ -238,6 +240,9 @@ func (w *Walker) walk(ctx context.Context) error {
 	var unreadable []string
 	for _, lib := range libs {
 		for _, root := range lib.Folders {
+			if files.Owned(root) {
+				continue // never a library's: its files leave
+			}
 			before := len(found)
 			// A library folder that is itself a link is walked where it
 			// leads (WalkDir doesn't follow it), its files still named
@@ -280,6 +285,10 @@ func (w *Walker) walk(ctx context.Context) error {
 					return nil
 				}
 				if d.IsDir() {
+					// Overfin's own folders are never a library's.
+					if files.Owned(path) {
+						return filepath.SkipDir
+					}
 					dirs = append(dirs, path)
 					return nil
 				}
@@ -421,6 +430,9 @@ func (w *Walker) dirty(ctx context.Context) error {
 						return nil
 					}
 					if d.IsDir() {
+						if files.Owned(p) {
+							return filepath.SkipDir
+						}
 						watch = append(watch, p)
 						looked[p] = true
 					} else if d.Type().IsRegular() {
