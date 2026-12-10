@@ -266,8 +266,10 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 	if err != nil {
 		pb.Logger.Info("a paired server didn't start a playback", "peer", peer, "err", err)
 		if replaces != "" && old.Remote.PeerID != peer {
-			// Stopped there by the engine before it asked: over here too.
-			old.Remote.Replaced.Store(true)
+			// On another paired server: the engine stops it before it
+			// asks, but not when it refused first (an invalid request, a
+			// pairing unusable, no stream there). Ended here, its stop
+			// sent: one the engine stopped already is simply not found.
 			pb.end(old, "stopped", "")
 		}
 		sendRemoteError(w, err)
