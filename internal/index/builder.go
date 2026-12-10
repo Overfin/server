@@ -213,16 +213,17 @@ type work struct {
 }
 
 // staying are the items of the folder's files from before that are still
-// here: a file of theirs the walk found again, where it was or renamed
-// (found again by fingerprint), so that none is taken for a departed one.
+// here, or anywhere else: a file of theirs the walk found again, where it
+// was, renamed or moved to another folder (found again by fingerprint,
+// this pass), so that none is taken for a departed one.
 func (w *work) staying() map[string]bool {
 	here := make(map[string]bool, len(w.files))
 	out := map[string]bool{}
 	for _, f := range w.files {
 		here[f.Path()] = true
-		if s, ok := w.moved[f.Path()]; ok {
-			out[s.item] = true
-		}
+	}
+	for _, s := range w.moved {
+		out[s.item] = true
 	}
 	for p, o := range w.old {
 		if here[p] {
@@ -586,7 +587,12 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 	if r.Best != nil && r.Best.Kind == rtmdb.TV {
 		b.english(ctx, r.Best.ID, t)
 		if places, err = match.Places(ctx, b.Source, t, r.Best.ID, nil); err != nil {
-			return err
+			// TMDB out of reach for a season: this title waits for another
+			// try, as one it couldn't match, not the whole change.
+			if ctx.Err() != nil {
+				return err
+			}
+			return matchFailed{err}
 		}
 	}
 	return b.series(ctx, library, w, t, byRel, known, used, tmdbID, places, now)
