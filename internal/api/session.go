@@ -157,9 +157,10 @@ func (s *Sessions) CurrentAccount(w http.ResponseWriter, r *http.Request) *Calle
 	// A session only counts for the account it was created for: a cookie
 	// carried to another person's browser is simply ignored there.
 	var sess *store.Session
+	var token string
 	if c, err := cookie.Get(r, CookieName); err == nil && len(c.Value) <= 64 {
 		if found, err := s.Store.SessionByToken(ctx, c.Value); err == nil && found.AccountID == acct.ID {
-			sess = found
+			sess, token = found, c.Value
 		}
 	}
 	if sess == nil {
@@ -180,7 +181,11 @@ func (s *Sessions) CurrentAccount(w http.ResponseWriter, r *http.Request) *Calle
 		s.setCookie(w, r, token)
 		s.noteLogin(r, sess)
 	} else if time.Since(sess.LastActive) > touchEvery {
-		_ = s.Store.TouchSession(ctx, sess.ID, s.Lifetime)
+		// The cookie slides with it: else the browser drops it Lifetime
+		// after it was made, however much it's used.
+		if s.Store.TouchSession(ctx, sess.ID, s.Lifetime) == nil {
+			s.setCookie(w, r, token)
+		}
 		s.noteLogin(r, sess) // sessions older than this know their login so
 	}
 

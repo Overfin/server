@@ -202,7 +202,7 @@ func (m *Managed) Register(r *routes.Registrar) error {
 // their record if their account is being set up.
 func (m *Managed) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, u := m.current(r); u != nil && u.Confirmed && !u.MustChange {
+		if _, u := m.currentFor(w, r); u != nil && u.Confirmed && !u.MustChange {
 			id := identity.Identity{Subject: u.Subject}
 			if u.Admin {
 				id.Groups = []string{ManagedAdminGroup}
@@ -224,7 +224,12 @@ func (m *Managed) Middleware(next http.Handler) http.Handler {
 
 // current returns the signed-in person and their login, sliding its
 // lifetime now and then; nils when nobody is.
-func (m *Managed) current(r *http.Request) (*store.Login, *store.User) {
+func (m *Managed) current(r *http.Request) (*store.Login, *store.User) { return m.currentFor(nil, r) }
+
+// currentFor is current, the browser's cookie sliding with the login
+// when w is given: else it would end LoginLifetime after the sign-in
+// however much it's used (rule 24: after that long without use).
+func (m *Managed) currentFor(w http.ResponseWriter, r *http.Request) (*store.Login, *store.User) {
 	c, err := cookie.Get(r, LoginCookie)
 	if err != nil || len(c.Value) > 64 {
 		return nil, nil
@@ -241,6 +246,8 @@ func (m *Managed) current(r *http.Request) (*store.Login, *store.User) {
 	if time.Since(l.Checked) > slideEvery {
 		if err := m.Store.LoginChecked(ctx, l.ID, nil, "", m.LoginLifetime); err != nil {
 			m.Logger.Error("sliding a login failed", "err", err)
+		} else if w != nil {
+			cookie.Set(w, r, &http.Cookie{Name: LoginCookie, Value: c.Value, MaxAge: int(m.LoginLifetime.Seconds())})
 		}
 	}
 	return l, u

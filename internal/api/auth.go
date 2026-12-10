@@ -139,7 +139,12 @@ func (a *Auth) Register(r *routes.Registrar) error {
 func (a *Auth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c, err := cookie.Get(r, LoginCookie); err == nil && len(c.Value) <= 64 {
-			if l := a.current(r.Context(), c.Value); l != nil {
+			if l, slid := a.currentSlid(r.Context(), c.Value); l != nil {
+				if slid {
+					// The cookie slides with the login: else the browser drops
+					// it LoginLifetime after the sign-in however it's used.
+					cookie.Set(w, r, &http.Cookie{Name: LoginCookie, Value: c.Value, MaxAge: int(a.LoginLifetime.Seconds())})
+				}
 				r = r.WithContext(identity.With(r.Context(), identity.Identity{Subject: l.Subject, Groups: l.Groups}))
 			}
 		}
@@ -151,12 +156,19 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 // the provider when the last check is older than Recheck. It returns nil
 // when there is no valid login.
 func (a *Auth) current(ctx context.Context, token string) *store.Login {
+	l, _ := a.currentSlid(ctx, token)
+	return l
+}
+
+// currentSlid is current, and whether the login's lifetime slid: it was
+// confirmed again now.
+func (a *Auth) currentSlid(ctx context.Context, token string) (*store.Login, bool) {
 	l, err := a.Store.LoginByToken(ctx, token)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	if l.RefreshToken == "" || time.Since(l.Checked) < a.Recheck {
-		return l // nothing to re-check with, or checked recently
+		return l, false // nothing to re-check with, or checked recently
 	}
 	// One re-check at a time per login: a page of posters mustn't send
 	// twenty refreshes, and a rotated refresh token can only be used once.
@@ -166,33 +178,33 @@ func (a *Auth) current(ctx context.Context, token string) *store.Login {
 	lock.Lock()
 	defer lock.Unlock()
 	if l, err = a.Store.LoginByID(ctx, l.ID); err != nil {
-		return nil
+		return nil, false
 	}
 	if time.Since(l.Checked) < a.Recheck {
-		return l // someone else just did it
+		return l, false // someone else just did it
 	}
 	if at, ok := a.failed.Load(l.ID); ok && time.Since(at.(time.Time)) < recheckRetry && time.Since(l.Checked) < outageGrace {
-		return l // someone else just tried, the provider out of reach
+		return l, false // someone else just tried, the provider out of reach
 	}
 	a.failed.Delete(l.ID)
 	got, err := a.Provider.Refresh(ctx, l.RefreshToken, l.Subject)
 	switch {
 	case errors.Is(err, oidc.ErrRevoked):
 		_ = a.Store.DeleteLogin(ctx, l.ID)
-		return nil
+		return nil, false
 	case errors.Is(err, oidc.ErrUnverified):
 		// The provider answered, with something that doesn't check out:
 		// no grace (that's for a provider out of reach), refused now.
 		a.Logger.Error("re-checking a login: the provider's new ID token doesn't check out; refusing it", "err", err)
-		return nil
+		return nil, false
 	case err != nil:
 		if time.Since(l.Checked) < outageGrace {
 			a.Logger.Warn("re-checking a login failed; still accepting it for now", "err", err)
 			a.failed.Store(l.ID, time.Now())
-			return l
+			return l, false
 		}
 		a.Logger.Error("re-checking a login failed for too long; refusing it", "err", err)
-		return nil
+		return nil, false
 	}
 	if a.asksGroups() && got.Groups == nil {
 		// Still a valid login, but its groups can't be confirmed: it stops
@@ -201,18 +213,18 @@ func (a *Auth) current(ctx context.Context, token string) *store.Login {
 			"confirmed and it ends within 12 hours")
 		if err := a.Store.LoginCheckedUnconfirmed(ctx, l.ID, got.RefreshToken, min(shortLogin, a.LoginLifetime)); err != nil {
 			a.Logger.Error("saving a login check failed", "err", err)
-			return nil
+			return nil, false
 		}
-		return l
+		return l, false // shortened, not slid
 	}
 	if a.asksGroups() {
 		l.Groups = a.keptGroups(got.Groups)
 	}
 	if err := a.Store.LoginChecked(ctx, l.ID, l.Groups, got.RefreshToken, a.LoginLifetime); err != nil {
 		a.Logger.Error("saving a login check failed", "err", err)
-		return nil
+		return nil, false
 	}
-	return l
+	return l, true
 }
 
 // gate tells a reverse proxy whether to serve a page of the site: yes to
