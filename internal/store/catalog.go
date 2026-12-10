@@ -121,6 +121,18 @@ func (s *Store) putCatalog(ctx context.Context, tx *sql.Tx, items []CatalogItem,
 				arrived = false
 			}
 		}
+		// A season while the same one is in another of the series' items
+		// (its folder moved to another of the show's folders, merged, or
+		// split out): it didn't arrive, as deleteCatalog doesn't record it
+		// as left.
+		if arrived && it.Kind == "season" && it.SeasonNumber != nil && it.SeriesID != "" {
+			var other int
+			if tx.QueryRowContext(ctx, `SELECT 1 FROM catalog_items c JOIN catalog_items s ON s.id = c.series_id
+				WHERE c.kind = 'season' AND c.season_number = ? AND c.id <> ?
+					AND s.tmdb = (SELECT tmdb FROM catalog_items WHERE id = ?) LIMIT 1`, *it.SeasonNumber, it.ID, it.SeriesID).Scan(&other) == nil {
+				arrived = false
+			}
+		}
 		if _, err := stmt.ExecContext(ctx, it.ID, it.Kind, it.Name, it.SortName, nullInt(it.Year),
 			nullString(it.SeriesID), nullString(it.SeasonID), it.SeasonNumber, it.EpisodeNumber,
 			nullString(tmdb), nullString(it.IMDb), nullString(it.TVDB), it.Rating,
@@ -143,18 +155,18 @@ func (s *Store) putCatalog(ctx context.Context, tx *sql.Tx, items []CatalogItem,
 		// as the item is, pointing to it. Kept from one pass to the next
 		// (their title key too, which RefreshTitleKeys sets): deleted and
 		// made again, each would be told to paired servers as changed, and
-		// go missing from listings until the keys are set again.
-		if it.Kind == "episode" {
-			first, last := 0, -1
-			if it.EpisodeNumber != nil && it.EpisodeNumberEnd != nil {
-				first, last = *it.EpisodeNumber+1, min(*it.EpisodeNumberEnd, *it.EpisodeNumber+maxRange)
-			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_items WHERE range_of = ? AND NOT (episode_number BETWEEN ? AND ?)`,
-				it.ID, first, last); err != nil {
-				return err
-			}
-			for n := first; n <= last; n++ {
-				if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_items (id, kind, name, sort_name, year,
+		// go missing from listings until the keys are set again. An item no
+		// longer an episode (its file indexed as a film) keeps none.
+		first, last := 0, -1
+		if it.Kind == "episode" && it.EpisodeNumber != nil && it.EpisodeNumberEnd != nil {
+			first, last = *it.EpisodeNumber+1, min(*it.EpisodeNumberEnd, *it.EpisodeNumber+maxRange)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_items WHERE range_of = ? AND NOT (episode_number BETWEEN ? AND ?)`,
+			it.ID, first, last); err != nil {
+			return err
+		}
+		for n := first; n <= last; n++ {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_items (id, kind, name, sort_name, year,
 						series_id, season_id, season_number, episode_number, tmdb, imdb, tvdb, rating,
 						seen, library_id, added_at, premiere_date, community_rating,
 						folder_name, file_name, runtime_ms, matched_tmdb, audio_languages, audio_tags, subtitle_tags, picture, range_of)
@@ -172,9 +184,8 @@ func (s *Store) putCatalog(ctx context.Context, tx *sql.Tx, items []CatalogItem,
 						audio_languages = excluded.audio_languages, audio_tags = excluded.audio_tags,
 						subtitle_tags = excluded.subtitle_tags, picture = excluded.picture,
 						range_of = excluded.range_of`,
-					rangeID(it.ID, n), n, it.ID); err != nil {
-					return err
-				}
+				rangeID(it.ID, n), n, it.ID); err != nil {
+				return err
 			}
 		}
 	}
