@@ -672,7 +672,7 @@ func (c *Client) Release(ctx context.Context, kind string, tmdbID int) (*Release
 		return nil, err
 	}
 	if raw.ID != tmdbID {
-		return nil, ErrNotFound
+		return nil, ErrUnusable // an empty answer, or another title's: not "TMDB removed it"
 	}
 	return raw.release(kind), nil
 }
@@ -760,7 +760,7 @@ func (c *Client) TextlessPoster(ctx context.Context, kind string, tmdbID int) (s
 		return "", err
 	}
 	if raw.ID != tmdbID {
-		return "", ErrNotFound
+		return "", ErrUnusable // an empty answer, or another title's: not "TMDB removed it"
 	}
 	return pickTextless(raw.Posters), nil
 }
@@ -802,7 +802,7 @@ func (c *Client) TitleImages(ctx context.Context, kind string, tmdbID int) (map[
 		return nil, err
 	}
 	if raw.ID != tmdbID {
-		return nil, ErrNotFound
+		return nil, ErrUnusable // an empty answer, or another title's: not "TMDB removed it"
 	}
 	out := map[string][]Image{}
 	for typ, list := range map[string][]sized{"poster": raw.Posters, "backdrop": raw.Backdrops, "logo": raw.Logos} {
@@ -890,7 +890,7 @@ func (c *Client) Logo(ctx context.Context, kind string, tmdbID int) (string, err
 		return "", err
 	}
 	if raw.ID != tmdbID {
-		return "", ErrNotFound
+		return "", ErrUnusable // an empty answer, or another title's: not "TMDB removed it"
 	}
 	if logo := pickLogo(raw.Logos, lang, c.languages()...); logo != "" {
 		return logo, nil
@@ -950,7 +950,7 @@ func (c *Client) FilmCollection(ctx context.Context, tmdbID int) (int, error) {
 		return 0, err
 	}
 	if raw.ID != tmdbID {
-		return 0, ErrNotFound
+		return 0, ErrUnusable // an empty answer, or another title's: not "TMDB removed it"
 	}
 	if raw.Collection == nil || !ValidID(raw.Collection.ID) {
 		return 0, nil

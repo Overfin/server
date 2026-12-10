@@ -506,7 +506,7 @@ func TestLogo(t *testing.T) {
 		{"fr-CA", "movie", 550988, "/frlogo1234.png", nil},
 		{"de-DE", "series", 1399, "/nolang1234.png", nil},
 		{"", "series", 1399, "", nil},
-		{"fr-CA", "movie", 1, "", ErrNotFound},     // another title's answer
+		{"fr-CA", "movie", 1, "", ErrUnusable},     // another title's answer
 		{"fr-CA", "movie", 404, "", ErrNotFound},   // TMDB doesn't know it
 		{"fr-CA", "season", 1399, "", ErrNotFound}, // not a kind
 		{"fr-CA en", "movie", 7, "/enlogo1234.png", nil},
@@ -555,7 +555,7 @@ func TestTitleImages(t *testing.T) {
 	if len(got["backdrop"]) != 0 || len(got["logo"]) != 1 {
 		t.Errorf("backdrops, logos: %+v", got)
 	}
-	if _, err := c.TitleImages(context.Background(), "series", 1); !errors.Is(err, ErrNotFound) {
+	if _, err := c.TitleImages(context.Background(), "series", 1); !errors.Is(err, ErrUnusable) {
 		t.Errorf("another title's answer: %v", err)
 	}
 	if _, err := c.TitleImages(context.Background(), "season", 1); !errors.Is(err, ErrNotFound) {

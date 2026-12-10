@@ -35,6 +35,13 @@ func TestUnusableAnswerIsNotNotFound(t *testing.T) {
 		"an empty answer":     func() error { _, err := c.Title(ctx, "series", 1399); return err },
 		"a collection's name": func() error { _, err := c.Collection(ctx, 2345); return err },
 		"a collection's ID":   func() error { _, err := c.Collection(ctx, 10); return err },
+		// An empty answer for a title's other parts: its ratings and age
+		// were wiped, the film taken out of its collection.
+		"a release":           func() error { _, err := c.Release(ctx, "movie", 604); return err },
+		"a film's collection": func() error { _, err := c.FilmCollection(ctx, 604); return err },
+		"a textless poster":   func() error { _, err := c.TextlessPoster(ctx, "movie", 604); return err },
+		"a title's images":    func() error { _, err := c.TitleImages(ctx, "movie", 604); return err },
+		"a logo":              func() error { _, err := c.Logo(ctx, "movie", 604); return err },
 	} {
 		if err := call(); !errors.Is(err, ErrUnusable) || errors.Is(err, ErrNotFound) {
 			t.Errorf("%s: %v, want ErrUnusable", name, err)
