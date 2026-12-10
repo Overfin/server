@@ -972,7 +972,7 @@ func (c *Client) Collection(ctx context.Context, id int) (*Collection, error) {
 		return nil, err
 	}
 	if raw.ID != id {
-		return nil, ErrNotFound
+		return nil, ErrUnusable
 	}
 	// What the region's translation lacks, from the language alone: one
 	// request for the collection and its films.
@@ -1019,7 +1019,7 @@ func (c *Client) Collection(ctx context.Context, id int) (*Collection, error) {
 	out := &Collection{ID: id, Name: textclean.Plain(raw.Name, 300), Overview: textclean.Plain(raw.Overview, 2000),
 		Released: map[int]string{}}
 	if out.Name == "" {
-		return nil, ErrNotFound
+		return nil, ErrUnusable
 	}
 	if imagePath.MatchString(raw.PosterPath) {
 		out.Poster = raw.PosterPath

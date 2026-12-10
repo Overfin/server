@@ -184,7 +184,7 @@ func (c *Client) Title(ctx context.Context, kind string, tmdbID int) (*Full, err
 		return nil, err
 	}
 	if raw.ID != tmdbID {
-		return nil, ErrNotFound
+		return nil, ErrUnusable
 	}
 	if base := c.baseLanguage(); base != "" && (raw.lacks(base) || raw.Tagline == "") {
 		var b struct {
@@ -207,7 +207,7 @@ func (c *Client) Title(ctx context.Context, kind string, tmdbID int) (*Full, err
 	}
 	t, ok := raw.title(kind)
 	if !ok {
-		return nil, ErrNotFound
+		return nil, ErrUnusable
 	}
 	var genres []string
 	var genreIDs []Genre

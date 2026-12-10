@@ -38,6 +38,11 @@ type Source interface {
 var (
 	// ErrNotFound: TMDB doesn't know the title.
 	ErrNotFound = errors.New("tmdb: not found")
+	// ErrUnusable: TMDB answered, with something that can't be used (another
+	// ID, no name left once cleaned, an empty answer). Not ErrNotFound: TMDB
+	// still knows the title, so nothing kept is retired or dropped; tried
+	// again later.
+	ErrUnusable = errors.New("tmdb: an answer that can't be used")
 	// ErrUnauthorized: the key is refused.
 	ErrUnauthorized = errors.New("tmdb: the key is refused")
 )
