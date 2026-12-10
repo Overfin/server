@@ -196,9 +196,29 @@ func Detail(err error) string {
 func subject(s string) string {
 	enc := mime.QEncoding.Encode("utf-8", s)
 	if !strings.HasPrefix(enc, "=?") {
-		return enc
+		return foldSpaces(enc)
 	}
 	return strings.ReplaceAll(enc, "?= =?", "?=\r\n =?")
+}
+
+// foldSpaces folds a long ASCII subject before its spaces, about 78 bytes
+// a line ("Subject: " counted), which unfolding gives back as it was.
+func foldSpaces(s string) string {
+	var b strings.Builder
+	line := len("Subject: ")
+	for i, w := range strings.Split(s, " ") {
+		if i > 0 {
+			if line+1+len(w) > 78 {
+				b.WriteString("\r\n")
+				line = 0
+			}
+			b.WriteByte(' ')
+			line++
+		}
+		b.WriteString(w)
+		line += len(w)
+	}
+	return b.String()
 }
 
 // message is the email's headers and body: plain text alone, or text and
