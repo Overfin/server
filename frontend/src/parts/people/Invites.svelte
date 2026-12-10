@@ -34,7 +34,8 @@
 
   let { sendInvitation = null }: { sendInvitation?: ((email: string, link: string) => Promise<{ summary: string }>) | null } = $props();
 
-  const call = <T = unknown>(method: string, path: string, body?: unknown) => api<T>(method, `/admin/api/modules/invites${path}`, body);
+  const call = <T = unknown>(method: string, path: string, body?: unknown, background = false) =>
+    api<T>(method, `/admin/api/modules/invites${path}`, body, background);
 
   let templates = $state<InviteTemplate[] | null>(null);
   let invites = $state<Invite[]>([]);
@@ -46,10 +47,13 @@
   // shown: the link just made, shown once.
   let shown = $state<{ link: string; label: string; relative: boolean } | null>(null);
 
-  async function load() {
+  // In the background (on news): it doesn't count as someone here.
+  async function load(background = false) {
     try {
       const [t, i, a] = await Promise.all([
-        call<{ items: InviteTemplate[] }>('GET', '/templates'), call<{ items: Invite[] }>('GET', '/invites'), call<{ items: Template[] }>('GET', '/account-templates')]);
+        call<{ items: InviteTemplate[] }>('GET', '/templates', undefined, background),
+        call<{ items: Invite[] }>('GET', '/invites', undefined, background),
+        call<{ items: Template[] }>('GET', '/account-templates', undefined, background)]);
       templates = t.items;
       invites = i.items;
       accountTemplates = a.items;
@@ -63,7 +67,7 @@
   $effect(() => {
     if (news.changed !== heard) {
       heard = news.changed;
-      load();
+      load(true);
     }
   });
 

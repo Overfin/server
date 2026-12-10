@@ -91,7 +91,7 @@
   $effect(() => {
     if (news.changed !== heard) {
       heard = news.changed;
-      load();
+      load(undefined, true); // news isn't someone here
     }
   });
 
