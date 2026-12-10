@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"maps"
 	"path"
 	"slices"
 	"sort"
@@ -79,6 +80,19 @@ func (b *Builder) Again(library string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// keepAgain keeps a library's titles to index again (again).
+func (b *Builder) keepAgain(library string, titles []string) {
+	if b.again == nil {
+		b.again = map[string]map[string]bool{}
+	}
+	if b.again[library] == nil {
+		b.again[library] = map[string]bool{}
+	}
+	for _, t := range titles {
+		b.again[library][t] = true
+	}
 }
 
 // newID is a new item's or version's ID: 32 lowercase hexadecimal digits,
@@ -242,22 +256,21 @@ func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 		if len(skip) == 0 {
 			return
 		}
-		if b.again == nil {
-			b.again = map[string]map[string]bool{}
-		}
-		if b.again[c.Library.ID] == nil {
-			b.again[c.Library.ID] = map[string]bool{}
-		}
-		for t := range skip {
-			b.again[c.Library.ID][t] = true
-		}
+		b.keepAgain(c.Library.ID, slices.Collect(maps.Keys(skip)))
 		b.Logger.Warn("index: titles TMDB couldn't be asked about are left as they were, tried again at the next walk",
 			"library", c.Library.ID, "titles", len(skip))
 	}()
 	for range passes {
 		failed, err := b.index(ctx, c, skip)
-		if err != nil || len(failed) == 0 {
+		if err != nil {
+			// Nothing written (WriteIndex is whole): the change's titles
+			// are indexed again with the library's next change, or at the
+			// next whole walk.
+			b.keepAgain(c.Library.ID, c.Titles)
 			return err
+		}
+		if len(failed) == 0 {
+			return nil
 		}
 		for _, t := range failed {
 			skip[t] = true
@@ -342,22 +355,9 @@ func (b *Builder) index(ctx context.Context, c walk.Change, skip map[string]bool
 	if pass == 0 {
 		pass = 1
 	}
-	if len(items) > 0 {
-		if err := b.DB.PutCatalog(ctx, items, pass); err != nil {
-			return nil, err
-		}
-	}
-	for _, w := range works {
-		if err := b.DB.SetTitleFiles(ctx, c.Library.ID, w.title, w.rows); err != nil {
-			return nil, err
-		}
-	}
 	// reelid's matches, kept as the items' matches: what they're taken for
 	// (an admin's choice first), and the doubts and other candidates the
 	// control panel's Identification shows.
-	if err := b.DB.SetDeparted(ctx, left, found, time.Now()); err != nil {
-		return nil, err
-	}
 	var ms []store.ItemMatch
 	for _, w := range works {
 		for _, it := range w.items {
@@ -365,9 +365,6 @@ func (b *Builder) index(ctx context.Context, c walk.Change, skip map[string]bool
 				ms = append(ms, store.ItemMatch{ItemID: it.ID, Match: m, FolderName: it.FolderName, FileName: it.FileName})
 			}
 		}
-	}
-	if err := b.DB.SetMatches(ctx, ms, time.Now()); err != nil {
-		return nil, err
 	}
 	// Items no file holds any more go, with a series or a season left
 	// with nothing.
@@ -399,10 +396,14 @@ func (b *Builder) index(ctx context.Context, c walk.Change, skip map[string]bool
 			}
 		}
 	}
-	if len(gone) > 0 {
-		if err := b.DB.DeleteCatalog(ctx, gone); err != nil {
-			return nil, err
-		}
+	// Written whole: a write that fails leaves the index as it was, and
+	// the change is indexed again (changed).
+	write := store.IndexWrite{Library: c.Library.ID, Items: items, Pass: pass, Left: left, Found: found, Matches: ms, Gone: gone, At: time.Now()}
+	for _, w := range works {
+		write.Titles = append(write.Titles, store.TitleFiles{Title: w.title, Files: w.rows})
+	}
+	if err := b.DB.WriteIndex(ctx, write); err != nil {
+		return nil, err
 	}
 	if err := b.DB.RefreshTitleKeys(ctx); err != nil {
 		return nil, err

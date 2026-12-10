@@ -74,11 +74,11 @@ const maxRange = 20
 // PutCatalog adds or updates titles, marking them seen by the full pass
 // pass (the current one, for changes read between passes).
 func (s *Store) PutCatalog(ctx context.Context, items []CatalogItem, pass int64) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return s.inTx(ctx, func(tx *sql.Tx) error { return s.putCatalog(ctx, tx, items, pass) })
+}
+
+// putCatalog is PutCatalog within tx.
+func (s *Store) putCatalog(ctx context.Context, tx *sql.Tx, items []CatalogItem, pass int64) error {
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO catalog_items (id, kind, name, sort_name, year,
 		series_id, season_id, season_number, episode_number, tmdb, imdb, tvdb, rating,
 		seen, library_id, added_at, premiere_date, community_rating,
@@ -187,7 +187,7 @@ func (s *Store) PutCatalog(ctx context.Context, items []CatalogItem, pass int64)
 			AND series_id IN (SELECT id FROM catalog_items WHERE kind = 'series')`); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 // UnseenCatalog lists the titles the full pass pass didn't see: gone from
@@ -212,11 +212,11 @@ func (s *Store) UnseenCatalog(ctx context.Context, pass int64) ([]string, error)
 // DeleteCatalog removes titles from the index: the films and seasons
 // among them left the libraries (title_history).
 func (s *Store) DeleteCatalog(ctx context.Context, ids []string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return s.inTx(ctx, func(tx *sql.Tx) error { return s.deleteCatalog(ctx, tx, ids) })
+}
+
+// deleteCatalog is DeleteCatalog within tx.
+func (s *Store) deleteCatalog(ctx context.Context, tx *sql.Tx, ids []string) error {
 	// The rows of a file's other episodes go with it.
 	for _, id := range ids {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_items WHERE range_of = ?`, id); err != nil {
@@ -271,7 +271,7 @@ func (s *Store) DeleteCatalog(ctx context.Context, ids []string) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // CatalogCounts counts the indexed titles, by kind.

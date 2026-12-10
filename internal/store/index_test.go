@@ -11,13 +11,13 @@ func TestItemIndexFiles(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
 	at := time.Unix(1_700_000_000, 0)
-	if err := s.SetTitleFiles(ctx, "lib", "Heat (1995)", []IndexFile{
+	if err := titleFiles(ctx, s, "lib", "Heat (1995)", []IndexFile{
 		{Path: "/m/Heat (1995)/a.mkv", Size: 1, Modified: at, ItemID: "film", SourceID: "v1", AddedAt: at},
 		{Path: "/m/Heat (1995)/b.mkv", Size: 2, Modified: at, ItemID: "film", SourceID: "v2", AddedAt: at},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetTitleFiles(ctx, "lib", "Up (2009)", []IndexFile{{Path: "/m/Up (2009)/up.mkv", Size: 3, Modified: at, ItemID: "other", SourceID: "o", AddedAt: at}}); err != nil {
+	if err := titleFiles(ctx, s, "lib", "Up (2009)", []IndexFile{{Path: "/m/Up (2009)/up.mkv", Size: 3, Modified: at, ItemID: "other", SourceID: "o", AddedAt: at}}); err != nil {
 		t.Fatal(err)
 	}
 	files, err := s.ItemIndexFiles(ctx, "film")
@@ -104,7 +104,7 @@ func TestSeriesOfTVDBAndEpisodeFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.SetTitleFiles(ctx, "lib", "Frieren (2023)", []IndexFile{
+	if err := titleFiles(ctx, s, "lib", "Frieren (2023)", []IndexFile{
 		{Path: "/m/Frieren (2023)/Season 2/Frieren - S02E01.mkv", Size: 1, Modified: at, ItemID: "ep29", SourceID: "v", AddedAt: at},
 	}); err != nil {
 		t.Fatal(err)
@@ -119,4 +119,9 @@ func TestSeriesOfTVDBAndEpisodeFiles(t *testing.T) {
 	if err != nil || len(files) != 1 || files[0].Season != 1 || files[0].Title != "Frieren (2023)" {
 		t.Errorf("files: %+v %v", files, err)
 	}
+}
+
+// titleFiles replaces a title folder's files, as indexing does.
+func titleFiles(ctx context.Context, s *Store, library, title string, files []IndexFile) error {
+	return s.WriteIndex(ctx, IndexWrite{Library: library, Titles: []TitleFiles{{Title: title, Files: files}}, At: time.Now()})
 }

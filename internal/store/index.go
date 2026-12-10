@@ -211,13 +211,8 @@ func (s *Store) IndexTitles(ctx context.Context, library string) ([]string, erro
 	return out, rows.Err()
 }
 
-// SetTitleFiles replaces the files of a library's title with files.
-func (s *Store) SetTitleFiles(ctx context.Context, library, title string, files []IndexFile) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+// setTitleFiles replaces the files of a library's title with files.
+func (s *Store) setTitleFiles(ctx context.Context, tx *sql.Tx, library, title string, files []IndexFile) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM index_files WHERE library_id = ? AND title = ?`, library, title); err != nil {
 		return err
 	}
@@ -231,7 +226,7 @@ func (s *Store) SetTitleFiles(ctx context.Context, library, title string, files 
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // IndexLibraries are the libraries the index has files of.
@@ -392,14 +387,9 @@ func (s *Store) DepartedFiles(ctx context.Context) (map[string]Departed, error) 
 	return out, rows.Err()
 }
 
-// SetDeparted keeps files that left (left), forgets those found again
+// setDeparted keeps files that left (left), forgets those found again
 // (found, by fingerprint) and those waited for long enough.
-func (s *Store) SetDeparted(ctx context.Context, left []Departed, found []string, now time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+func (s *Store) setDeparted(ctx context.Context, tx *sql.Tx, left []Departed, found []string, now time.Time) error {
 	for _, fp := range found {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM index_departed WHERE fingerprint = ?`, fp); err != nil {
 			return err
@@ -416,7 +406,7 @@ func (s *Store) SetDeparted(ctx context.Context, left []Departed, found []string
 	if _, err := tx.ExecContext(ctx, `DELETE FROM index_departed WHERE left_at < ?`, now.Add(-departedFor).Unix()); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 // VersionFingerprints are the fingerprints the keepers took of versions'
@@ -435,4 +425,71 @@ func (s *Store) VersionFingerprints(ctx context.Context, versions [][2]string) (
 		out[v] = fp
 	}
 	return out, nil
+}
+
+// ---- One change, written whole ----------------------------------------------
+
+// IndexWrite is what indexing one change writes: its items (seen by the
+// full pass Pass), its title folders' files, the files that left and
+// those found again, reelid's matches, and the items no file holds any
+// more.
+type IndexWrite struct {
+	Library string
+	Items   []CatalogItem
+	Pass    int64
+	Titles  []TitleFiles
+	Left    []Departed
+	Found   []string
+	Matches []ItemMatch
+	Gone    []string
+	At      time.Time
+}
+
+// TitleFiles are a title folder's files.
+type TitleFiles struct {
+	Title string
+	Files []IndexFile
+}
+
+// WriteIndex writes a change in one transaction: one that fails leaves
+// the index as it was, never half a move. The titles' keys are not
+// refreshed (RefreshTitleKeys).
+func (s *Store) WriteIndex(ctx context.Context, w IndexWrite) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if len(w.Items) > 0 {
+			if err := s.putCatalog(ctx, tx, w.Items, w.Pass); err != nil {
+				return err
+			}
+		}
+		for _, t := range w.Titles {
+			if err := s.setTitleFiles(ctx, tx, w.Library, t.Title, t.Files); err != nil {
+				return err
+			}
+		}
+		if err := s.setDeparted(ctx, tx, w.Left, w.Found, w.At); err != nil {
+			return err
+		}
+		for _, x := range w.Matches {
+			if _, err := s.setMatch(ctx, tx, x, w.At); err != nil {
+				return err
+			}
+		}
+		if len(w.Gone) > 0 {
+			return s.deleteCatalog(ctx, tx, w.Gone)
+		}
+		return nil
+	})
+}
+
+// inTx runs f in a transaction, committed when f succeeds.
+func (s *Store) inTx(ctx context.Context, f func(tx *sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := f(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
