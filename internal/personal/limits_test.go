@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -53,5 +54,21 @@ func TestImplausibleUserData(t *testing.T) {
 	}
 	if s.PlayCount < 0 {
 		t.Errorf("negative play count kept: %d", s.PlayCount)
+	}
+}
+
+// What's kept of an item until the end of the copy is bounded, whatever
+// the other server sends with it.
+func TestKeptIsBounded(t *testing.T) {
+	big := strings.Repeat("x", 1<<20)
+	it := kept(item{Id: hostileID(1), Type: big, SeriesId: big,
+		ProviderIds: map[string]string{"Tmdb": "949", "Imdb": big, big: "1"},
+		UserData:    &userData{LastPlayedDate: big}})
+	size := len(it.Id) + len(it.Type) + len(it.SeriesId) + len(it.UserData.LastPlayedDate)
+	for k, v := range it.ProviderIds {
+		size += len(k) + len(v)
+	}
+	if size > 200 || it.ProviderIds["Tmdb"] != "949" {
+		t.Errorf("kept %d bytes: %+v", size, it.ProviderIds["Tmdb"])
 	}
 }

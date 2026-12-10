@@ -56,7 +56,7 @@ func FromServer(ctx context.Context, jf *Server, a Auth, userID string) (states 
 			}
 			for _, it := range page {
 				if id, err := NormalizeID(it.Id); err == nil && it.UserData != nil {
-					items[id] = it
+					items[id] = kept(it)
 				}
 			}
 			if len(page) < pageSize {
@@ -128,6 +128,32 @@ func FromServer(ctx context.Context, jf *Server, a Auth, userID string) (states 
 		states = append(states, stateOf(key, "", *it.UserData))
 	}
 	return states, skipped, nil
+}
+
+// kept is what's kept of an item until the end of the copy: the IDs the
+// keys are made from, no longer than any real one; the rest the other
+// server sent (one page can be 4 MiB, a copy 600 pages) is let go.
+func kept(it item) item {
+	ids := map[string]string{}
+	for _, k := range []string{"Tmdb", "Tvdb", "Imdb"} {
+		if v := it.ProviderIds[k]; v != "" && len(v) <= 20 {
+			ids[k] = v
+		}
+	}
+	it.ProviderIds = ids
+	if len(it.Type) > 10 {
+		it.Type = ""
+	}
+	if id, err := NormalizeID(it.SeriesId); err == nil {
+		it.SeriesId = id
+	} else {
+		it.SeriesId = ""
+	}
+	if len(it.UserData.LastPlayedDate) > 40 {
+		it.UserData.LastPlayedDate = ""
+	}
+	it.Id, _ = NormalizeID(it.Id) // checked by the caller
+	return it
 }
 
 // stateOf is what UserData says a profile did with a title.
