@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1346,20 +1347,20 @@ func (l *windowLimiter) capped(k *limited, now time.Time) bool {
 	return n >= l.max
 }
 
-// allows says whether key has room for one more event, without counting
-// one: for limits that count only failures.
-func (l *windowLimiter) allows(key string, now time.Time) bool {
+// undo takes back the event counted for key at t.
+func (l *windowLimiter) undo(key string, t time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	e, ok := l.keys[key]
 	if !ok {
-		return true
+		return
 	}
-	n := 0
-	for _, t := range e.Value.(*limited).events {
-		if now.Sub(t) < l.window {
-			n++
-		}
+	k := e.Value.(*limited)
+	if i := slices.Index(k.events, t); i >= 0 {
+		k.events = slices.Delete(k.events, i, i+1)
 	}
-	return n < l.max
+	if len(k.events) == 0 {
+		l.order.Remove(e)
+		delete(l.keys, key)
+	}
 }

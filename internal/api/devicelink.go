@@ -212,21 +212,27 @@ func (m *Managed) deviceSigner(w http.ResponseWriter, r *http.Request) (subject,
 	return u.Subject, cleanCode(req.Code)
 }
 
-// wrongCode counts a wrong code, and answers it.
-func (m *Managed) wrongCode(w http.ResponseWriter, r *http.Request, subject string) {
+// tryCode counts a code's try before it is looked up, so that tries sent
+// at once can't all pass the check before any is counted; the try is given
+// back unless the code turns out wrong (only wrong codes are limited). It
+// answers, and gives false, when someone is at the limit; else it gives
+// what gives the try back.
+func (m *Managed) tryCode(w http.ResponseWriter, r *http.Request, subject string) (func(), bool) {
 	now := time.Now()
 	client := clientFrom(identity.ClientIP(r.Context()))
-	if !m.codesBySubject.allow(subject, now) || !m.codesByClient.allow(client, now) {
+	if !m.codesBySubject.allow(subject, now) {
 		m.refuse(w, r, problem.RateLimited, "tooManyTries")
-		return
+		return nil, false
 	}
-	m.refuse(w, r, problem.NotFound, "codeUnknown")
-}
-
-// mayTryCode says whether someone may try a code now, without counting it.
-func (m *Managed) mayTryCode(r *http.Request, subject string) bool {
-	now := time.Now()
-	return m.codesBySubject.allows(subject, now) && m.codesByClient.allows(clientFrom(identity.ClientIP(r.Context())), now)
+	if !m.codesByClient.allow(client, now) {
+		m.codesBySubject.undo(subject, now)
+		m.refuse(w, r, problem.RateLimited, "tooManyTries")
+		return nil, false
+	}
+	return func() {
+		m.codesBySubject.undo(subject, now)
+		m.codesByClient.undo(client, now)
+	}, true
 }
 
 // deviceLook tells what a code would sign in: the screen's kind, and how
@@ -236,15 +242,16 @@ func (m *Managed) deviceLook(w http.ResponseWriter, r *http.Request) {
 	if subject == "" {
 		return
 	}
-	if !m.mayTryCode(r, subject) {
-		m.refuse(w, r, problem.RateLimited, "tooManyTries")
+	giveBack, ok := m.tryCode(w, r, subject)
+	if !ok {
 		return
 	}
 	d, err := m.Store.PendingDeviceCode(r.Context(), code)
 	if code == "" || errors.Is(err, store.ErrNotFound) {
-		m.wrongCode(w, r, subject)
+		m.refuse(w, r, problem.NotFound, "codeUnknown")
 		return
 	}
+	giveBack()
 	if err != nil {
 		m.fail(w, r, err)
 		return
@@ -259,15 +266,16 @@ func (m *Managed) deviceConfirm(w http.ResponseWriter, r *http.Request) {
 	if subject == "" {
 		return
 	}
-	if !m.mayTryCode(r, subject) {
-		m.refuse(w, r, problem.RateLimited, "tooManyTries")
+	giveBack, ok := m.tryCode(w, r, subject)
+	if !ok {
 		return
 	}
 	err := m.Store.ConfirmDeviceCode(r.Context(), code, subject)
 	if code == "" || errors.Is(err, store.ErrNotFound) {
-		m.wrongCode(w, r, subject)
+		m.refuse(w, r, problem.NotFound, "codeUnknown")
 		return
 	}
+	giveBack()
 	if err != nil {
 		m.fail(w, r, err)
 		return
