@@ -456,6 +456,12 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 			return 0, nil // gone or refused meanwhile: the next pass
 		}
 		defer fl.Close()
+		// Still the file fingerprinted (an upgrade under the same name
+		// since, hours on a long backlog): its marks would be kept as the
+		// old one's. The next pass marks the new one.
+		if fp, err := files.Fingerprint(fl); err != nil || fp != f.fp {
+			return 0, nil
+		}
 		paths[i] = fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), fl.Fd())
 		fps[paths[i]] = f.fp
 	}
