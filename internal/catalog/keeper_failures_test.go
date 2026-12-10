@@ -133,3 +133,39 @@ func TestFailingPicksDontStarveTheRest(t *testing.T) {
 		t.Errorf("pick 200 never described after 3 passes; film 100 asked %d times", src.asked[100])
 	}
 }
+
+// findCounting: Find fails (not 404) for tt0000100..tt0000109, always, and
+// finds every other IMDb ID; it counts what it's asked.
+type findCounting struct {
+	fakeTitles
+	asked map[string]int
+}
+
+func (f *findCounting) Find(_ context.Context, _, _, external string) (int, error) {
+	f.asked[external]++
+	if external < "tt0000200" {
+		return 0, errors.New("tmdb: /find answered 500")
+	}
+	return 0, tmdb.ErrNotFound
+}
+
+// Ten lookups by IMDb ID that always fail, first in the list, don't stop
+// every pass before the rest: they're left a while once failed.
+func TestFailingFindsDontStarveTheRest(t *testing.T) {
+	st := keeperStore(t)
+	ctx := context.Background()
+	var items []store.CatalogItem
+	for i := range 10 {
+		items = append(items, store.CatalogItem{ID: id(i + 1), Kind: "movie", Name: "Bad", SortName: "b", IMDb: fmt.Sprintf("tt%07d", 100+i)})
+	}
+	items = append(items, store.CatalogItem{ID: id(50), Kind: "movie", Name: "Good", SortName: "g", IMDb: "tt0000200"})
+	st.PutCatalog(ctx, items, 1)
+	src := &findCounting{asked: map[string]int{}}
+	k := NewTitles(func() TitleSource { return src }, st, quiet(), time.Hour, 0)
+	for range 3 {
+		k.Once(ctx)
+	}
+	if src.asked["tt0000200"] == 0 {
+		t.Errorf("tt0000200 never looked up after 3 passes; tt0000100 %d times", src.asked["tt0000100"])
+	}
+}

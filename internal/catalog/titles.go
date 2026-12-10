@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -62,8 +63,9 @@ type Titles struct {
 	// namesTried: when each series' specials' English names were last
 	// asked (specialNames).
 	namesTried map[string]time.Time
-	// fetchFailed: when each title whose fetch failed last did, by key:
-	// left for failedFor, so the titles always failing don't stop, at the
+	// fetchFailed: when each title whose fetch failed last did, by key
+	// (a lookup by IMDb or TVDB ID, by "find:" and that ID): left for
+	// failedFor, so the titles always failing don't stop, at the
 	// head of the list each pass, those behind them.
 	fetchFailed map[string]time.Time
 }
@@ -727,12 +729,27 @@ func (a *Titles) FetchSeason(ctx context.Context, seriesID string, n int) error 
 // find looks for the library's films and series known only by an IMDb or
 // TVDB ID on TMDB, so they get its data too.
 func (a *Titles) find(ctx context.Context, src TitleSource) error {
-	todo, err := a.Store.TitlesToFind(ctx, a.clock().Add(-TitlesFresh), 200)
+	// Those that failed lately are left (fetchFailed, by "find:" and the
+	// title's ID there), so ten that always fail at the head of the list
+	// don't stop every pass before the rest.
+	failed := map[string]bool{}
+	a.mu.Lock()
+	for k, at := range a.fetchFailed {
+		if strings.HasPrefix(k, "find:") && a.clock().Sub(at) < failedFor {
+			failed[k] = true
+		}
+	}
+	a.mu.Unlock()
+	todo, err := a.Store.TitlesToFind(ctx, a.clock().Add(-TitlesFresh), 200+len(failed))
 	if err != nil {
 		return err
 	}
 	found, streak := 0, 0
 	for _, t := range todo {
+		key := "find:" + t.Kind + "/" + t.Source + "/" + t.External
+		if failed[key] {
+			continue
+		}
 		id, err := src.Find(ctx, t.Kind, t.Source, t.External)
 		switch {
 		case errors.Is(err, tmdb.ErrNotFound):
@@ -742,6 +759,12 @@ func (a *Titles) find(ctx context.Context, src TitleSource) error {
 		case err != nil:
 			// One that fails is passed over, not the pass's fetches with
 			// it; ten in a row, TMDB is out of reach: the rest wait.
+			a.mu.Lock()
+			if a.fetchFailed == nil {
+				a.fetchFailed = map[string]time.Time{}
+			}
+			a.fetchFailed[key] = a.clock()
+			a.mu.Unlock()
 			if streak++; streak == 10 {
 				a.Logger.Warn("catalog: titles couldn't be found on TMDB by their IMDb or TVDB ID; tried again next time", "err", err)
 				return nil
