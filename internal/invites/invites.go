@@ -195,7 +195,7 @@ func (Feature) Release(ctx context.Context, h feature.Host, hold string) error {
 // Otherwise the invitation's cookie carries a code, whose invitation must
 // still work.
 func (Feature) NewAccount(ctx context.Context, h feature.Host, r *http.Request) (*feature.AccountPlan, error) {
-	inv, held, err := invitationOf(ctx, h.DB(), r)
+	inv, held, registered, err := invitationOf(ctx, h.DB(), r)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +213,10 @@ func (Feature) NewAccount(ctx context.Context, h feature.Host, r *http.Request) 
 		}
 	}
 	if inv == nil {
-		if h.Setting("required") == "on" && !feature.Adopting(ctx) && !feature.Admin(ctx) && !feature.Admitted(ctx) {
+		// Someone who registered gets an account only with their
+		// invitation (rules 91, 92), required or not: once it's deleted,
+		// or their hold lapsed, none.
+		if (registered || h.Setting("required") == "on") && !feature.Adopting(ctx) && !feature.Admin(ctx) && !feature.Admitted(ctx) {
 			return nil, &feature.Refusal{Type: feature.InvitationRequired}
 		}
 		return nil, nil
@@ -321,29 +324,31 @@ func usable(ctx context.Context, db *sql.DB, code string) (*invite, error) {
 
 // invitationOf is the invitation that shapes the visitor's new account,
 // nil for none, with the hash of the hold that brings it ("" when it came
-// by a code).
-func invitationOf(ctx context.Context, db *sql.DB, r *http.Request) (inv *invite, held string, err error) {
+// by a code); registered says the visitor registered holding a use of one.
+func invitationOf(ctx context.Context, db *sql.DB, r *http.Request) (inv *invite, held string, registered bool, err error) {
 	stored, err := feature.Held(ctx)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
 	switch {
 	case holdPattern.MatchString(stored):
 		// Someone who registered: their invitation only, never another's
 		// cookie in their browser (rule 91), even once the hold is over.
 		inv, err = heldBy(ctx, db, hash(stored))
-		return inv, hash(stored), err
+		return inv, hash(stored), true, err
 	case stored != "":
 		// A registration from before holds kept the code itself: its
 		// invitation only, as with a hold.
+		// (Not counted as registered: whether its registration took a
+		// use isn't known, so a used-up invitation may be its own.)
 		inv, err = usable(ctx, db, stored)
-		return inv, "", err
+		return inv, "", false, err
 	}
 	if c, err := cookie.Get(r, cookieName); err == nil {
 		inv, err := usable(ctx, db, c.Value)
-		return inv, "", err
+		return inv, "", false, err
 	}
-	return nil, "", nil
+	return nil, "", false, nil
 }
 
 // heldBy returns the invitation whose use a registration holds, by the
