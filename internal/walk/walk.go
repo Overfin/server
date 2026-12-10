@@ -267,6 +267,11 @@ func (w *Walker) walk(ctx context.Context) error {
 			if w.isOwned(root) {
 				continue // never a library's: its files leave
 			}
+			// A folder two libraries have is the first's, as events see it
+			// (libraryOf).
+			if id, at, _ := libraryOf(libs, root); id != lib.ID || at != root {
+				continue
+			}
 			before := len(found)
 			// A library folder that is itself a link is walked where it
 			// leads (WalkDir doesn't follow it), its files still named
@@ -313,6 +318,11 @@ func (w *Walker) walk(ctx context.Context) error {
 					if w.isOwned(path) {
 						return filepath.SkipDir
 					}
+					// Another library's folder inside this one is that
+					// library's (the deepest, as files.Resolve has it).
+					if _, at, _ := libraryOf(libs, path); path != root && at != root {
+						return filepath.SkipDir
+					}
 					dirs = append(dirs, path)
 					return nil
 				}
@@ -356,9 +366,13 @@ func (w *Walker) walk(ctx context.Context) error {
 			}
 		}
 	}
-	// What couldn't be read stays as it was.
+	// What couldn't be read stays as it was, but a file another library
+	// found this walk (a library folder inside that one) is that one's.
 	w.mu.Lock()
 	for p, f := range w.files {
+		if _, ok := found[p]; ok {
+			continue
+		}
 		for _, u := range unreadable {
 			if p == u || strings.HasPrefix(p, u+string(filepath.Separator)) {
 				found[p] = f
@@ -508,16 +522,19 @@ func (w *Walker) dirty(ctx context.Context) error {
 	return nil
 }
 
-// libraryOf is the library and library folder a folder is in.
+// libraryOf is the library and library folder a folder is in: the
+// deepest library folder holding it (as files.Resolve has it), the first
+// listed of a folder two libraries have.
 func libraryOf(libs []Library, dir string) (string, string, bool) {
+	id, at := "", ""
 	for _, l := range libs {
 		for _, root := range l.Folders {
-			if dir == root || strings.HasPrefix(dir, root+string(filepath.Separator)) {
-				return l.ID, root, true
+			if (dir == root || strings.HasPrefix(dir, root+string(filepath.Separator))) && len(root) > len(at) {
+				id, at = l.ID, root
 			}
 		}
 	}
-	return "", "", false
+	return id, at, at != ""
 }
 
 // fileOf is the file at path, as the library counts it.
@@ -555,6 +572,13 @@ func (w *Walker) apply(found map[string]File, looked map[string]bool, full bool)
 		old, counted := w.files[p]
 		if counted && old.Size == f.Size && old.Mod.Equal(f.Mod) {
 			delete(w.seen, p)
+			// The same file, now another library's (a library folder
+			// added inside another's): it moves at once.
+			if old.Library != f.Library || old.Root != f.Root {
+				w.files[p] = f
+				mark(old)
+				mark(f)
+			}
 			continue
 		}
 		s, waiting := w.seen[p]
