@@ -463,6 +463,8 @@ username = "media@example.org"
 		"[mail]\nfrom = \"a@example.org\"\n":                                                                "mail.host is required",
 		"[site]\nurl = \"https://media.example.org/movies\"\n":                                              "site.url",
 		"[site]\nurl = \"HTTPS://media.example.org\"\n":                                                     "site.url",
+		"[site]\nurl = \"https://media.example.org?\"\n":                                                    "site.url",
+		"[site]\nurl = \"https://media.example.org/#\"\n":                                                   "site.url",
 		"[oidc]\nissuer = \"https://auth.example.org\"\n":                                                   "[oidc] is for",
 	} {
 		_, err := Load(writeFile(t, file), env(vars))

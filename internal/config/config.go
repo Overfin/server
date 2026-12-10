@@ -754,7 +754,7 @@ func (c *Config) validate() error {
 		// (HTTPS cookies, HSTS), and "HTTPS://" would turn them off.
 		if u, err := url.Parse(s); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
 			!strings.HasPrefix(s, u.Scheme+"://") ||
-			u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+			u.User != nil || (u.Path != "" && u.Path != "/") || strings.ContainsAny(s, "?#") {
 			add("site.url must be the site's address alone, e.g. \"https://media.example.org\"")
 		}
 	}
