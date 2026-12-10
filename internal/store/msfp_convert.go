@@ -75,6 +75,7 @@ const (
 var goMigrations = map[int]func(ctx context.Context, tx *sql.Tx, s *Store) error{
 	129: convertFederation,
 	132: resealRevoked,
+	172: foldOwnNames,
 }
 
 // resealRevoked seals this server's revoked key (msfp.ServerRecord's

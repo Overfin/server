@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -86,7 +87,7 @@ func (s *Store) SearchLibrary(ctx context.Context, query string, limit int, trus
 		return nil, nil
 	}
 	pattern, prefix := likeWords(q), strings.TrimSuffix(likePrefix(q), "%")+"%"
-	name := `coalesce(t.search_name, lower(i.name))`
+	name := `coalesce(t.search_name, i.name)`
 	rank := func(name string) string {
 		return `CASE WHEN ` + name + ` = ?1 THEN 0 WHEN ` + name + ` LIKE ?2 ESCAPE '\' THEN 1 WHEN ` + name + ` LIKE ?3 ESCAPE '\' THEN 2 ELSE 3 END`
 	}
@@ -114,7 +115,7 @@ func (s *Store) SearchLibrary(ctx context.Context, query string, limit int, trus
 		return nil, err
 	}
 	indexed := len(rids) <= names/searchIndexShare
-	items := `SELECT kind, tmdb, title_key, name, community_rating FROM catalog_items`
+	items := `SELECT kind, tmdb, title_key, coalesce(search_own, lower(name)) AS name, community_rating FROM catalog_items`
 	hits, local, peer := "", items, ""
 	args := []any{q, prefix, pattern, limit}
 	if indexed {
@@ -155,6 +156,34 @@ func (s *Store) PutPeopleHits(ctx context.Context, people []PersonHit, at time.T
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO tmdb_people (id, name, biography, birthplace, department, profile,
 				credits, fetched_at) VALUES (?, ?, '', '', ?, ?, '[]', ?) ON CONFLICT (id) DO NOTHING`,
 			p.TMDB, p.Name, p.Department, nullString(p.Profile), at.Unix()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// foldOwnNames fills migration 172's search_own: the films' and series'
+// own names folded as queries are, which its trigger indexes again.
+func foldOwnNames(ctx context.Context, tx *sql.Tx, _ *Store) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id, name FROM catalog_items WHERE kind IN ('movie', 'series')`)
+	if err != nil {
+		return err
+	}
+	names := map[string]string{}
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			rows.Close()
+			return err
+		}
+		names[id] = name
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, name := range names {
+		if _, err := tx.ExecContext(ctx, `UPDATE catalog_items SET search_own = ? WHERE id = ?`, Fold(name), id); err != nil {
 			return err
 		}
 	}

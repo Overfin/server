@@ -78,13 +78,22 @@ func (s *Store) PutCatalog(ctx context.Context, items []CatalogItem, pass int64)
 }
 
 // putCatalog is PutCatalog within tx.
+// searchOwn is a film's or series' own name as searches read it (folded
+// as queries are, migration 172); none for other items.
+func searchOwn(it CatalogItem) any {
+	if it.Kind != "movie" && it.Kind != "series" {
+		return nil
+	}
+	return Fold(it.Name)
+}
+
 func (s *Store) putCatalog(ctx context.Context, tx *sql.Tx, items []CatalogItem, pass int64) error {
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO catalog_items (id, kind, name, sort_name, year,
 		series_id, season_id, season_number, episode_number, tmdb, imdb, tvdb, rating,
 		seen, library_id, added_at, premiere_date, community_rating,
-		folder_name, file_name, runtime_ms, matched_tmdb, audio_languages, audio_tags, subtitle_tags, picture)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-		ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
+		folder_name, file_name, runtime_ms, matched_tmdb, audio_languages, audio_tags, subtitle_tags, picture, search_own)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+		ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, search_own = excluded.search_own,
 			sort_name = excluded.sort_name, year = excluded.year, series_id = excluded.series_id,
 			season_id = excluded.season_id, season_number = excluded.season_number,
 			episode_number = excluded.episode_number, tmdb = excluded.tmdb, imdb = excluded.imdb,
@@ -139,7 +148,7 @@ func (s *Store) putCatalog(ctx context.Context, tx *sql.Tx, items []CatalogItem,
 			pass,
 			nullString(it.LibraryID), added, nullString(it.PremiereDate), it.CommunityRating,
 			nullString(it.FolderName), nullString(it.FileName), nullInt64(it.RuntimeMs), nullString(it.TMDB),
-			jsonList(it.AudioLanguages), jsonList(it.AudioTags), jsonList(it.SubtitleTags)); err != nil {
+			jsonList(it.AudioLanguages), jsonList(it.AudioTags), jsonList(it.SubtitleTags), searchOwn(it)); err != nil {
 			return err
 		}
 		if arrived {
