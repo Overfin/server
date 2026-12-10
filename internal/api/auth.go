@@ -71,7 +71,15 @@ type Auth struct {
 	mu      sync.Mutex
 	pending map[string]pendingAuth // by state
 	locks   [64]sync.Mutex         // re-checks, striped by login ID
+	// failed are the logins whose last re-check failed with the provider
+	// out of reach, by ID, with when: the requests waiting behind it
+	// don't each try again (each up to the client's timeout, in turn).
+	failed sync.Map
 }
+
+// recheckRetry is how long a re-check that failed (the provider out of
+// reach) isn't tried again for that login, within the outage grace.
+const recheckRetry = time.Minute
 
 // pendingAuth is one login or step-up waiting for the provider's answer.
 type pendingAuth struct {
@@ -163,6 +171,10 @@ func (a *Auth) current(ctx context.Context, token string) *store.Login {
 	if time.Since(l.Checked) < a.Recheck {
 		return l // someone else just did it
 	}
+	if at, ok := a.failed.Load(l.ID); ok && time.Since(at.(time.Time)) < recheckRetry && time.Since(l.Checked) < outageGrace {
+		return l // someone else just tried, the provider out of reach
+	}
+	a.failed.Delete(l.ID)
 	got, err := a.Provider.Refresh(ctx, l.RefreshToken, l.Subject)
 	switch {
 	case errors.Is(err, oidc.ErrRevoked):
@@ -176,6 +188,7 @@ func (a *Auth) current(ctx context.Context, token string) *store.Login {
 	case err != nil:
 		if time.Since(l.Checked) < outageGrace {
 			a.Logger.Warn("re-checking a login failed; still accepting it for now", "err", err)
+			a.failed.Store(l.ID, time.Now())
 			return l
 		}
 		a.Logger.Error("re-checking a login failed for too long; refusing it", "err", err)
