@@ -538,8 +538,24 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 		// paired server restarted): read on under a new playback of the
 		// same copy, same etag only (msfp.Engine.Restart).
 		if again, rerr := eng.Restart(ctx, st.Remote.Current()); rerr == nil {
-			if st.Remote.Restarted(id, again) {
+			kept := st.Remote.Restarted(id, again)
+			if kept {
 				s.Playback.Logger.Info("a paired server's file read on under a new playback", "playback", st.ID)
+			}
+			select {
+			case <-st.Over():
+				kept = false // ended meanwhile: its stop may have named the old one
+			default:
+			}
+			if !kept {
+				// Another read restarted it first, or it ended: this new
+				// playback there is nobody's, and stopped (a second stop
+				// of one is simply not found).
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					defer cancel()
+					eng.Stop(ctx, again.ID, -1)
+				}()
 			}
 			err = eng.Fetch(ctx, st.Remote.ID(), path, r.Header.Get("Range"), msfp.NewHTTPSink(ctx, sw))
 		} else if errors.Is(rerr, msfp.ErrCopyChanged) {
