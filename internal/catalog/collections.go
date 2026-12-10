@@ -161,6 +161,15 @@ func (c *Collections) fetch(ctx context.Context) error {
 			switch {
 			case errors.Is(err, tmdb.ErrUnauthorized), ctx.Err() != nil:
 				return err
+			case errors.Is(err, tmdb.ErrNotFound):
+				// Gone from TMDB: its films belong to none, as one TMDB
+				// doesn't know does (it was asked again on every pass, and
+				// ten in a row stopped the pass before the others).
+				if err := c.Store.DropCollection(ctx, id); err != nil {
+					return err
+				}
+				streak = 0
+				continue
 			case err != nil:
 				failed[id] = true
 				if streak++; streak == 10 {

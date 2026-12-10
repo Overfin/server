@@ -22,6 +22,7 @@ import (
 type fakeCollections struct {
 	fakeTitles
 	pages   []int // films whose page was asked
+	asked   []int // collections asked for
 	failing bool  // FilmCollection fails
 }
 
@@ -38,6 +39,7 @@ func (f *fakeCollections) FilmCollection(_ context.Context, id int) (int, error)
 }
 
 func (f *fakeCollections) Collection(_ context.Context, id int) (*tmdb.Collection, error) {
+	f.asked = append(f.asked, id)
 	if id != 10 {
 		return nil, tmdb.ErrNotFound
 	}
@@ -138,5 +140,57 @@ func TestCollectionsKept(t *testing.T) {
 	c.Once(ctx)
 	if all, _ := st.Collections(ctx); len(all) != 0 {
 		t.Errorf("kept too long: %+v", all)
+	}
+}
+
+// A collection TMDB no longer has is asked for once: its films then belong
+// to none, and the collections after it are fetched all the same.
+func TestCollectionGoneFromTMDB(t *testing.T) {
+	ctx := context.Background()
+	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
+	st, err := store.Open(ctx, storetest.Path(t), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	lib := "f1000000000000000000000000000000"
+	var items []store.CatalogItem
+	// Eleven films in collections TMDB removed (1 to 11), one in 10, the
+	// fake's: ten failures in a row stopped a pass before it.
+	for i := 1; i <= 12; i++ {
+		film := strconv.Itoa(100 + i)
+		items = append(items, store.CatalogItem{ID: "a" + strconv.Itoa(1000+i) + "000000000000000000000000000", Kind: "movie",
+			Name: "F", SortName: "f", TMDB: film, LibraryID: lib})
+		st.SetTitleDetails(ctx, store.Title{Kind: "movie", TMDB: film, Name: "Film"}, []byte(`{}`), now)
+		collection := i
+		if i == 12 {
+			collection = 10
+		}
+		if err := st.SetFilmCollection(ctx, film, collection); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.PutCatalog(ctx, items, 1)
+	st.RefreshTitleKeys(ctx)
+	src := &fakeCollections{}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	titles := NewTitles(func() TitleSource { return src }, st, logger, time.Hour, 0)
+	c := &Collections{Store: st, Source: func() CollectionSource { return src }, Titles: titles, Logger: logger}
+	c.now = func() time.Time { return now }
+	titles.now = c.now
+	c.Once(ctx)
+	c.Once(ctx)
+	asked := map[int]int{}
+	for _, id := range src.asked {
+		asked[id]++
+	}
+	if asked[1] != 1 || asked[11] != 1 || asked[10] != 1 {
+		t.Errorf("asked for: %v", asked)
+	}
+	if got, _ := st.FilmCollection(ctx, "101"); got != nil {
+		t.Errorf("a film of a collection gone: %+v", got)
+	}
+	if all, _ := st.Collections(ctx); len(all) != 1 || all[0].ID != 10 {
+		t.Errorf("collections: %+v", all)
 	}
 }

@@ -127,6 +127,23 @@ func (s *Store) FilmsToDescribe(ctx context.Context, films []string, before time
 	return out, rows.Err()
 }
 
+// DropCollection forgets a collection TMDB no longer has: its films belong
+// to none (until a page of theirs names another), and it isn't kept.
+func (s *Store) DropCollection(ctx context.Context, id int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE catalog_titles SET collection = NULL WHERE kind = 'movie' AND collection = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM collections WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // PurgeCollections deletes the collections not fetched again since before.
 func (s *Store) PurgeCollections(ctx context.Context, before time.Time) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM collections WHERE fetched_at < ?`, before.Unix())
