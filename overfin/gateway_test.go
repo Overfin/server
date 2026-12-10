@@ -277,6 +277,31 @@ func TestSetTMDBToken(t *testing.T) {
 	if ti, _ := db.TitleByTMDB(ctx, "movie", "1"); ti != nil {
 		t.Error("TMDB's data kept after removing the token")
 	}
+
+	// TMDB's kept artwork that can't be removed: the token goes all the
+	// same, in the database and in what runs, and removing it again
+	// finishes.
+	if _, err := g.SetTMDBToken(ctx, token); err != nil {
+		t.Fatal(err)
+	}
+	art := filepath.Join(dir, "artwork")
+	os.MkdirAll(filepath.Join(art, "kept", "x"), 0o700)
+	os.Chmod(art, 0o500)
+	defer os.Chmod(art, 0o700)
+	g.sh.images = &images.Pipeline{ArtworkDir: art}
+	if _, err := g.SetTMDBToken(ctx, ""); err == nil {
+		t.Error("artwork not removed, and no word of it")
+	}
+	if _, ok, _ := db.TMDBToken(ctx); ok {
+		t.Error("the token still kept")
+	}
+	if set, _ := g.TMDBToken(); set || g.tmdbSource() != nil {
+		t.Error("the database has no token, but TMDB is still used")
+	}
+	os.Chmod(art, 0o700)
+	if _, err := g.SetTMDBToken(ctx, ""); err != nil {
+		t.Errorf("removing again: %v", err)
+	}
 }
 
 // The janitor ends idle playbacks with the gateway's own playback handler:
