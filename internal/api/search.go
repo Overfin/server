@@ -77,6 +77,9 @@ func (s *AccountLimiter) allow(account string, now time.Time) bool {
 	return true
 }
 
+// searchShown is how many of the library's titles a search shows at most.
+const searchShown = 30
+
 func (l Library) search(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Query string `json:"query"`
@@ -105,10 +108,34 @@ func (l Library) search(w http.ResponseWriter, r *http.Request) {
 		l.searchID(w, r, p, q, out)
 		return
 	}
-	keys, err := l.Provisioner.Store.SearchLibrary(ctx, query, 30, store.AccessOf(p).TrustedOnly())
+	a, err := l.access(ctx, p)
 	if err != nil {
 		l.storeError(w, err)
 		return
+	}
+	// The library's best 30 the profile may see: for one kept from some
+	// titles, among more, since its access applies after.
+	limit := searchShown
+	if !a.Unrestricted() {
+		limit = 10 * searchShown
+	}
+	keys, err := l.Provisioner.Store.SearchLibrary(ctx, query, limit, a.TrustedOnly())
+	if err != nil {
+		l.storeError(w, err)
+		return
+	}
+	if len(keys) > searchShown {
+		seen, err := l.titleSummaries(ctx, p, keys)
+		if err != nil {
+			l.storeError(w, err)
+			return
+		}
+		keys = keys[:0]
+		for _, t := range seen[:min(len(seen), searchShown)] {
+			if k, ok := keyOfTitleID(t.ID); ok {
+				keys = append(keys, k)
+			}
+		}
 	}
 	if l.Titles != nil {
 		titles, people, first, err := l.Titles.Search(ctx, query)
