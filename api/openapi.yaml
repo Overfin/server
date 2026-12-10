@@ -697,8 +697,8 @@ paths:
       summary: Put a title at the end of the wishlist
       description: A film or a season the profile can see, known to TMDB, that
         no library has whole (a season beside its series' others); for a
-        series, each of its seasons out now that no library has whole. Never
-        an episode. One already there stays where it was. At most 200 titles.
+        series, each of its seasons out now that no library has whole and the
+        profile can see. Never an episode. One already there stays where it was. At most 200 titles.
       tags: [wishlist]
       responses:
         "204":
@@ -712,7 +712,8 @@ paths:
                 $ref: "#/components/schemas/Problem"
         "403":
           description: The account's owner switched this profile's wishing
-            off (`wishes-off`).
+            off, or the server shows only its library's titles
+            (`wishes-off`).
           content:
             application/problem+json:
               schema:

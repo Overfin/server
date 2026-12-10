@@ -243,6 +243,14 @@ func (wl Wishes) add(w http.ResponseWriter, r *http.Request) {
 		problem.Send(w, problem.WishesOff, "")
 		return
 	}
+	// The library's titles only: nothing to wish for (store.TitlesShown).
+	if shown, err := st.TitlesShown(ctx); err != nil {
+		l.storeError(w, err)
+		return
+	} else if shown == "library" {
+		problem.Send(w, problem.WishesOff, "this server shows only its library's titles")
+		return
+	}
 	l.describe(ctx, c.Profile.AccountID, ref)
 	t, ok := l.visibleTitleRef(w, ctx, c.Profile, ref)
 	if !ok {
@@ -255,7 +263,7 @@ func (wl Wishes) add(w http.ResponseWriter, r *http.Request) {
 	keys := []string{ref.Key()}
 	if ref.Kind == "series" {
 		var err error
-		if keys, err = wl.missingSeasons(ctx, c.Profile.AccountID, ref, t); err != nil {
+		if keys, err = wl.missingSeasons(ctx, c.Profile, ref, t); err != nil {
 			l.storeError(w, err)
 			return
 		}
@@ -281,9 +289,10 @@ func (wl Wishes) add(w http.ResponseWriter, r *http.Request) {
 }
 
 // missingSeasons are a series' seasons out now (specials aside) that no
-// library has whole, in order: their pages are read first, so their
-// episodes are counted.
-func (wl Wishes) missingSeasons(ctx context.Context, account string, series store.TitleRef, t *store.TitleInfo) ([]string, error) {
+// library has whole and the profile may see, in order: their pages are
+// read first, so their episodes are counted.
+func (wl Wishes) missingSeasons(ctx context.Context, p *store.Profile, series store.TitleRef, t *store.TitleInfo) ([]string, error) {
+	account := p.AccountID
 	l := wl.Library
 	now := today()
 	var keys []string
@@ -299,9 +308,24 @@ func (wl Wishes) missingSeasons(ctx context.Context, account string, series stor
 	if err != nil {
 		return nil, err
 	}
+	var known []*store.TitleInfo
+	var at []string
+	for _, k := range keys {
+		if infos[k] != nil {
+			known, at = append(known, infos[k]), append(at, k)
+		}
+	}
+	visible, err := l.visibleTitles(ctx, p, known)
+	if err != nil {
+		return nil, err
+	}
+	hidden := map[string]bool{}
+	for i, k := range at {
+		hidden[k] = !visible[i]
+	}
 	var out []string
 	for _, k := range keys {
-		if info := infos[k]; info == nil || availability(info) != "available" {
+		if info := infos[k]; !hidden[k] && (info == nil || availability(info) != "available") {
 			out = append(out, k)
 		}
 	}
