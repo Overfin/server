@@ -891,8 +891,8 @@ export async function chooseDelivery(copies, env, wishes = {}) {
 
 // chooseAudio is the audio track a play of copy asks for: the player's
 // choice, else the language wished (the player's, the title's or the
-// profile's, then the app's), else the original, else the file's default.
-// matched: a wished language was found.
+// profile's, then the app's), else the original, else the file's default
+// (its language's track in the menu). matched: a wished language was found.
 function chooseAudio(copy, env, wishes) {
   const tracks = copy.audioTracks || [];
   if (wishes.audioTrack && tracks.some((t) => t.id === wishes.audioTrack)) return { id: wishes.audioTrack, matched: true };
@@ -903,8 +903,11 @@ function chooseAudio(copy, env, wishes) {
   }
   const original = menu.find((t) => t.original && roleClass(t.role) === 'main');
   if (original) return { id: original.id, matched: false };
+  // The default's language, from the track the menu offers for it (the
+  // one the device plays as it is, when there's one).
   const d = defaultAudio(copy);
-  return { id: d?.id || '', matched: false };
+  const offered = d?.language && menu.find((t) => t.language === d.language && roleClass(t.role) === roleClass(d.role));
+  return { id: (offered || d)?.id || '', matched: false };
 }
 
 // defaultAudio is the audio track the file plays by itself: the

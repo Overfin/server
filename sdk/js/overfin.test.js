@@ -1967,3 +1967,17 @@ test("another version keeps the subtitles' language, not their track's id (anoth
   assert.equal(player.subtitleTrack, null);
   await player.close();
 });
+
+test("with no language wished found, the file's default language plays from the track the menu offers (the one the device plays)", async () => {
+  // French only: TrueHD marked default, AAC beside it; the app's language English.
+  const c = copy({ mediaType: 'video/mp4', audio: [
+    { codec: 'truehd', channels: 8, language: 'fr', default: true },
+    { codec: 'aac', codecs: 'mp4a.40.2', channels: 6, language: 'fr' },
+  ] });
+  const d = await chooseDelivery([c], chrome(), { encoders, language: 'en' });
+  assert.equal(d.audioTrack, 'a2');
+  assert.deepEqual(d.converts, { video: false, audio: false });
+  // Without a language on the default, it stays the file's default.
+  const plain = copy({ mediaType: 'video/mp4', audio: [{ codec: 'aac', codecs: 'mp4a.40.2', channels: 2, default: true }, { codec: 'aac', codecs: 'mp4a.40.2', channels: 6 }] });
+  assert.equal((await chooseDelivery([plain], chrome(), { encoders, language: 'en' })).audioTrack, 'a1');
+});
