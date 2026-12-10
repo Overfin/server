@@ -1413,30 +1413,43 @@ func (s *Store) Templates(ctx context.Context) ([]*Template, error) {
 	return out, rows.Err()
 }
 
-// CreateTemplate adds an account template.
-func (s *Store) CreateTemplate(ctx context.Context, name string, maxStreams, maxProfiles int, reserveStreams bool) (*Template, error) {
-	if taken, err := s.templateNameTaken(ctx, name, ""); err != nil {
+// CreateTemplate adds an account template, its profiles limited to some
+// categories (nil: no limit), in one write: never half made, and its name
+// checked as it's written.
+func (s *Store) CreateTemplate(ctx context.Context, name string, maxStreams, maxProfiles int, reserveStreams bool, categories []string) (*Template, error) {
+	t := &Template{ID: ids.New(ids.Template), Name: name, MaxStreams: maxStreams, MaxProfiles: maxProfiles,
+		ReserveStreams: reserveStreams, Categories: categories}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO account_templates (id, name, max_streams, max_profiles, reserve_streams, categories, created_at)
+		SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE NOT EXISTS (SELECT 1 FROM account_templates WHERE name = ?2)`,
+		t.ID, name, maxStreams, maxProfiles, reserveStreams, jsonList(categories), s.now().Unix())
+	if err != nil {
 		return nil, err
-	} else if taken {
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, ErrTemplateNameTaken
 	}
-	t := &Template{ID: ids.New(ids.Template), Name: name, MaxStreams: maxStreams, MaxProfiles: maxProfiles,
-		ReserveStreams: reserveStreams}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO account_templates (id, name, max_streams, max_profiles, reserve_streams, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, t.ID, name, maxStreams, maxProfiles, reserveStreams, s.now().Unix())
-	return t, err
+	return t, nil
 }
 
-// UpdateTemplate changes a template; every account on it follows at once.
-func (s *Store) UpdateTemplate(ctx context.Context, id, name string, maxStreams, maxProfiles int, reserveStreams bool) error {
+// UpdateTemplate changes a template, its categories with the rest, in one
+// write; every account on it follows at once.
+func (s *Store) UpdateTemplate(ctx context.Context, id, name string, maxStreams, maxProfiles int, reserveStreams bool, categories []string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE account_templates
+		SET name = ?1, max_streams = ?2, max_profiles = ?3, reserve_streams = ?4, categories = ?5
+		WHERE id = ?6 AND NOT EXISTS (SELECT 1 FROM account_templates WHERE name = ?1 AND id != ?6)`,
+		name, maxStreams, maxProfiles, reserveStreams, jsonList(categories), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
 	if taken, err := s.templateNameTaken(ctx, name, id); err != nil {
 		return err
 	} else if taken {
 		return ErrTemplateNameTaken
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE account_templates SET name = ?, max_streams = ?, max_profiles = ?, reserve_streams = ?
-		WHERE id = ?`, name, maxStreams, maxProfiles, reserveStreams, id)
-	return oneRow(res, err)
+	return ErrNotFound
 }
 
 // DeleteTemplate deletes a template no account follows. Default can't be

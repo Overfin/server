@@ -36,7 +36,7 @@ func TestReservedStreams(t *testing.T) {
 	if l := limits(); l.ReservedStreams || l.SharedStreams != 3 {
 		t.Errorf("off: %+v", l)
 	}
-	if err := st.UpdateTemplate(ctx, tmpl, "Test", 3, 3, true); err != nil {
+	if err := st.UpdateTemplate(ctx, tmpl, "Test", 3, 3, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	code, body := post(t, srv, "/api/v1/profiles", `{"name":"Partner"}`)
@@ -85,7 +85,7 @@ func TestReservedStreamsLimitProfiles(t *testing.T) {
 	srv, _ := newServerWith(t, options{maxStreams: 2, template: &tmpl, store: &st})
 	// The control panel refuses such a template; here it's made in the
 	// database, as an older one could be.
-	if err := st.UpdateTemplate(context.Background(), tmpl, "Test", 2, 3, true); err != nil {
+	if err := st.UpdateTemplate(context.Background(), tmpl, "Test", 2, 3, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if code, body := post(t, srv, "/api/v1/profiles", `{"name":"Partner"}`); code != 201 {

@@ -103,20 +103,17 @@ func (p *Panel) createTemplate(w http.ResponseWriter, r *http.Request, _ *sessio
 	if !ok {
 		return
 	}
-	t, err := p.Store.CreateTemplate(r.Context(), in.Name, in.MaxStreams, in.MaxProfiles, in.ReserveStreams)
+	var cats []string
+	if in.Categories != nil {
+		cats = *in.Categories
+	}
+	t, err := p.Store.CreateTemplate(r.Context(), in.Name, in.MaxStreams, in.MaxProfiles, in.ReserveStreams, cats)
 	if errors.Is(err, store.ErrTemplateNameTaken) {
 		invalid(w, "another template has that name")
 		return
 	} else if err != nil {
 		p.fail(w, "creating a template", err)
 		return
-	}
-	if in.Categories != nil {
-		if err := p.Store.SetTemplateCategories(r.Context(), t.ID, *in.Categories); err != nil {
-			p.fail(w, "creating a template", err)
-			return
-		}
-		t.Categories = *in.Categories
 	}
 	writeJSON(w, http.StatusCreated, toTemplateJSON(t))
 }
@@ -130,10 +127,7 @@ func (p *Panel) updateTemplate(w http.ResponseWriter, r *http.Request, _ *sessio
 	if in.Categories != nil {
 		cats = *in.Categories
 	}
-	err := p.Store.UpdateTemplate(r.Context(), r.PathValue("id"), in.Name, in.MaxStreams, in.MaxProfiles, in.ReserveStreams)
-	if err == nil {
-		err = p.Store.SetTemplateCategories(r.Context(), r.PathValue("id"), cats)
-	}
+	err := p.Store.UpdateTemplate(r.Context(), r.PathValue("id"), in.Name, in.MaxStreams, in.MaxProfiles, in.ReserveStreams, cats)
 	switch {
 	case errors.Is(err, store.ErrTemplateNameTaken):
 		invalid(w, "another template has that name")

@@ -74,7 +74,7 @@ func TestAccounts(t *testing.T) {
 		t.Errorf("a token in the list: %s", body)
 	}
 
-	family, _ := db.CreateTemplate(ctx, "Family", 3, 5, false)
+	family, _ := db.CreateTemplate(ctx, "Family", 3, 5, false, nil)
 	change := `{"label":"Bob","templateId":"` + family.ID + `","expiresAt":"2020-01-01T00:00:00Z"}`
 	rec = b.do("PATCH", "/admin/api/accounts/"+acct.ID, change, nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"label":"Bob"`) || !strings.Contains(rec.Body.String(), `"status":"expired"`) ||

@@ -234,7 +234,7 @@ func TestInviteOfADeletedTemplate(t *testing.T) {
 		json.Unmarshal(rec.Body.Bytes(), &out)
 		return rec.Code, out
 	}
-	limited, err := st.CreateTemplate(ctx, "Limited", 1, 1, false)
+	limited, err := st.CreateTemplate(ctx, "Limited", 1, 1, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
