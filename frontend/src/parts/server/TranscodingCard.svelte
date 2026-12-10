@@ -35,6 +35,9 @@
     }
     st = { text: 'Converting the first 10 seconds of a few of your videos.', kind: '' };
     results = null;
+    // What's tested is what was chosen when it started: another GPU chosen
+    // meanwhile isn't the one that worked.
+    const asked = choose + ' ' + device;
     let r = await api<TranscodingTest>('POST', '/admin/api/transcoding/test', body());
     while (r.running) {
       results = r;
@@ -49,7 +52,7 @@
     const list = r.results || [];
     const ok = list.every((x) => x.ok);
     const slow = list.some((x) => x.ok && x.speed < 1);
-    tested = ok ? choose + ' ' + device : '';
+    tested = ok ? asked : '';
     st = { text: !ok ? 'It fails for some videos: the reasons are in the table.'
       : slow ? 'It works, but slowly for some videos: see the table.' : 'It works.', kind: ok && !slow ? 'ok' : 'error' };
   }
