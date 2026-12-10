@@ -5,14 +5,15 @@
      Either way: the other Jellyfin server people may bring their history
      from (the migration feature). -->
 <script lang="ts">
-  import { PageHead, Card, Setting, Status, Busy, Loading } from '@overfin/ui';
-  import { api } from '../lib/api';
+  import { PageHead, Card, Setting, Status, Busy, Loading, Notice } from '@overfin/ui';
+  import { api, ApiError } from '../lib/api';
   import { message, numberIn } from '../lib/format';
   import { unsaved } from '../lib/router.svelte';
   import type { FeaturesState, Registration } from '../lib/types-people';
   import Invites from '../parts/people/Invites.svelte';
 
   let loaded = $state(false);
+  let problem = $state('');
   let reg = $state<Registration | null>(null);
   let features = $state<FeaturesState | null>(null);
   let status = $state<{ text: string; kind: '' | 'ok' | 'error' }>({ text: '', kind: '' });
@@ -34,16 +35,25 @@
   $effect(() => unsaved(() => (reg ? String(minLength) !== String(reg.rules.minLength) || digit !== reg.rules.digit || special !== reg.rules.special || copiedSetup !== reg.copiedSetup
     : !!features && only !== (features.features.modules?.invites?.required === 'on')) || (!!features && from.trim() !== savedFrom())));
 
+  // With an identity provider the password rules' route isn't there (404):
+  // any other failure is one, said, not a page loading for ever.
   async function load() {
-    reg = await api<Registration>('GET', '/admin/api/registration').catch(() => null);
-    if (reg) {
-      ({ minLength, digit, special } = reg.rules);
-      copiedSetup = reg.copiedSetup;
+    try {
+      reg = await api<Registration>('GET', '/admin/api/registration').catch((err) => {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      });
+      if (reg) {
+        ({ minLength, digit, special } = reg.rules);
+        copiedSetup = reg.copiedSetup;
+      }
+      features = await api<FeaturesState>('GET', '/admin/api/features');
+      only = features.features.modules?.invites?.required === 'on';
+      from = savedFrom();
+      loaded = true;
+    } catch (err) {
+      problem = message(err);
     }
-    features = await api<FeaturesState>('GET', '/admin/api/features');
-    only = features.features.modules?.invites?.required === 'on';
-    from = savedFrom();
-    loaded = true;
   }
 
   async function saveRules() {
@@ -89,7 +99,9 @@
   ? 'Who can make an account here: with an invitation, choosing their password, then confirming their address by email.'
   : 'Invitations, and who gets an account.'} />
 
-{#if !loaded}
+{#if problem}
+  <Notice warn>{problem}</Notice>
+{:else if !loaded}
   <Loading />
 {:else}
   {#if reg}
