@@ -184,17 +184,17 @@ func trakKeyframes(trak []byte, movieScale uint32) ([]int64, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(syncs) < 2 {
+	if syncs.n < 2 {
 		return nil, nil
 	}
-	if len(syncs) > maxKeyframes {
+	if syncs.n > maxKeyframes {
 		return nil, errNotRead
 	}
 	runs, err := table(stts, 8)
 	if err != nil {
 		return nil, err
 	}
-	var offsets [][]byte
+	var offsets entries
 	if ctts := fullBox(child(stbl, "ctts")); ctts != nil {
 		if offsets, err = table(ctts, 8); err != nil {
 			return nil, err
@@ -204,38 +204,38 @@ func trakKeyframes(trak []byte, movieScale uint32) ([]int64, error) {
 
 	// Each sync sample's decode time (stts) and shown time (ctts), in
 	// sample order: the sync samples come sorted.
-	out := make([]int64, 0, len(syncs))
+	out := make([]int64, 0, syncs.n)
 	var sample, dts uint64 = 1, 0
 	run, left := 0, uint64(0)
-	if len(runs) > 0 {
-		left = uint64(binary.BigEndian.Uint32(runs[0]))
+	if runs.n > 0 {
+		left = uint64(binary.BigEndian.Uint32(runs.at(0)))
 	}
 	off, offLeft := 0, uint64(0)
-	if len(offsets) > 0 {
-		offLeft = uint64(binary.BigEndian.Uint32(offsets[0]))
+	if offsets.n > 0 {
+		offLeft = uint64(binary.BigEndian.Uint32(offsets.at(0)))
 	}
-	for _, s := range syncs {
-		want := uint64(binary.BigEndian.Uint32(s))
+	for i := range syncs.n {
+		want := uint64(binary.BigEndian.Uint32(syncs.at(i)))
 		if want < sample {
 			return nil, errNotRead
 		}
 		// Advance through stts and ctts to sample want.
 		for sample < want {
 			for left == 0 {
-				if run++; run >= len(runs) {
+				if run++; run >= runs.n {
 					return nil, errNotRead
 				}
-				left = uint64(binary.BigEndian.Uint32(runs[run]))
+				left = uint64(binary.BigEndian.Uint32(runs.at(run)))
 			}
 			step := min(left, want-sample)
-			dts += step * uint64(binary.BigEndian.Uint32(runs[run][4:]))
+			dts += step * uint64(binary.BigEndian.Uint32(runs.at(run)[4:]))
 			left -= step
-			for n := step; n > 0 && offsets != nil; {
+			for n := step; n > 0 && offsets.b != nil; {
 				for offLeft == 0 {
-					if off++; off >= len(offsets) {
+					if off++; off >= offsets.n {
 						return nil, errNotRead
 					}
-					offLeft = uint64(binary.BigEndian.Uint32(offsets[off]))
+					offLeft = uint64(binary.BigEndian.Uint32(offsets.at(off)))
 				}
 				d := min(offLeft, n)
 				offLeft -= d
@@ -244,16 +244,16 @@ func trakKeyframes(trak []byte, movieScale uint32) ([]int64, error) {
 			sample += step
 		}
 		pts := int64(dts)
-		if offsets != nil {
+		if offsets.b != nil {
 			for offLeft == 0 {
-				if off++; off >= len(offsets) {
+				if off++; off >= offsets.n {
 					return nil, errNotRead
 				}
-				offLeft = uint64(binary.BigEndian.Uint32(offsets[off]))
+				offLeft = uint64(binary.BigEndian.Uint32(offsets.at(off)))
 			}
 			// Signed in version 1, and in practice in version 0 too
 			// (ffmpeg reads it so).
-			pts += int64(int32(binary.BigEndian.Uint32(offsets[off][4:])))
+			pts += int64(int32(binary.BigEndian.Uint32(offsets.at(off)[4:])))
 		}
 		pts += shift
 		if pts < 0 {
@@ -273,22 +273,29 @@ func fullBox(b []byte) []byte {
 	return b[4:]
 }
 
+// entries are a sample table's entries, read where they are: a slice of
+// each took several times the table's own size (a crafted moov's, up to
+// maxMoov). b is nil for no table.
+type entries struct {
+	b       []byte
+	size, n int
+}
+
+// at is entry i.
+func (e entries) at(i int) []byte { return e.b[i*e.size : (i+1)*e.size] }
+
 // table is the entries of a sample table (a count, then entries of size
 // bytes each).
-func table(b []byte, size int) ([][]byte, error) {
+func table(b []byte, size int) (entries, error) {
 	if len(b) < 4 {
-		return nil, errNotRead
+		return entries{}, errNotRead
 	}
 	n := uint64(binary.BigEndian.Uint32(b))
 	b = b[4:]
 	if n > uint64(len(b)/size) {
-		return nil, errNotRead
+		return entries{}, errNotRead
 	}
-	out := make([][]byte, n)
-	for i := range out {
-		out[i] = b[i*size : (i+1)*size]
-	}
-	return out, nil
+	return entries{b: b[:n*uint64(size)], size: size, n: int(n)}, nil
 }
 
 // editShift is what the edit list adds to the track's times, in its
@@ -307,7 +314,8 @@ func editShift(elst []byte, movieScale, scale uint32) int64 {
 		return 0
 	}
 	var shift int64
-	for _, e := range entries {
+	for i := range entries.n {
+		e := entries.at(i)
 		var duration uint64
 		var media int64
 		if version == 1 {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -113,5 +114,34 @@ func TestMP4Keyframes(t *testing.T) {
 		if _, err := Keyframes(ctx, bytes.NewReader(f[:cut]), int64(cut)); !errors.Is(err, ErrNoKeyframes) {
 			t.Errorf("cut at %d: %v", cut, err)
 		}
+	}
+}
+
+// A moov whose sync table claims more keyframes than are kept is refused
+// without taking several times its size in memory: the tables are read
+// where they are.
+func TestMP4TablesReadInPlace(t *testing.T) {
+	n := 2_000_000
+	stss := make([]byte, 8+4*n)
+	binary.BigEndian.PutUint32(stss[4:], uint32(n))
+	for i := range n {
+		binary.BigEndian.PutUint32(stss[8+4*i:], uint32(i+1))
+	}
+	stts := append(make([]byte, 4), binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(nil, 1), uint32(n)), 1)...)
+	hdlr := append(append(make([]byte, 8), "vide"...), make([]byte, 12)...)
+	mdhd := make([]byte, 24)
+	binary.BigEndian.PutUint32(mdhd[12:], 1000)
+	trak := box("trak", box("mdia", box("hdlr", hdlr), box("mdhd", mdhd), box("minf", box("stbl", box("stts", stts), box("stss", stss)))))
+	f := append(box("ftyp", []byte("isom")), box("moov", trak)...)
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	_, err := Keyframes(context.Background(), bytes.NewReader(f), int64(len(f)))
+	runtime.ReadMemStats(&after)
+	if err == nil {
+		t.Error("read")
+	}
+	if took := after.TotalAlloc - before.TotalAlloc; took > 3*uint64(len(f)) {
+		t.Errorf("a %d MB file took %d MB", len(f)>>20, took>>20)
 	}
 }
