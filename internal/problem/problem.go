@@ -8,6 +8,7 @@ package problem
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/msfp-io/msfp-go/wire"
@@ -207,7 +208,7 @@ func Write(w http.ResponseWriter, p Problem) {
 	var members map[string]any
 	_ = json.Unmarshal(b, &members)
 	for name, value := range p.Offers {
-		if _, taken := members[name]; !taken {
+		if _, taken := members[name]; !taken && !slices.Contains(Members, name) {
 			members[name] = value
 		}
 	}
