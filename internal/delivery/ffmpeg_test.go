@@ -814,3 +814,17 @@ func TestFFmpegMakerNoRunAfterStop(t *testing.T) {
 		t.Error("an ffmpeg started after Stop")
 	}
 }
+
+// A transcode whose playlist would pass MSFP's 50,000 segments (a file
+// saying it lasts 100 days) is refused before its list is built or
+// ffmpeg runs; it was made, then refused by the playlist's size cap after.
+func TestFFmpegMakerTranscodeTooLong(t *testing.T) {
+	m, o := ffmpegSetup(t)
+	o.Video = &VideoOrder{Codec: "h264", MaxHeight: 360, MaxBitrate: 1_000_000}
+	o.Copy.Facts.DurationMs = 100 * 24 * 3600 * 1000
+	_, err := m.Start(context.Background(), o)
+	refusedWith(t, err, 409, "too-long")
+	if entries, _ := os.ReadDir(m.Dir); len(entries) != 0 {
+		t.Errorf("made: %d folders", len(entries))
+	}
+}

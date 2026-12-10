@@ -185,6 +185,13 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 			return nil, refused(why)
 		}
 	} else {
+		// A transcode's playlist too (50,000 segments at most: 83 hours),
+		// checked before it's built: a file saying it lasts 100 days made
+		// a list of 1.4 million, sent to ffmpeg and refused only after.
+		if n := (c.Facts.DurationMs + SegmentSeconds*1000 - 1) / (SegmentSeconds * 1000); n+1 > wire.MaxPlaylistURIs {
+			file.Close()
+			return nil, refused("too-long")
+		}
 		for t := int64(0); t < c.Facts.DurationMs; t += SegmentSeconds * 1000 {
 			starts = append(starts, float64(t)/1000)
 		}
