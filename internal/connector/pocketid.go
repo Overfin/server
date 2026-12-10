@@ -31,7 +31,7 @@ var ErrPocketIDKey = errors.New("connector: Pocket ID refused the API key: it mu
 // of its logins).
 func (p *PocketID) People(ctx context.Context) (map[string]Person, error) {
 	out := map[string]Person{}
-	for page := 1; len(out) < maxPeople; page++ {
+	for page := 1; len(out) < maxPeople && page <= maxPages; page++ {
 		var res struct {
 			Data []struct {
 				ID       string  `json:"id"`

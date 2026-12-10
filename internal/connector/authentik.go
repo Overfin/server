@@ -54,6 +54,11 @@ type Authentik struct {
 // maxPeople caps how many users one listing reads.
 const maxPeople = 20_000
 
+// maxPages caps the pages read for them (100 a page): users a listing
+// leaves out don't count toward maxPeople, and a provider could send pages
+// of them without end.
+const maxPages = maxPeople / 100
+
 // authentikUser is a user as Authentik's listing gives them.
 type authentikUser struct {
 	UID      string `json:"uid"`
@@ -101,7 +106,7 @@ func (a *Authentik) Members(ctx context.Context, group string) (map[string]bool,
 // q adds to the listing's query.
 func (a *Authentik) users(ctx context.Context, q url.Values, fn func(authentikUser)) error {
 	seen := 0
-	for page := 1; seen < maxPeople; page++ {
+	for page := 1; seen < maxPeople && page <= maxPages; page++ {
 		q.Set("page", strconv.Itoa(page))
 		q.Set("page_size", "100")
 		var res struct {
