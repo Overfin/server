@@ -2,6 +2,7 @@ package images
 
 import (
 	"container/list"
+	"strings"
 	"sync"
 )
 
@@ -59,6 +60,19 @@ func (c *lru) put(key string, val entry) {
 		c.order.Remove(oldest)
 		delete(c.items, it.key)
 		c.cur -= len(it.val.data)
+	}
+}
+
+// dropPrefix forgets every image whose key starts with prefix.
+func (c *lru) dropPrefix(prefix string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key, el := range c.items {
+		if strings.HasPrefix(key, prefix) {
+			c.cur -= len(el.Value.(*lruItem).val.data)
+			c.order.Remove(el)
+			delete(c.items, key)
+		}
 	}
 }
 

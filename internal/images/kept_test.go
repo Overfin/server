@@ -270,3 +270,26 @@ func TestWidths(t *testing.T) {
 		t.Error("smallest")
 	}
 }
+
+// Forgetting TMDB's images (its token removed, rule 80) forgets those in
+// memory too: they were still served from there. Others stay.
+func TestForgetKeptForgetsMemory(t *testing.T) {
+	for _, dir := range []string{"", t.TempDir()} {
+		p := New(1 << 20)
+		p.ArtworkDir = dir
+		p.cache.put("tmdb/poster/abcdefgh12.jpg/300", entry{data: []byte("x"), contentType: "image/jpeg"})
+		p.cache.put("titleup_1/300", entry{data: []byte("y"), contentType: "image/jpeg"})
+		if err := p.ForgetKept(); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := p.cache.get("tmdb/poster/abcdefgh12.jpg/300"); ok {
+			t.Errorf("dir %q: a TMDB image still in memory", dir)
+		}
+		if _, ok := p.cache.get("titleup_1/300"); !ok {
+			t.Errorf("dir %q: an uploaded image forgotten", dir)
+		}
+		if p.cache.cur != 1 {
+			t.Errorf("dir %q: %d bytes counted", dir, p.cache.cur)
+		}
+	}
+}

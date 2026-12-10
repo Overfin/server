@@ -269,9 +269,16 @@ func (p *Pipeline) stillKept(file string, originals map[string]bool) bool {
 }
 
 // ForgetKept deletes every kept image: Overfin no longer uses TMDB's data,
-// and its terms ask for it to be deleted then (SECURITY.md rule 80).
+// and its terms ask for it to be deleted then (SECURITY.md rule 80). Those
+// in memory go too: they were still served from there.
 func (p *Pipeline) ForgetKept() error {
-	if p == nil || p.ArtworkDir == "" {
+	if p == nil {
+		return nil
+	}
+	if p.cache != nil {
+		p.cache.dropPrefix("tmdb/")
+	}
+	if p.ArtworkDir == "" {
 		return nil
 	}
 	entries, err := os.ReadDir(p.ArtworkDir)
