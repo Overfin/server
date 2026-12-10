@@ -225,3 +225,23 @@ func TestOwned(t *testing.T) {
 		}
 	}
 }
+
+// Holds: one of Own, a folder under it or one holding it, links
+// resolved; a path that doesn't resolve too.
+func TestHolds(t *testing.T) {
+	root := t.TempDir()
+	own := filepath.Join(root, "data")
+	other := filepath.Join(root, "site")
+	os.MkdirAll(filepath.Join(own, "sub"), 0o700)
+	os.MkdirAll(other, 0o700)
+	os.Symlink(root, filepath.Join(other, "up"))
+	saved := Own
+	Own = []string{own}
+	defer func() { Own = saved }()
+	for path, want := range map[string]bool{own: true, filepath.Join(own, "sub"): true, root: true, "/": true,
+		filepath.Join(other, "up"): true, filepath.Join(root, "missing"): true, other: false} {
+		if Holds(path) != want {
+			t.Errorf("%s: %v", path, !want)
+		}
+	}
+}

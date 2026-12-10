@@ -25,6 +25,7 @@ import (
 	"github.com/overfin/server/internal/delivery"
 	"github.com/overfin/server/internal/emails"
 	"github.com/overfin/server/internal/feature"
+	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/gpu"
 	"github.com/overfin/server/internal/identity"
 	"github.com/overfin/server/internal/images"
@@ -324,6 +325,9 @@ func newSite(s config.Site, gate site.Gate) (http.Handler, error) {
 		// (/item/…): every page is its index.html.
 		return site.Embedded(builtinSite, s.CSP, true, gate)
 	default:
+		if files.Holds(s.Serve) {
+			return nil, fmt.Errorf("site.serve: %q is, holds or lies in one of Overfin's own folders (its database, key, cache, temporary files or settings)", s.Serve)
+		}
 		return site.Folder(s.Serve, s.CSP, s.SPAFallback, gate)
 	}
 }

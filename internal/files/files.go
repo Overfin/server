@@ -83,6 +83,23 @@ func Owned(path string) bool {
 	return err == nil && ownFolder(filepath.Clean(real))
 }
 
+// Holds says whether path, links resolved, is one of Own, under one, or a
+// folder holding one: a folder served whole (site.serve) would serve them.
+// A path that doesn't resolve does.
+func Holds(path string) bool {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return true
+	}
+	real = filepath.Clean(real)
+	for _, o := range Own {
+		if under(real, o) || under(o, real) {
+			return true
+		}
+	}
+	return false
+}
+
 func ownFolder(path string) bool {
 	for _, o := range Own {
 		if under(path, o) {
