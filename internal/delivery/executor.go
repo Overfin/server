@@ -226,9 +226,12 @@ func (e *Executor) convertVideo(v *VideoOrder, codec string, facts wire.Copy, se
 	if served.Transcode != nil {
 		t = *served.Transcode
 	}
+	// Heights as the picture is shown: a phone's video turned a quarter
+	// (stored 1920x1080, shown 1080x1920) is 1920 high.
+	sw, sh := shown(facts.Video)
 	height := t.MaxHeight
-	if facts.Video != nil && facts.Video.Height > 0 && (height == 0 || height > facts.Video.Height) {
-		height = facts.Video.Height
+	if sh > 0 && (height == 0 || height > sh) {
+		height = sh
 	}
 	if height == 0 {
 		height = 1080
@@ -236,7 +239,13 @@ func (e *Executor) convertVideo(v *VideoOrder, codec string, facts wire.Copy, se
 	v.MaxHeight = height
 	kbps := t.MaxBitrateKbps
 	if kbps == 0 {
-		kbps = defaultKbps(height)
+		// By its shorter side: a picture standing up has a landscape
+		// one's pixels, not a taller one's.
+		side := height
+		if sw > 0 && sw < sh {
+			side = sw * height / sh
+		}
+		kbps = defaultKbps(side)
 	}
 	if limit := lowestPositive(capKbps, req.MaxBitrateKbps); limit > 0 {
 		kbps = min(kbps, max(limit-audioKbps(audio), 100))
