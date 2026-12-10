@@ -528,8 +528,12 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 		!errors.Is(err, msfp.ErrRangeNotSatisfiable) && !errors.Is(err, msfp.ErrServerBusy) {
 		// A file's read cut there (its playback ended: a long pause, the
 		// paired server restarted): read on under a new playback of the
-		// same copy, same etag only (msfp.Engine.Restart).
-		if again, rerr := eng.Restart(ctx, st.Remote.Current()); rerr == nil {
+		// same copy, same etag only (msfp.Engine.Restart). Another read
+		// that failed with it may have restarted it already: read on under
+		// that one, rather than restart it again (which would end it).
+		if st.Remote.ID() != id {
+			err = eng.Fetch(ctx, st.Remote.ID(), path, r.Header.Get("Range"), msfp.NewHTTPSink(ctx, sw))
+		} else if again, rerr := eng.Restart(ctx, st.Remote.Current()); rerr == nil {
 			kept := st.Remote.Restarted(id, again)
 			if kept {
 				s.Playback.Logger.Info("a paired server's file read on under a new playback", "playback", st.ID)
