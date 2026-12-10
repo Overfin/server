@@ -430,6 +430,18 @@ func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 		problem.Send(w, problem.OwnerOnly, "")
 		return
 	}
+	// A name another profile has refuses the whole change, before anything
+	// changes.
+	if req.Name != nil {
+		if taken, err := p.Store.ProfileNameTaken(ctx, c.Account.ID, id, *req.Name); err != nil {
+			p.Logger.Error("reading profile names failed", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		} else if taken {
+			problem.Send(w, problem.NameTaken, "")
+			return
+		}
+	}
 	// Limits first: they can fail on the PIN, and nothing else should
 	// change then.
 	if req.Kind != nil || req.MaxAge != nil || req.Libraries.Set || req.BlockedTags.Set || req.Categories.Set {

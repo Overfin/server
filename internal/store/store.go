@@ -632,6 +632,21 @@ func (s *Store) AddProfile(ctx context.Context, accountID string, np NewProfile,
 	return p, tx.Commit()
 }
 
+// ProfileNameTaken says whether another of the account's profiles than
+// profileID has name, as RenameProfile would find it.
+func (s *Store) ProfileNameTaken(ctx context.Context, accountID, profileID, name string) (bool, error) {
+	return nameTaken(ctx, s.read, accountID, profileID, name)
+}
+
+func nameTaken(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, accountID, profileID, name string) (bool, error) {
+	var taken int
+	err := q.QueryRowContext(ctx, `SELECT count(*) FROM profiles WHERE account_id = ? AND name = ? AND id != ?`,
+		accountID, name, profileID).Scan(&taken)
+	return taken > 0, err
+}
+
 // RenameProfile changes a profile's name, within its account.
 func (s *Store) RenameProfile(ctx context.Context, accountID, profileID, name string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -639,12 +654,9 @@ func (s *Store) RenameProfile(ctx context.Context, accountID, profileID, name st
 		return err
 	}
 	defer tx.Rollback()
-	var taken int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM profiles WHERE account_id = ? AND name = ? AND id != ?`,
-		accountID, name, profileID).Scan(&taken); err != nil {
+	if taken, err := nameTaken(ctx, tx, accountID, profileID, name); err != nil {
 		return err
-	}
-	if taken > 0 {
+	} else if taken {
 		return ErrNameTaken
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE profiles SET name = ? WHERE id = ? AND account_id = ?`, name, profileID, accountID)

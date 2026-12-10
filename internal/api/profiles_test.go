@@ -470,3 +470,25 @@ func TestSiblingProfilesPrivate(t *testing.T) {
 		}
 	}
 }
+
+// A name another profile has refuses the whole change: its limits stay as
+// they were.
+func TestProfileRenameTakenChangesNothing(t *testing.T) {
+	srv, _ := newServer(t)
+	if code, body := post(t, srv, "/api/v1/profiles", `{"name":"Sam"}`); code != http.StatusCreated {
+		t.Fatalf("create Sam: %d %s", code, body)
+	}
+	code, body := post(t, srv, "/api/v1/profiles", `{"name":"Alex"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create Alex: %d %s", code, body)
+	}
+	var alex struct{ ID string }
+	json.Unmarshal([]byte(body), &alex)
+	if code, body := put(t, srv, "PATCH", "/api/v1/profiles/"+alex.ID, `{"name":"Sam","kind":"kids","maxAge":7}`); code != http.StatusConflict ||
+		!strings.Contains(body, "name-taken") {
+		t.Fatalf("taken name: %d %s", code, body)
+	}
+	if _, body := getAs(t, srv, subject, "/api/v1/profiles/"+alex.ID); strings.Contains(body, `"kids"`) || strings.Contains(body, `"maxAge"`) {
+		t.Errorf("limits changed all the same: %s", body)
+	}
+}
