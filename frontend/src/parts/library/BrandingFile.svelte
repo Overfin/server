@@ -27,6 +27,8 @@
 
   function picked() {
     const file = picker?.files?.[0];
+    // Emptied, so the same file picked again (after a failure) uploads.
+    if (picker) picker.value = '';
     if (!file) return;
     run(async () => {
       changed(await upload<Branding>(`/admin/api/branding/files/${kind}`, file));
