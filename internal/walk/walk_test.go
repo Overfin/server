@@ -2,12 +2,14 @@ package walk
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -386,5 +388,26 @@ func TestEventsAfterRename(t *testing.T) {
 	write(t, filepath.Join(root, "Dark (2017)", "Season 1", "Dark - S01E03.mkv"), false)
 	if c := next(t, changes); !slices.Contains(rels(c.Files), "Dark (2017)/Season 1/Dark - S01E03.mkv") {
 		t.Fatalf("added under the old name: %v", rels(c.Files))
+	}
+}
+
+// A whole walk that fails (the libraries can't be read) is tried again in
+// a moment, not every second.
+func TestFailedWalkWaits(t *testing.T) {
+	var calls atomic.Int32
+	w := &Walker{
+		Libraries: func(context.Context) ([]Library, error) {
+			calls.Add(1)
+			return nil, errors.New("database locked")
+		},
+		Changed: func(context.Context, Change) {},
+		Every:   time.Hour, Settle: 300 * time.Millisecond,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3500*time.Millisecond)
+	defer cancel()
+	w.Run(ctx)
+	if n := calls.Load(); n > 1 {
+		t.Errorf("tried %d times in 3.5 s", n)
 	}
 }

@@ -178,6 +178,11 @@ func (w *Walker) Run(ctx context.Context) {
 		if w.pending() {
 			wait = min(wait, w.Settle)
 		}
+		// A whole walk that failed (the libraries unreadable from the
+		// database, say) is tried again in a moment, not every second.
+		if full && err != nil {
+			wait = max(wait, failedWait)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -192,6 +197,9 @@ func (w *Walker) Run(ctx context.Context) {
 		}
 	}
 }
+
+// failedWait is how long a whole walk that failed waits to be tried again.
+var failedWait = time.Minute
 
 // Wake has the walker look at what events said now.
 func (w *Walker) Wake() {
