@@ -2225,7 +2225,11 @@ export class Player {
   dropReplaced() {
     const id = this.replacing;
     this.replacing = null;
-    if (id) this.client.stopPlayback(id, this.positionMs).catch(() => {});
+    if (!id) return;
+    // A file's stream goes on from what the browser holds, its playback
+    // ended: paused, it doesn't play on behind the error.
+    this.video.pause?.();
+    this.client.stopPlayback(id, this.positionMs).catch(() => {});
   }
 
   report(extra = {}, options) {

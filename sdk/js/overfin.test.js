@@ -430,6 +430,7 @@ test('a replacement that never starts stops the old playback; the interval is th
   const started = calls.filter((c) => c.method === 'POST' && c.url === '/api/v1/playback');
   assert.equal(started[1].body.replaces, 'pb1');
   assert.ok(calls.some((c) => c.url === '/api/v1/playback/pb1/stop'));
+  assert.equal(video.paused, true, 'the old file no longer plays behind the error');
 });
 
 test('closed while starting: what the start gets is stopped, nothing plays', async () => {
