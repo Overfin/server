@@ -90,14 +90,16 @@ func (m *Managed) siteAddress(r *http.Request) string {
 // deviceStart gives a screen a new code, its address and its QR code, and
 // the screen a secret, in a cookie, to collect the sign-in with.
 func (m *Managed) deviceStart(w http.ResponseWriter, r *http.Request) {
-	if !m.deviceStarts.allow(clientFrom(identity.ClientIP(r.Context())), time.Now()) {
-		m.refuse(w, r, problem.RateLimited, "tooManyTries")
-		return
-	}
 	// A form anyone can send: with its check against scripts, as the others
 	// (rule 102), as each code is a row.
 	req, ok := m.read(w, r)
 	if !ok || !m.checked(w, r, req) {
+		return
+	}
+	// Counted once its check passed: tries without one, which cost nothing,
+	// would use up the address's starts (an office's, a CGNAT's) for all.
+	if !m.deviceStarts.allow(clientFrom(identity.ClientIP(r.Context())), time.Now()) {
+		m.refuse(w, r, problem.RateLimited, "tooManyTries")
 		return
 	}
 	code, secret := newDeviceCode(), randomToken()
