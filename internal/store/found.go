@@ -62,11 +62,19 @@ func (s *Store) SetFound(ctx context.Context, t FindTarget, tmdb string, at time
 			tmdb, t.Kind, t.External); err != nil {
 			return err
 		}
-		// The title's key, and its seasons' and episodes', change with it.
+		// The title's key, and its seasons' and episodes', change with it:
+		// what profiles did adds up with what they did under the new key
+		// already (moveKeys), and a series' episodes, by their numbers
+		// here, take TMDB's IDs where they're known, as a correction's do
+		// (retitle).
 		old, now := t.Kind+"/"+t.Source+"/"+t.External, t.Kind+"/tmdb/"+tmdb
-		if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE profile_titles SET title = ? || substr(title, ?)
-			WHERE title = ? OR title LIKE ? ESCAPE '\'`, now, len(old)+1, old, likePrefix(old+"/")); err != nil {
+		if err := moveKeys(ctx, tx, old, now); err != nil {
 			return err
+		}
+		if t.Kind == "series" {
+			if err := marksToIDs(ctx, tx, tmdb, -1); err != nil {
+				return err
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {

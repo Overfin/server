@@ -47,3 +47,27 @@ func TestFound(t *testing.T) {
 		t.Errorf("still to find: %v", todo)
 	}
 }
+
+// A film known by its IMDb ID, played, found to be a TMDB title the
+// profile already had something under (a favorite from its TMDB page): the
+// two add up under the new key, nothing left under the old one.
+func TestFoundAddsUp(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	_, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	film := CatalogItem{ID: strings.Repeat("0", 31) + "a", Kind: "movie", Name: "Film", SortName: "f", IMDb: "tt1234567"}
+	s.PutCatalog(ctx, []CatalogItem{film}, 1)
+	s.RefreshTitleKeys(ctx)
+	s.SetPlayed(ctx, prof.ID, map[string]string{"movie/imdb/tt1234567": film.ID}, true, time.Now())
+	s.SetFavorite(ctx, prof.ID, "movie/tmdb/9", "", true, time.Now())
+	if err := s.SetFound(ctx, FindTarget{"movie", "imdb", "tt1234567"}, "9", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := s.PersonalStates(ctx, prof.ID, []string{"movie/tmdb/9", "movie/imdb/tt1234567"})
+	if now := st["movie/tmdb/9"]; !now.Played || !now.Favorite {
+		t.Errorf("under the new key: %+v", now)
+	}
+	if old, ok := st["movie/imdb/tt1234567"]; ok && (old.Played || old.Favorite) {
+		t.Errorf("left under the old key: %+v", old)
+	}
+}
