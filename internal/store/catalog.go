@@ -262,6 +262,17 @@ func (s *Store) deleteCatalog(ctx context.Context, tx *sql.Tx, ids []string) err
 				continue
 			}
 		}
+		// A season going while the same one stays in another of the
+		// series' items (a season folder merged, or split out): it didn't
+		// leave.
+		if l.kind == "season" && l.tmdb != "" && l.season != nil {
+			var other int
+			if tx.QueryRowContext(ctx, `SELECT 1 FROM catalog_items c JOIN catalog_items s ON s.id = c.series_id
+				WHERE c.kind = 'season' AND c.season_number = ? AND s.tmdb = ?
+					AND c.id NOT IN (SELECT value FROM json_each(?)) LIMIT 1`, *l.season, l.tmdb, jsonList(ids)).Scan(&other) == nil {
+				continue
+			}
+		}
 		if err := recordHistory(ctx, tx, "left", l.kind, l.id, l.seriesID, l.season, l.tmdb, l.tvdb, now); err != nil {
 			return err
 		}

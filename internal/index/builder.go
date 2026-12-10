@@ -367,8 +367,10 @@ func (b *Builder) index(ctx context.Context, c walk.Change, skip map[string]bool
 		}
 	}
 	// Items no file holds any more go, with a series or a season left
-	// with nothing; not one a file in another title folder still holds
-	// (a version that left, found again there).
+	// with nothing (its episodes gone, or gone elsewhere: a file renamed
+	// into another season, a folder merged into another series'); not one
+	// a file in another title folder still holds (a version that left,
+	// found again there).
 	var gone []string
 	if len(oldItems) > 0 {
 		ids := make([]string, 0, len(oldItems))
@@ -383,12 +385,12 @@ func (b *Builder) index(ctx context.Context, c walk.Change, skip map[string]bool
 		for id, it := range known {
 			if !used[id] {
 				gone = append(gone, id)
-				if it.SeriesID != "" {
-					parents[it.SeriesID] = true
-				}
-				if it.SeasonID != "" {
-					parents[it.SeasonID] = true
-				}
+			}
+			if it.SeriesID != "" {
+				parents[it.SeriesID] = true
+			}
+			if it.SeasonID != "" {
+				parents[it.SeasonID] = true
 			}
 		}
 		for p := range parents {
