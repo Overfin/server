@@ -93,11 +93,11 @@ var markers = []struct {
 	language, tag string
 	words         []string
 }{
-	{"fr", "fr-CA", []string{"vfq", "québec", "quebec", "québécois", "quebecois", "canadien", "canadian", "fr-ca"}},
+	{"fr", "fr-CA", []string{"vfq", "québec", "quebec", "québécois", "quebecois", "canadien", "canadian", "canada", "fr-ca"}},
 	{"fr", "fr-FR", []string{"vff", "vf2", "france", "parisian", "truefrench", "fr-fr"}},
-	{"es", "es-419", []string{"latino", "latinoamérica", "latinoamerica", "latin america", "latam", "es-419", "es-la"}},
+	{"es", "es-419", []string{"latino", "latinoamérica", "latinoamerica", "latin america", "latin american", "latinoamericano", "latam", "es-419", "es-la"}},
 	{"es", "es-ES", []string{"castellano", "castilian", "españa", "spain", "es-es"}},
-	{"pt", "pt-BR", []string{"brasil", "brazil", "brazilian", "pt-br"}},
+	{"pt", "pt-BR", []string{"brasil", "brasileiro", "brazil", "brazilian", "pt-br"}},
 	{"pt", "pt-PT", []string{"portugal", "european", "pt-pt"}},
 }
 
