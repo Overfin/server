@@ -454,13 +454,13 @@ func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 			problem.Send(w, problem.NameTaken, "")
 			return
 		} else if err != nil {
-			problem.Send(w, problem.NotFound, "")
+			p.changeFailed(w, err)
 			return
 		}
 	}
 	if req.Theme != nil {
 		if err := p.Store.SetProfileTheme(ctx, c.Account.ID, id, *req.Theme); err != nil {
-			problem.Send(w, problem.NotFound, "")
+			p.changeFailed(w, err)
 			return
 		}
 	}
@@ -470,19 +470,19 @@ func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 			audio = lang.Tag(audio)
 		}
 		if err := p.Store.SetAudioLanguage(ctx, c.Account.ID, id, audio); err != nil {
-			problem.Send(w, problem.NotFound, "")
+			p.changeFailed(w, err)
 			return
 		}
 	}
 	if req.SubtitleLanguage != nil {
 		if err := p.Store.SetSubtitleLanguage(ctx, c.Account.ID, id, lang.Tag(*req.SubtitleLanguage)); err != nil {
-			problem.Send(w, problem.NotFound, "")
+			p.changeFailed(w, err)
 			return
 		}
 	}
 	if req.KidsTitles.Set {
 		if err := p.Store.SetProfileKidsTitles(ctx, c.Account.ID, id, req.KidsTitles.Value); err != nil {
-			problem.Send(w, problem.NotFound, "")
+			p.changeFailed(w, err)
 			return
 		}
 	}
@@ -491,6 +491,17 @@ func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeOK(w, toProfileJSON(pr))
+}
+
+// changeFailed answers a change that failed: a profile gone since it was
+// read is a 404, anything else the server's failure.
+func (p Profiles) changeFailed(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		problem.Send(w, problem.NotFound, "")
+		return
+	}
+	p.Logger.Error("changing a profile failed", "err", err)
+	problem.Send(w, problem.Internal, "")
 }
 
 // changeLimits makes a profile a kids profile, changes its age, or
@@ -785,7 +796,12 @@ func (p Profiles) sessions(w http.ResponseWriter, r *http.Request) {
 	}
 	names := map[string]string{}
 	if c.IsOwner() {
-		profiles, _ := p.Store.Profiles(ctx, c.Account.ID)
+		profiles, err := p.Store.Profiles(ctx, c.Account.ID)
+		if err != nil {
+			p.Logger.Error("listing profiles failed", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
 		for _, pr := range profiles {
 			names[pr.ID] = pr.Name
 		}
