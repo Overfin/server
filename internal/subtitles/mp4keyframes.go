@@ -83,6 +83,11 @@ func mp4Moov(ctx context.Context, r io.ReaderAt, size int64) ([]byte, error) {
 		case 0:
 			n = size - pos
 		case 1:
+			// A large size whose header the file ends inside: a file cut
+			// short (a copy interrupted), not one unreadable for now.
+			if pos+16 > size {
+				return nil, errNotRead
+			}
 			if _, err := r.ReadAt(head[8:16], pos+8); err != nil {
 				return nil, err
 			}
