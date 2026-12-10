@@ -46,6 +46,10 @@ func FromServer(ctx context.Context, jf *Server, a Auth, userID string) (states 
 			if err != nil {
 				return nil, 0, err
 			}
+			// More than asked: copyLimit would bound pages, not items.
+			if len(page) > pageSize {
+				return nil, 0, ErrTooMuch
+			}
 			for _, it := range page {
 				if id, err := NormalizeID(it.Id); err == nil && it.UserData != nil {
 					items[id] = it

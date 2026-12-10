@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/overfin/server/internal/store"
@@ -73,5 +74,30 @@ func TestShowLookupSeriesOnly(t *testing.T) {
 		if s.Title == "series/tmdb/949/s1/e1" {
 			t.Errorf("film 949's ID used as a series key: %q", s.Title)
 		}
+	}
+}
+
+// A server sending more items a page than asked is refused: the limit
+// counts what it sends, not its pages.
+func TestCopyLimitCountsItems(t *testing.T) {
+	jf := hostileServe(t, func(q map[string][]string) []any {
+		if q["isPlayed"] == nil {
+			return nil
+		}
+		start, _ := strconv.Atoi(q["startIndex"][0])
+		if start >= 4*pageSize {
+			return nil
+		}
+		var out []any
+		for i := 0; i < 30_000; i++ {
+			n := start*1_000_000 + i
+			out = append(out, map[string]any{"Id": hostileID(n), "Type": "Movie",
+				"ProviderIds": map[string]string{"Tmdb": strconv.Itoa(n + 1)}, "UserData": map[string]any{}})
+		}
+		return out
+	})
+	states, _, err := FromServer(context.Background(), jf, Auth{DeviceID: "d"}, "u")
+	if err == nil && len(states) > copyLimit {
+		t.Errorf("kept %d states, above copyLimit %d", len(states), copyLimit)
 	}
 }
