@@ -125,14 +125,28 @@ func (l Library) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(keys) > searchShown {
-		seen, err := l.titleSummaries(ctx, p, keys)
+		// Which it may see: only what visibility looks at, not the
+		// summaries' all (the profile's marks, texts asked for).
+		infos, err := l.Provisioner.Store.TitleInfos(ctx, keys, today(), "")
+		if err != nil {
+			l.storeError(w, err)
+			return
+		}
+		var list []*store.TitleInfo
+		var at []string
+		for _, k := range keys {
+			if t := infos[k]; t != nil {
+				list, at = append(list, t), append(at, k)
+			}
+		}
+		visible, err := l.visibleTitles(ctx, p, list)
 		if err != nil {
 			l.storeError(w, err)
 			return
 		}
 		keys = keys[:0]
-		for _, t := range seen[:min(len(seen), searchShown)] {
-			if k, ok := keyOfTitleID(t.ID); ok {
+		for i, k := range at {
+			if visible[i] && len(keys) < searchShown {
 				keys = append(keys, k)
 			}
 		}
