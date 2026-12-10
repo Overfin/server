@@ -143,7 +143,10 @@ func (s *Sender) SendMessage(ctx context.Context, to string, m Message) error {
 	if err := w.Close(); err != nil {
 		return refused("the message", err)
 	}
-	return c.Quit()
+	// Accepted: a server that hangs up rather than answer QUIT has still
+	// taken the message, which mustn't be sent again for it.
+	_ = c.Quit()
+	return nil
 }
 
 // Refused is an SMTP server's refusal. Its Error gives only the reply's
@@ -179,6 +182,18 @@ func Detail(err error) string {
 	return err.Error()
 }
 
+// subject is a subject as its header carries it: encoded when it isn't
+// ASCII, its encoded words one per line (folded), as a line holds at most
+// 998 bytes (RFC 5322) and a long name of accented letters or emoji
+// encodes to more.
+func subject(s string) string {
+	enc := mime.QEncoding.Encode("utf-8", s)
+	if !strings.HasPrefix(enc, "=?") {
+		return enc
+	}
+	return strings.ReplaceAll(enc, "?= =?", "?=\r\n =?")
+}
+
 // message is the email's headers and body: plain text alone, or text and
 // HTML as alternatives, the HTML with its images. Headers can't carry a
 // line break: nothing can add one of its own.
@@ -198,7 +213,7 @@ func message(from, to *mail.Address, m Message) ([]byte, error) {
 	header := func(k, v string) { b.WriteString(k + ": " + v + "\r\n") }
 	header("From", from.String())
 	header("To", to.String())
-	header("Subject", mime.QEncoding.Encode("utf-8", m.Subject))
+	header("Subject", subject(m.Subject))
 	header("Date", time.Now().UTC().Format(time.RFC1123Z))
 	header("Message-ID", "<"+hex.EncodeToString(id)+"@"+domain+">")
 	header("MIME-Version", "1.0")
