@@ -532,6 +532,16 @@ func TestEgress(t *testing.T) {
 	b, _ := runBackend(t, t.TempDir(), "1.0")
 	code = pairNow(t, b, addr)
 	waitConnected(t, g, true)
+	// The backend keeps the gateway's key once the pairing's answer is
+	// in, which may come after the gateway counts itself connected.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if p, err := b.load(); err == nil && p.Gateway != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the backend kept no gateway key")
+		}
+	}
 
 	peer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "a paired server says hello")
