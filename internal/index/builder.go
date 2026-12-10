@@ -465,13 +465,13 @@ func (b *Builder) seedOf(w *work, f walk.File, known map[string]store.IndexedIte
 func (b *Builder) analysed(ctx context.Context, library string, w *work, t *analyse.Title, byRel map[string]walk.File, used map[string]bool) error {
 	// What the index already knows of these files, and of the folder's
 	// files before (an upgraded file keeps its item: its folder).
-	var ids []string
+	var own, departed []string
 	for _, v := range t.Videos {
 		f := byRel[v.Path]
 		if o, ok := w.old[f.Path()]; ok {
-			ids = append(ids, o.ItemID)
+			own = append(own, o.ItemID)
 		} else if m, ok := w.moved[f.Path()]; ok {
-			ids = append(ids, m.item)
+			own = append(own, m.item)
 		}
 	}
 	// Then the folder's items whose files are all gone (one may be this
@@ -479,10 +479,10 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 	stays := w.staying()
 	for _, o := range w.old {
 		if !stays[o.ItemID] {
-			ids = append(ids, o.ItemID)
+			departed = append(departed, o.ItemID)
 		}
 	}
-	known, err := b.DB.IndexedItems(ctx, ids)
+	known, err := b.DB.IndexedItems(ctx, append(slices.Clone(own), departed...))
 	if err != nil {
 		return err
 	}
@@ -503,22 +503,51 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 	if _, removed := gone[kindName(tagKind)+"/"+strconv.Itoa(q.TMDB)]; q.TMDB != 0 && removed {
 		q.TMDB = 0 // a folder named with an ID TMDB removed: matched afresh
 	}
-	if q.TMDB == 0 {
-		for _, id := range ids {
-			it := known[id]
-			hint := it.TMDB
-			if it.Kind == "episode" && it.SeriesID != "" {
+	seriesHint := map[string]string{} // a series' TMDB ID, read once
+	hintOf := func(id string) int {
+		it := known[id]
+		hint := it.TMDB
+		if it.Kind == "episode" && it.SeriesID != "" {
+			h, ok := seriesHint[it.SeriesID]
+			if !ok {
 				if s, err := b.DB.IndexedItems(ctx, []string{it.SeriesID}); err == nil {
-					hint = s[it.SeriesID].TMDB
+					h = s[it.SeriesID].TMDB
 				}
+				seriesHint[it.SeriesID] = h
 			}
-			if _, removed := gone[kindName(kind)+"/"+hint]; removed {
-				continue // TMDB removed it: matched afresh
-			}
-			if n, err := strconv.Atoi(hint); err == nil && n > 0 {
+			hint = h
+		}
+		if _, removed := gone[kindName(kind)+"/"+hint]; removed {
+			return 0 // TMDB removed it: matched afresh
+		}
+		if n, err := strconv.Atoi(hint); err == nil && n > 0 {
+			return n
+		}
+		return 0
+	}
+	if q.TMDB == 0 {
+		for _, id := range own {
+			if n := hintOf(id); n > 0 {
 				q.TMDB, q.TMDBKind = n, kind
 				break
 			}
+		}
+	}
+	if q.TMDB == 0 {
+		// The departed items' title, only when they all had that one: two
+		// films of a collection folder both upgraded would otherwise both
+		// take the first one's.
+		one := 0
+		for i, id := range departed {
+			if n := hintOf(id); i == 0 || n == one {
+				one = n
+			} else {
+				one = 0
+				break
+			}
+		}
+		if one > 0 {
+			q.TMDB, q.TMDBKind = one, kind
 		}
 	}
 	r, err := match.Match(ctx, b.Source, q)
@@ -577,12 +606,22 @@ func (b *Builder) film(library string, w *work, t *analyse.Title, byRel map[stri
 	if item == "" {
 		// None of its files is known: the film its folder held before,
 		// whose files are all gone (an upgrade), never one another film
-		// here still has.
+		// here still has; only when there was one such film, else which
+		// is this one can't be told (a collection folder's two films both
+		// upgraded: each would take the first one's item).
 		stays := w.staying()
+		one, oneAdded, many := "", time.Time{}, false
 		for _, o := range w.old {
-			if it, ok := known[o.ItemID]; ok && it.Kind == "movie" && !used[o.ItemID] && !stays[o.ItemID] && (item == "" || o.ItemID < item) {
-				item, added = o.ItemID, o.AddedAt
+			if it, ok := known[o.ItemID]; ok && it.Kind == "movie" && !stays[o.ItemID] && o.ItemID != one {
+				many = one != ""
+				one, oneAdded = o.ItemID, o.AddedAt
 			}
+			if many {
+				break
+			}
+		}
+		if one != "" && !many && !used[one] {
+			item, added = one, oneAdded
 		}
 	}
 	if item == "" {
