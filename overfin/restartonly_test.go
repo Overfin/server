@@ -16,6 +16,10 @@ func TestRestartOnlyFederation(t *testing.T) {
 		"federation.allow_loopback":  func(c *config.Config) { c.Federation.AllowLoopback = true },
 		"federation.test_plain_http": func(c *config.Config) { c.Federation.TestPlainHTTP = true },
 		"federation.burn_in":         func(c *config.Config) { c.Federation.BurnIn = true },
+		// Accepted by a reload, never applied.
+		"identity.mode":           func(c *config.Config) { c.Identity.Mode = "oidc" },
+		"OVERFIN_TMDB_TOKEN":      func(c *config.Config) { c.Secrets.TMDBToken = "rotated" },
+		"[mail] added or removed": func(c *config.Config) { c.Mail = config.Mail{Host: "smtp.example.org", From: "a@example.org"} },
 	} {
 		old, new := &config.Config{}, &config.Config{}
 		change(new)
@@ -27,5 +31,12 @@ func TestRestartOnlyFederation(t *testing.T) {
 	new.Federation.Discovery = true // applied on a reload
 	if got := restartOnly(old, new); len(got) != 0 {
 		t.Errorf("discovery: %v", got)
+	}
+	// Another server in [mail] applies on a reload.
+	old.Mail = config.Mail{Host: "smtp.example.org", From: "a@example.org"}
+	new.Mail = config.Mail{Host: "smtp2.example.org", From: "a@example.org"}
+	new.Federation.Discovery = false
+	if got := restartOnly(old, new); len(got) != 0 {
+		t.Errorf("mail changed: %v", got)
 	}
 }

@@ -944,6 +944,20 @@ func restartOnly(old, new *config.Config) []string {
 	if old.Federation.BurnIn != new.Federation.BurnIn {
 		changed = append(changed, "federation.burn_in")
 	}
+	// Read once at start: the panel's People and Email, the notices, the
+	// first admin's setup.
+	if old.Identity.Mode != new.Identity.Mode {
+		changed = append(changed, "identity.mode")
+	}
+	// TMDB's client, made once from it; the panel's token is changed there.
+	if old.Secrets.TMDBToken != new.Secrets.TMDBToken {
+		changed = append(changed, "OVERFIN_TMDB_TOKEN")
+	}
+	// The file's email taken over from the panel's, or given back: the
+	// panel's is read at start. A change within [mail] applies at once.
+	if old.Mail.Enabled() != new.Mail.Enabled() {
+		changed = append(changed, "[mail] added or removed")
+	}
 	return changed
 }
 
