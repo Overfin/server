@@ -197,8 +197,10 @@ written whole (a new file renamed into place), mode 0600.
 specification of the same release (`api/openapi.yaml`): each operation, by
 method and path under `/api/v1`, except those marked `x-status: planned`;
 `GET` routes also take `HEAD`. Pages: `GET`/`HEAD` on any other path, except
-those under `/api`, `/admin`, `/apps` and `/link` (by prefix, slash or not:
-`/links` is refused too). Everything else: 404, plain text, `Not found`.
+`/api` and those under `/api/`, those starting `/admin` or `/apps` (slash or
+not: `/admins` is refused too), and those under `/link/` (`/link` alone is
+the page where a signed-in person confirms a screen's code). Everything
+else: 404, plain text, `Not found`.
 
 **One spelling of a path.** Before routing, the gateway refuses (404) a
 path with an encoded slash or backslash (`%2F`, `%5C`, any case), a
