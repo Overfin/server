@@ -15,6 +15,7 @@ import (
 
 	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/textclean"
 	"github.com/overfin/server/internal/tmdb"
 )
 
@@ -241,8 +242,14 @@ func (p *Panel) setMetadata(w http.ResponseWriter, r *http.Request, s *session) 
 	if !p.offeredLanguage(w, ctx, req.Language, slices.Contains(store.ImageFields, req.Field)) {
 		return
 	}
-	if slices.Contains(store.TextFields, req.Field) {
-		req.Value = strings.TrimSpace(req.Value)
+	// Plain text, as TMDB's names and overviews are kept (SECURITY.md rule
+	// 15): no markup, control characters, direction overrides or invisible
+	// ones reach the site, the apps or paired servers; a name on one line.
+	switch req.Field {
+	case "name":
+		req.Value = textclean.Plain(strings.Join(strings.Fields(req.Value), " "), len(req.Value))
+	case "overview":
+		req.Value = strings.TrimSpace(textclean.Plain(req.Value, len(req.Value)))
 	}
 	// A TMDB image must be one TMDB has of this title.
 	if slices.Contains(store.ImageFields, req.Field) {
