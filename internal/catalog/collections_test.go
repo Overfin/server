@@ -98,7 +98,9 @@ func TestCollectionsKept(t *testing.T) {
 		t.Errorf("TMDB failing, left to find: %v", left)
 	}
 
+	// Back, once those that failed have waited.
 	src.failing = false
+	clock = clock.Add(failedFor)
 	if err := c.Once(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -128,14 +130,14 @@ func TestCollectionsKept(t *testing.T) {
 		t.Errorf("fetched again: %v", src.pages)
 	}
 	// Old: fetched again, the films' pages too.
-	clock = now.Add(TitlesFresh + time.Hour)
+	clock = clock.Add(TitlesFresh + time.Hour)
 	c.Once(ctx)
 	slices.Sort(src.pages)
 	if !slices.Equal(src.pages, []int{1, 2, 3}) {
 		t.Errorf("fetched again once old: %v", src.pages)
 	}
 	// Too old, TMDB gone: deleted.
-	clock = now.Add(TitlesFresh + Kept + 2*time.Hour)
+	clock = clock.Add(Kept + time.Hour)
 	c.Source = func() CollectionSource { return nil }
 	c.Once(ctx)
 	if all, _ := st.Collections(ctx); len(all) != 0 {
@@ -192,5 +194,80 @@ func TestCollectionGoneFromTMDB(t *testing.T) {
 	}
 	if all, _ := st.Collections(ctx); len(all) != 1 || all[0].ID != 10 {
 		t.Errorf("collections: %+v", all)
+	}
+}
+
+// failingCollections: films below 200 and collections below 20 always
+// fail (TMDB answers, unusably); film 200 is in collection 20, which is
+// fine.
+type failingCollections struct {
+	fakeCollections
+	films, collections map[int]int
+}
+
+func (f *failingCollections) FilmCollection(_ context.Context, id int) (int, error) {
+	f.films[id]++
+	if id < 200 {
+		return 0, tmdb.ErrUnusable
+	}
+	return 20, nil
+}
+
+func (f *failingCollections) Collection(_ context.Context, id int) (*tmdb.Collection, error) {
+	f.collections[id]++
+	if id < 20 {
+		return nil, tmdb.ErrUnusable
+	}
+	return &tmdb.Collection{ID: id, Name: "Saga", Parts: []tmdb.Title{{TMDBID: 300, Kind: "movie", Name: "Part"}}}, nil
+}
+
+// Ten films and ten collections that always fail, at the head of their
+// lists, don't stop every pass before the rest: they're left a while once
+// failed, and films failing don't keep the collections from being fetched.
+func TestFailingCollectionsDontStarveTheRest(t *testing.T) {
+	ctx := context.Background()
+	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
+	st, err := store.Open(ctx, storetest.Path(t), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	now := time.Now()
+	var items []store.CatalogItem
+	for i := 1; i <= 11; i++ {
+		film := strconv.Itoa(400 + i)
+		items = append(items, store.CatalogItem{ID: "a" + strconv.Itoa(1000+i) + "000000000000000000000000000", Kind: "movie",
+			Name: "F", SortName: "f", TMDB: film})
+		st.SetTitleDetails(ctx, store.Title{Kind: "movie", TMDB: film, Name: "Film"}, []byte(`{}`), now)
+		collection := i
+		if i == 11 {
+			collection = 20
+		}
+		if err := st.SetFilmCollection(ctx, film, collection); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.PutCatalog(ctx, items, 1)
+	st.RefreshTitleKeys(ctx)
+	for _, film := range []string{"100", "101", "102", "103", "104", "105", "106", "107", "108", "109", "200"} {
+		if err := st.AddFilmToFind(ctx, film); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := &failingCollections{films: map[int]int{}, collections: map[int]int{}}
+	c := &Collections{Store: st, Source: func() CollectionSource { return src }, Logger: slog.New(slog.DiscardHandler)}
+	c.now = func() time.Time { return now }
+	c.Once(ctx)
+	if src.collections[1] == 0 {
+		t.Error("films failing kept the collections from being fetched")
+	}
+	c.Once(ctx)
+	c.Once(ctx)
+	if src.films[200] == 0 || src.collections[20] == 0 {
+		t.Errorf("film 200 asked %d times, collection 20 %d times, after 3 passes; film 100 %d times, collection 1 %d times",
+			src.films[200], src.collections[20], src.films[100], src.collections[1])
+	}
+	if src.films[100] != 1 || src.collections[1] != 1 {
+		t.Errorf("failing ones asked again within the hour: film 100 %d times, collection 1 %d times", src.films[100], src.collections[1])
 	}
 }

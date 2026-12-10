@@ -38,6 +38,11 @@ type Collections struct {
 	Every, Pause time.Duration
 
 	now func() time.Time
+	// Films and collections TMDB failed on lately (not 404), and when:
+	// left failedFor, so ten that always fail at the head of the list
+	// don't stop every pass before the rest. Once runs alone (Run).
+	filmsFailed       map[string]time.Time
+	collectionsFailed map[int]time.Time
 }
 
 func (c *Collections) clock() time.Time {
@@ -63,8 +68,8 @@ func (c *Collections) Run(ctx context.Context) {
 
 // Once deletes the collections too old to keep, finds the collections of
 // the films listed, then fetches the collections not kept or too old. A
-// film or a collection TMDB fails on is left for the next pass; ten
-// failures in a row stop this one.
+// film or a collection TMDB fails on is left an hour; ten failures in a
+// row stop finding (the collections are still fetched) or fetching.
 func (c *Collections) Once(ctx context.Context) error {
 	if err := c.Store.PurgeCollections(ctx, c.clock().Add(-Kept)); err != nil {
 		return err
@@ -72,16 +77,35 @@ func (c *Collections) Once(ctx context.Context) error {
 	if c.Source() == nil {
 		return nil
 	}
-	if err := c.find(ctx); err != nil {
+	// Films TMDB failed on don't hold back the collections known already.
+	err := c.find(ctx)
+	if errors.Is(err, tmdb.ErrUnauthorized) || ctx.Err() != nil {
 		return err
 	}
-	return c.fetch(ctx)
+	return errors.Join(err, c.fetch(ctx))
+}
+
+// lately is the keys of failures within failedFor, the older ones
+// forgotten.
+func lately[K comparable](failures map[K]time.Time, now time.Time) map[K]bool {
+	out := map[K]bool{}
+	for k, at := range failures {
+		if now.Sub(at) < failedFor {
+			out[k] = true
+		} else {
+			delete(failures, k)
+		}
+	}
+	return out
 }
 
 // find asks TMDB the collection of each film listed.
 func (c *Collections) find(ctx context.Context) error {
 	found, streak := 0, 0
-	failed := map[string]bool{}
+	if c.filmsFailed == nil {
+		c.filmsFailed = map[string]time.Time{}
+	}
+	failed := lately(c.filmsFailed, c.clock())
 	defer func() {
 		if found > 0 {
 			c.Logger.Info("catalog: films' collections found on TMDB", "films", found)
@@ -112,6 +136,7 @@ func (c *Collections) find(ctx context.Context) error {
 				return err
 			case err != nil && !errors.Is(err, tmdb.ErrNotFound) && !errors.Is(err, strconv.ErrSyntax):
 				failed[film] = true
+				c.filmsFailed[film] = c.clock()
 				if streak++; streak == 10 {
 					return err
 				}
@@ -136,7 +161,10 @@ func (c *Collections) find(ctx context.Context) error {
 // fetch keeps each collection not kept or too old, with its films.
 func (c *Collections) fetch(ctx context.Context) error {
 	fetched, streak := 0, 0
-	failed := map[int]bool{}
+	if c.collectionsFailed == nil {
+		c.collectionsFailed = map[int]time.Time{}
+	}
+	failed := lately(c.collectionsFailed, c.clock())
 	defer func() {
 		if fetched > 0 {
 			c.Logger.Info("catalog: collections fetched from TMDB", "collections", fetched)
@@ -172,6 +200,7 @@ func (c *Collections) fetch(ctx context.Context) error {
 				continue
 			case err != nil:
 				failed[id] = true
+				c.collectionsFailed[id] = c.clock()
 				if streak++; streak == 10 {
 					return err
 				}
