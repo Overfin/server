@@ -130,7 +130,7 @@ func TestReaderOnFFmpegFiles(t *testing.T) {
 			t.Fatalf("track %d: %v", c.index, err)
 		}
 		mine := webVTT(codec, blocks)
-		theirs, err := runFFmpeg(ctx, ffmpeg, ffmpegArguments(false, c.index, c.from, c.to, false, true, ""), f, 1<<20)
+		theirs, err := runFFmpeg(ctx, ffmpeg, ffmpegArguments(false, c.index, c.from, c.to, false, true, "", "matroska"), f, 1<<20)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -169,7 +169,7 @@ func TestReaderOnFFmpegFiles(t *testing.T) {
 	latin := filepath.Join(dir, "fr.srt")
 	os.WriteFile(latin, []byte("1\n00:00:01,000 --> 00:00:02,000\nD\xe9j\xe0 vu\n"), 0o600)
 	f, size = open(t, latin)
-	out, err = r.Stretch(ctx, f, size, Track{External: true}, 0, 10, 1<<20)
+	out, err = r.Stretch(ctx, f, size, Track{External: true, Format: "subrip"}, 0, 10, 1<<20)
 	if err != nil || !strings.Contains(string(out), "Déjà vu") {
 		t.Errorf("sidecar: %q %v", out, err)
 	}

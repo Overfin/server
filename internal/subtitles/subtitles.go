@@ -17,6 +17,8 @@ import (
 	"math"
 	"os"
 	"time"
+
+	"github.com/msfp-io/msfp-go/describe"
 )
 
 // MaxLength is the longest stretch one read may cover, in seconds.
@@ -37,7 +39,14 @@ type Track struct {
 	Index    int
 	// Pictures: PGS, read as a .sup stream; else text, as WebVTT.
 	Pictures bool
+	// Format: an external file's, as probed (subrip, webvtt, ass, ssa,
+	// hdmv_pgs_subtitle); ffmpeg reads it as that, never as what it guesses.
+	Format string
 }
+
+// fileDemuxers are ffmpeg's demuxers for the subtitle files read, by their
+// probed format.
+var fileDemuxers = map[string]string{"subrip": "srt", "webvtt": "webvtt", "ass": "ass", "ssa": "ass", "hdmv_pgs_subtitle": "sup"}
 
 // Reader reads stretches with the Matroska reader, and ffmpeg.
 type Reader struct {
@@ -72,11 +81,26 @@ func (r Reader) stretch(ctx context.Context, file *os.File, size int64, t Track,
 			return nil, ctx.Err()
 		}
 	}
+	// Read as its type only: a file that's really a playlist (a DASH
+	// manifest naming another file) can't make ffmpeg read another (rules
+	// 78, 141). A video file as its sniffed type; a subtitle file as its
+	// probed format.
+	demuxer := ""
+	if t.External {
+		demuxer = fileDemuxers[t.Format]
+	} else {
+		head := make([]byte, describe.SniffSize)
+		n, _ := file.ReadAt(head, 0)
+		demuxer = describe.Demuxer(describe.Sniff(head[:n]))
+	}
+	if demuxer == "" {
+		return nil, ErrFailed
+	}
 	charset := ""
 	if t.External && !t.Pictures {
 		charset = textCharset(file)
 	}
-	return runFFmpeg(ctx, r.FFmpeg, ffmpegArguments(t.External, t.Index, from, to, t.Pictures, matroska, charset), file, max)
+	return runFFmpeg(ctx, r.FFmpeg, ffmpegArguments(t.External, t.Index, from, to, t.Pictures, matroska, charset, demuxer), file, max)
 }
 
 // fromMatroska reads a stretch with the Matroska reader; errNotRead when

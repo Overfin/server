@@ -527,7 +527,7 @@ func (e *Executor) SubtitleStretch(ctx context.Context, c store.IndexedCopy, id 
 			return nil, refused("subtitle-file-refused")
 		}
 		defer sf.Close()
-		t = subtitles.Track{External: true, Pictures: t.Pictures}
+		t = subtitles.Track{External: true, Pictures: t.Pictures, Format: track.Format}
 		file, size = sf.File, sf.Info.Size()
 	}
 	return e.Subtitles.Stretch(ctx, file, size, t, from, to, max)

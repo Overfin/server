@@ -26,8 +26,9 @@ import (
 //
 // external: the track is a file of its own, its first subtitle stream;
 // else the video file's stream index. charset: a text file's character
-// set when it isn't UTF-8 ("" otherwise).
-func ffmpegArguments(external bool, index int, from, to float64, pictures, matroska bool, charset string) []string {
+// set when it isn't UTF-8 ("" otherwise). demuxer: what ffmpeg reads the
+// file as.
+func ffmpegArguments(external bool, index int, from, to float64, pictures, matroska bool, charset, demuxer string) []string {
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-copyts"}
 	if !matroska {
 		args = append(args, "-start_at_zero")
@@ -44,7 +45,7 @@ func ffmpegArguments(external bool, index int, from, to float64, pictures, matro
 	// (#EXTM3U naming http:// segments) would have ffmpeg fetch them. The
 	// file is the one Overfin opened and checked, passed as a descriptor:
 	// never a path ffmpeg would resolve again.
-	args = append(args, "-protocol_whitelist", "file", "-i", "file:/proc/self/fd/3", "-map", stream, "-to", seconds(to))
+	args = append(args, "-protocol_whitelist", "file", "-f", demuxer, "-i", "file:/proc/self/fd/3", "-map", stream, "-to", seconds(to))
 	if pictures {
 		args = append(args, "-c:s", "copy", "-f", "sup")
 	} else {
