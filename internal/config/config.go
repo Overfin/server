@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 
@@ -173,7 +174,7 @@ func (s Setting) fallback() string {
 // line of up to 2048 characters.
 func (s Setting) allows(v string) bool {
 	if s.Text {
-		return len(v) <= 2048 && !strings.ContainsFunc(v, unicode.IsControl)
+		return utf8.RuneCountInString(v) <= 2048 && !strings.ContainsFunc(v, unicode.IsControl)
 	}
 	if len(s.Choices) == 0 {
 		return v == "on" || v == "off"
@@ -559,7 +560,8 @@ func loadSecrets(s *Secrets, getenv func(string) string) error {
 	}
 	s.TMDBToken = tmdbToken
 
-	encoded, err := secret("OVERFIN_SECRET_KEY", getenv)
+	from := "OVERFIN_SECRET_KEY"
+	encoded, err := secret(from, getenv)
 	if errors.Is(err, errMissing) {
 		// No key given: the one Overfin generated, if there's one yet.
 		b, err := os.ReadFile(KeyFile)
@@ -569,16 +571,26 @@ func loadSecrets(s *Secrets, getenv func(string) string) error {
 		if err != nil {
 			return fmt.Errorf("config: reading the secret key: %w", err)
 		}
-		encoded = strings.TrimSpace(string(b))
+		encoded, from = strings.TrimSpace(string(b)), "the secret key in "+KeyFile
 	} else if err != nil {
 		return err
 	}
-	key, err := decodeKey(encoded)
+	key, err := decodeKey(from, encoded)
 	if err != nil {
 		return err
 	}
 	s.Key = key
 	return nil
+}
+
+// logoutURL says whether u is a path on this site ("//host" and "/\host"
+// are other sites, as browsers read them) or an https URL with a host.
+func logoutURL(u string) bool {
+	if strings.HasPrefix(u, "/") {
+		return !strings.HasPrefix(u, "//") && !strings.HasPrefix(u, "/\\")
+	}
+	p, err := url.Parse(u)
+	return err == nil && p.Scheme == "https" && strings.HasPrefix(u, "https://") && p.Hostname() != ""
 }
 
 // KeyFile is where Overfin keeps the secret key it generated itself, when
@@ -587,13 +599,15 @@ func loadSecrets(s *Secrets, getenv func(string) string) error {
 // OVERFIN_KEY_FILE places it elsewhere.
 var KeyFile = "/secrets/overfin.key"
 
-func decodeKey(encoded string) ([]byte, error) {
+// decodeKey reads a secret key, from where it was given (from: the
+// variable, or the file Overfin generated it in).
+func decodeKey(from, encoded string) ([]byte, error) {
 	key, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return nil, errors.New("config: OVERFIN_SECRET_KEY must be base64")
+		return nil, fmt.Errorf("config: %s must be base64", from)
 	}
 	if len(key) < MinKeyBytes {
-		return nil, fmt.Errorf("config: OVERFIN_SECRET_KEY must decode to at least %d bytes", MinKeyBytes)
+		return nil, fmt.Errorf("config: %s must decode to at least %d bytes", from, MinKeyBytes)
 	}
 	return key, nil
 }
@@ -687,14 +701,14 @@ func (c *Config) validate() error {
 	}
 
 	if o := c.OIDC; o.Enabled() {
-		if u, err := url.Parse(o.Issuer); err != nil || u.Scheme != "https" || u.Host == "" {
+		if u, err := url.Parse(o.Issuer); err != nil || u.Scheme != "https" || u.Hostname() == "" {
 			add("oidc.issuer must be an https URL")
 		}
 		if o.ClientID == "" {
 			add("oidc.client_id is required")
 		}
-		if u, err := url.Parse(o.RedirectURL); err != nil || u.Scheme != "https" || u.Host == "" ||
-			u.Path != "/api/v1/auth/callback" || u.RawQuery != "" {
+		if u, err := url.Parse(o.RedirectURL); err != nil || u.Scheme != "https" || u.Hostname() == "" ||
+			u.Path != "/api/v1/auth/callback" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil {
 			add("oidc.redirect_url must be https://<your site>/api/v1/auth/callback")
 		}
 		if o.Dial != "" {
@@ -752,7 +766,7 @@ func (c *Config) validate() error {
 	if s := c.Site.URL; s != "" {
 		// The scheme as written, in lower case: what's served reads it so
 		// (HTTPS cookies, HSTS), and "HTTPS://" would turn them off.
-		if u, err := url.Parse(s); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
+		if u, err := url.Parse(s); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
 			!strings.HasPrefix(s, u.Scheme+"://") ||
 			u.User != nil || (u.Path != "" && u.Path != "/") || strings.ContainsAny(s, "?#") {
 			add("site.url must be the site's address alone, e.g. \"https://media.example.org\"")
@@ -796,7 +810,7 @@ func (c *Config) validate() error {
 		add("storage.path must not be empty")
 	}
 
-	if u := c.Identity.LogoutURL; u != "" && !strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "https://") {
+	if u := c.Identity.LogoutURL; u != "" && !logoutURL(u) {
 		add("identity.logout_url must be a path or an https:// URL")
 	}
 	if c.Limits.PINAttempts < 3 || c.Limits.PINAttempts > 10 {
