@@ -250,13 +250,16 @@ func (t *msfpTx) PutPeer(p msfp.PeerRecord) error {
 			return err
 		}
 	}
-	// The libraries wanted, for the site's menu and listings: those no
-	// longer wanted go, with their titles at once (not at the next reading
-	// of the peer's titles, which may not come soon); those still wanted
-	// keep their entry (its ID, the operator's label).
+	// The libraries read, for the site's menu and listings: those ticked
+	// here, and those the last reading read (a group shows them, unticked:
+	// msfp-go reads what a group shows). Those no longer read go, with
+	// their titles at once (not at the next reading of the peer's titles,
+	// which may not come soon: unticking one clears the last reading's
+	// list); those still read keep their entry (its ID, the operator's
+	// label).
 	var wanted []string
 	for _, w := range p.Wants {
-		if w.Wanted {
+		if w.Wanted || slices.Contains(p.CatalogRead.Wants, w.ID) {
 			wanted = append(wanted, w.ID)
 		}
 	}
@@ -269,7 +272,7 @@ func (t *msfpTx) PutPeer(p msfp.PeerRecord) error {
 		return err
 	}
 	for _, w := range p.Wants {
-		if !w.Wanted {
+		if !slices.Contains(wanted, w.ID) {
 			continue
 		}
 		// msfp-go's revised v0 sends no library kind (its titles' keys
