@@ -97,19 +97,22 @@ func (k *Picks) Run(ctx context.Context) {
 	}
 }
 
-// Refresh makes the lists again.
+// Refresh makes the lists again. One TMDB fails on doesn't keep the
+// others from being made.
 func (k *Picks) Refresh(ctx context.Context) error {
 	src := k.Source()
 	if src == nil {
 		return nil
 	}
-	if err := k.recommended(ctx, src); err != nil {
-		return err
+	var errs []error
+	for _, list := range []func(context.Context, PickSource) error{k.recommended, k.liked, k.regional} {
+		err := list(ctx, src)
+		if errors.Is(err, tmdb.ErrUnauthorized) || ctx.Err() != nil {
+			return err
+		}
+		errs = append(errs, err)
 	}
-	if err := k.liked(ctx, src); err != nil {
-		return err
-	}
-	return k.regional(ctx, src)
+	return errors.Join(errs...)
 }
 
 func (k *Picks) regional(ctx context.Context, src PickSource) error {
@@ -203,6 +206,10 @@ func (k *Picks) recommended(ctx context.Context, src PickSource) error {
 		return err
 	}
 	l := newList()
+	// A seed TMDB fails on is passed over; ten in a row, or all of them,
+	// TMDB is unwell, and the list is left as it is.
+	streak, answered := 0, 0
+	var failed error
 	for _, r := range seeds {
 		id, err := strconv.Atoi(r.ID)
 		if err != nil {
@@ -212,15 +219,26 @@ func (k *Picks) recommended(ctx context.Context, src PickSource) error {
 		switch {
 		case errors.Is(err, tmdb.ErrNotFound):
 			continue
-		case err != nil:
+		case errors.Is(err, tmdb.ErrUnauthorized), ctx.Err() != nil:
 			return err
+		case err != nil:
+			failed = err
+			if streak++; streak == 10 {
+				return err
+			}
+			continue
 		}
+		streak = 0
+		answered++
 		if err := k.add(ctx, l, r.Kind, p); err != nil {
 			return err
 		}
 		if err := k.pause(ctx); err != nil {
 			return err
 		}
+	}
+	if failed != nil && answered == 0 {
+		return failed
 	}
 	return k.save(ctx, "recommended", l)
 }

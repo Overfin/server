@@ -192,3 +192,49 @@ func TestPicksNoCountry(t *testing.T) {
 		}
 	}
 }
+
+// seedFailing: TMDB fails (not 404) on film 8's recommendations, always.
+type seedFailing struct{ fakePicks }
+
+func (f *seedFailing) Recommendations(ctx context.Context, kind string, id int) (*tmdb.Page, error) {
+	if id == 8 {
+		return nil, tmdb.ErrUnusable
+	}
+	return f.fakePicks.Recommendations(ctx, kind, id)
+}
+
+// A seed TMDB always fails on is passed over: the other seeds' picks are
+// listed, and the other lists made.
+func TestPicksSeedFailing(t *testing.T) {
+	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	now := time.Now()
+	_, prof, err := st.CreateAccount(ctx, "subject-1", store.NewOwner{Name: "Me"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetRatingsCountry(ctx, "US")
+	st.PutCatalog(ctx, []store.CatalogItem{{ID: id(1), Kind: "movie", Name: "Film", SortName: "film", TMDB: "7"},
+		{ID: id(2), Kind: "movie", Name: "Other", SortName: "other", TMDB: "8"}}, 1)
+	st.RefreshTitleKeys(ctx)
+	for i, key := range []string{"movie/tmdb/8", "movie/tmdb/7"} {
+		if err := st.RecordPlay(ctx, prof.ID, key, id(2-i), 1000, false, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := &seedFailing{}
+	NewPicks(func() PickSource { return src }, st, slog.New(slog.DiscardHandler), time.Hour, 0).Refresh(ctx)
+	recommended, _ := st.ListTitles(ctx, "recommended", "movie", "all", nil, 0, 10)
+	if !slices.ContainsFunc(recommended, func(x store.Title) bool { return x.TMDB == "100" }) {
+		t.Errorf("recommended: %+v", recommended)
+	}
+	regional, _ := st.ListTitles(ctx, "regional", "movie", "all", nil, 0, 10)
+	if len(regional) == 0 {
+		t.Error("regional list not made")
+	}
+}
