@@ -69,6 +69,9 @@ func writeKept(file string, data []byte) error {
 // until its next pass (TMDB unreachable, say).
 const maxFailures = 10
 
+// keepFailedFor is how long an image Keep failed on is left.
+const keepFailedFor = time.Hour
+
 // Keep makes sure each image in wanted (type and path; Kind and TMDBID
 // unused; those without a path skipped) has its original kept: those
 // missing, or kept before refetch, are fetched from TMDB. Then every size
@@ -85,12 +88,29 @@ func (p *Pipeline) Keep(ctx context.Context, wanted []TMDBRef, refetch time.Time
 	}
 	keep := map[string]bool{} // originals, by file
 	failures := 0
+	// Those failed lately are kept as they are, and left.
+	p.keepMu.Lock()
+	left := map[string]bool{}
+	for file, at := range p.keepFailed {
+		if time.Since(at) < keepFailedFor {
+			left[file] = true
+		} else {
+			delete(p.keepFailed, file)
+		}
+	}
+	p.keepMu.Unlock()
 	// failed says whether a failure ends the pass: a stop, or too many in
-	// a row.
-	failed := func(err error) bool {
+	// a row. The image is left a while.
+	failed := func(file string, err error) bool {
 		if ctx.Err() != nil {
 			return true
 		}
+		p.keepMu.Lock()
+		if p.keepFailed == nil {
+			p.keepFailed = map[string]time.Time{}
+		}
+		p.keepFailed[file] = time.Now()
+		p.keepMu.Unlock()
 		failures++
 		return failures >= maxFailures
 	}
@@ -100,6 +120,9 @@ func (p *Pipeline) Keep(ctx context.Context, wanted []TMDBRef, refetch time.Time
 			continue
 		}
 		keep[file] = true
+		if left[file] {
+			continue
+		}
 		if info, err := os.Stat(file); err != nil || !info.ModTime().After(refetch) {
 			data, err := p.fetchOriginal(ctx, ref, p.background)
 			if errors.Is(err, ErrHidden) || errors.Is(err, ErrUnsafe) {
@@ -112,7 +135,7 @@ func (p *Pipeline) Keep(ctx context.Context, wanted []TMDBRef, refetch time.Time
 				err = writeKept(file, data)
 			}
 			if err != nil {
-				if failed(err) {
+				if failed(file, err) {
 					return fetched, made, deleted, cmp.Or(ctx.Err(), err)
 				}
 				continue
@@ -125,7 +148,7 @@ func (p *Pipeline) Keep(ctx context.Context, wanted []TMDBRef, refetch time.Time
 			continue // a damaged original: fetched again when old
 		}
 		if err != nil {
-			if failed(err) {
+			if failed(file, err) {
 				return fetched, made, deleted, cmp.Or(ctx.Err(), err)
 			}
 			continue

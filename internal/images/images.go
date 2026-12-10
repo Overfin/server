@@ -16,6 +16,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"strconv"
+	"sync"
+	"time"
 )
 
 // Limits on what gets decoded.
@@ -52,6 +54,11 @@ type Pipeline struct {
 	background chan struct{}
 	// refused are the TMDB images refused lately (fetchOriginal).
 	refused refusals
+	// keepFailed: the originals Keep failed on lately, and when: left
+	// keepFailedFor, so ten always failing at the head of the list don't
+	// stop every pass before the rest (and the deletions after them).
+	keepMu     sync.Mutex
+	keepFailed map[string]time.Time
 }
 
 // DecodeSlots is how many images may be decoded at the same time.
