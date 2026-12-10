@@ -58,7 +58,11 @@
       invites = i.items;
       accountTemplates = a.items;
     } catch (err) {
-      problem = message(err);
+      // A reload after an action (or news heard) with the lists shown says
+      // it went wrong and keeps them; in the background, nothing: next time.
+      if (templates) {
+        if (!background) toast(message(err), true);
+      } else problem = message(err);
     }
   }
 

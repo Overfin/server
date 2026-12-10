@@ -20,7 +20,10 @@
     try {
       ({ items } = await api<{ items: Library[] }>('GET', '/admin/api/libraries'));
     } catch (err) {
-      problem = message(err);
+      // A reload after an action, with the page shown, says it went wrong
+      // and keeps it.
+      if (items) toast(message(err), true);
+      else problem = message(err);
       return;
     }
   }

@@ -4,7 +4,7 @@
      keeping its own, or given back to Overfin's match), and its texts and
      artwork, changed over TMDB's. -->
 <script lang="ts">
-  import { PageHead, Badge, Notice, Loading } from '@overfin/ui';
+  import { PageHead, Badge, Notice, Loading, toast } from '@overfin/ui';
   import { api } from '../lib/api';
   import { message } from '../lib/format';
   import { route } from '../lib/router.svelte';
@@ -30,7 +30,10 @@
       if (first && !suspects) filter = '';
       first = false;
     } catch (err) {
-      problem = message(err);
+      // A reload after an action, with the page shown, says it went wrong
+      // and keeps it.
+      if (items) toast(message(err), true);
+      else problem = message(err);
     }
   }
 

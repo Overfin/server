@@ -2,7 +2,7 @@
      sign-in, everyone who can sign in. A list, and the selected account's
      detail beside it. -->
 <script lang="ts">
-  import { PageHead, Card, Avatar, Badge, Notice, Loading } from '@overfin/ui';
+  import { PageHead, Card, Avatar, Badge, Notice, Loading, toast } from '@overfin/ui';
   import { api } from '../lib/api';
   import { news } from '../lib/news.svelte';
   import { ago, message } from '../lib/format';
@@ -59,7 +59,12 @@
       people = ppl;
       if (id !== undefined) selected = id;
     } catch (err) {
-      if (!background) problem = message(err); // in the background: next time
+      // In the background: next time. A reload after an action, with the list
+      // shown, says it went wrong and keeps the list.
+      if (!background) {
+        if (items) toast(message(err), true);
+        else problem = message(err);
+      }
     }
   }
 

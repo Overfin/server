@@ -18,7 +18,10 @@
       data = await api<Categories>('GET', '/admin/api/categories');
       shown = data.librariesShown;
     } catch (err) {
-      problem = message(err);
+      // A reload after an action, with the page shown, says it went wrong
+      // and keeps it.
+      if (data) toast(message(err), true);
+      else problem = message(err);
     }
   }
 

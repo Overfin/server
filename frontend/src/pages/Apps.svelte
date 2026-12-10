@@ -29,7 +29,10 @@
     try {
       ({ items } = await api<{ items: Key[] }>('GET', '/admin/api/apps'));
     } catch (err) {
-      problem = message(err);
+      // A reload after an action, with the page shown, says it went wrong
+      // and keeps it.
+      if (items) toast(message(err), true);
+      else problem = message(err);
     }
   }
 
