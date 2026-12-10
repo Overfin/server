@@ -1461,6 +1461,7 @@ export class Player {
     this.trial = null;
     this.lastFallback = '';
     this.shown = options.subtitleTrack ?? null;
+    this.shownLike = null; // the subtitles chosen, found again in another version (setVersion)
     this.pictures = null; // PictureSubtitles, once a track of pictures shows
     this.playback = null;
     this.hls = null;
@@ -1621,6 +1622,12 @@ export class Player {
     this.continuing = null;
     this.playback = pb;
     this.lapsed = null;
+    if (this.shownLike) {
+      const like = this.shownLike;
+      const same = (t) => t.language === like.language && !t.forced === !like.forced;
+      this.shown = (pb.subtitleTracks.find((t) => same(t) && t.role === like.role) || pb.subtitleTracks.find(same))?.id || '';
+      this.shownLike = null;
+    }
     // A renewal answered at another address (the server couldn't vouch
     // for the stream continued): it starts over where the video is.
     if (cont && pb.stream.url !== cont.url) return this.restart(cont.playing);
@@ -1782,6 +1789,9 @@ export class Player {
    */
   setVersion(id) {
     const now = this.playback?.audioTracks?.find((t) => t.id === this.playback.audioTrack);
+    // The subtitles chosen are found again in the other copy, by their
+    // language: a track's id is its copy's own.
+    if (this.shown) this.shownLike = this.playback?.subtitleTracks?.find((t) => t.id === this.shown) || this.shownLike;
     this.choice.versionId = id;
     this.choice.audioTrack = undefined;
     this.choice.audioLanguage = now?.language || this.choice.audioLanguage;
@@ -1903,6 +1913,7 @@ export class Player {
    */
   setSubtitleTrack(id) {
     this.shown = id || '';
+    this.shownLike = null;
     this.showSubtitles();
     this.keepChoice({ subtitleTrack: id || '' });
     return Promise.resolve();

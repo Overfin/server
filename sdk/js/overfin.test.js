@@ -1933,3 +1933,37 @@ test('nativeControls tells the app whether the controls show, and nothing withou
   globalThis.OverfinNative = { canPlay: () => '', load() {} };
   try { nativeControls(true); } finally { delete globalThis.OverfinNative; }
 });
+
+test("another version keeps the subtitles' language, not their track's id (another copy's)", async (t) => {
+  const subs = (...list) => list.map(([id, language]) => ({ id, language, format: 'subrip' }));
+  const copy = (id, subtitleTracks) => ({ ...plainPage().copies[0], id, subtitleTracks });
+  const page = plainPage({ copies: [copy('v1', subs(['s1', 'en'], ['s2', 'fr'])), copy('v2', subs(['s1', 'fr'], ['s2', 'de'], ['s3', 'en']))] });
+  let n = 0;
+  fakeServer({
+    'GET /api/v1/titles/title_movie_tmdb_1': () => [200, page],
+    'POST /api/v1/playback': (_, body) => {
+      const c = page.copies.find((x) => x.id === body.versionId);
+      return [201, answer(++n, body, 'file', { subtitles: c.subtitleTracks.map((t) => ({ id: t.id, form: 'text' })) })];
+    },
+    'PUT /api/v1/playback/pb1/tracks': () => [204, null],
+    'POST /api/v1/playback/pb1/stop': () => [204, null],
+    'POST /api/v1/playback/pb2/stop': () => [204, null],
+    'POST /api/v1/playback/pb3/stop': () => [204, null],
+  });
+  const env = chrome();
+  const realDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ dataset: {}, track: { mode: 'disabled', cues: [], addCue() {} }, dispatchEvent() {} }) };
+  t.after(() => { globalThis.document = realDocument; });
+  globalThis.fetch = ((api) => (url, init) => (url.includes('/subtitles/') ? Promise.reject(new Error('later')) : api(url, init)))(globalThis.fetch);
+  const player = await new Overfin().play(fakeVideo(), 'title_movie_tmdb_1', { startMs: 0, env, versionId: 'v1' });
+  assert.equal(player.playback.versionId, 'v1');
+  await player.setSubtitleTrack('s2'); // French
+  await player.setVersion('v2');
+  assert.equal(player.playback.versionId, 'v2');
+  assert.equal(player.subtitleTrack, 's1', "v2's French");
+  // A language the other copy lacks: none.
+  await player.setSubtitleTrack('s2'); // German
+  await player.setVersion('v1');
+  assert.equal(player.subtitleTrack, null);
+  await player.close();
+});
