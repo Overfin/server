@@ -1055,18 +1055,25 @@ func (s *Store) DeleteLogin(ctx context.Context, id string) error {
 // collected yet goes too (it would be a login to come), as does a link
 // confirming their address (it signs in).
 func (s *Store) DeleteOtherLogins(ctx context.Context, subject, keepID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM logins WHERE subject = ? AND id != ?;
+	// Their sessions too: kept, the next login in that browser would take
+	// one up again, on the profile it was on (past its PIN) and as fresh
+	// as it was.
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE account_id IN (SELECT id FROM accounts WHERE subject = ?)
+			AND login_id IS NOT ?;
+		DELETE FROM logins WHERE subject = ? AND id != ?;
 		DELETE FROM device_codes WHERE subject = ?;
-		DELETE FROM email_links WHERE subject = ? AND purpose = 'verify'`, subject, keepID, subject, subject)
+		DELETE FROM email_links WHERE subject = ? AND purpose = 'verify'`, subject, keepID, subject, keepID, subject, subject)
 	return err
 }
 
-// DeleteLogins ends every login of a person, and those to come by a code
-// they confirmed or a link confirming their address.
+// DeleteLogins ends every login of a person and their sessions, and those
+// to come by a code they confirmed or a link confirming their address.
 func (s *Store) DeleteLogins(ctx context.Context, subject string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM logins WHERE subject = ?;
+	// Their sessions too, as DeleteOtherLogins'.
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE account_id IN (SELECT id FROM accounts WHERE subject = ?);
+		DELETE FROM logins WHERE subject = ?;
 		DELETE FROM device_codes WHERE subject = ?;
-		DELETE FROM email_links WHERE subject = ? AND purpose = 'verify'`, subject, subject, subject)
+		DELETE FROM email_links WHERE subject = ? AND purpose = 'verify'`, subject, subject, subject, subject)
 	return err
 }
 
