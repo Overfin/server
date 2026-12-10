@@ -228,6 +228,33 @@ func TestBuildKeeps(t *testing.T) {
 
 var _ = analyse.Key
 
+// A film arriving in a folder holding another (a collection's) gets an
+// item of its own: the one there keeps its item, which its file still
+// names, and isn't the newcomer's TMDB hint.
+func TestBuildKeepsBesideNewFilm(t *testing.T) {
+	ctx := context.Background()
+	b, st := setup(t)
+	heat := root + "/Heat Collection/Heat (1995).mkv"
+	b.Changed(ctx, change(file("Heat Collection/Heat (1995).mkv")))
+	files, _ := st.IndexFiles(ctx, "", "")
+	was := files[heat].ItemID
+	if was == "" {
+		t.Fatalf("first build: %+v", files)
+	}
+	b.Changed(ctx, change(file("Heat Collection/Heat (1995).mkv"), file("Heat Collection/Alpha (1990).mkv")))
+	files, _ = st.IndexFiles(ctx, "", "")
+	alpha := files[root+"/Heat Collection/Alpha (1990).mkv"].ItemID
+	if files[heat].ItemID != was {
+		t.Errorf("Heat's item %q, was %q (Alpha's %q)", files[heat].ItemID, was, alpha)
+	}
+	if alpha == "" || alpha == was {
+		t.Errorf("Alpha's item %q", alpha)
+	}
+	if got := items(t, st)[alpha]; got.TMDB != "" {
+		t.Errorf("Alpha taken for TMDB %q", got.TMDB)
+	}
+}
+
 // A film's match is kept as reelid made it; TMDB merging its title into
 // another, Rematch matches its folder again, the removed ID no hint, and
 // the film is taken for the one that took over, its item kept.

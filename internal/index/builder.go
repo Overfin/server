@@ -212,6 +212,22 @@ type work struct {
 	fps   map[string]string
 }
 
+// staying are the items of the folder's files from before that are still
+// here: a file of theirs the walk found again.
+func (w *work) staying() map[string]bool {
+	here := make(map[string]bool, len(w.files))
+	for _, f := range w.files {
+		here[f.Path()] = true
+	}
+	out := map[string]bool{}
+	for p, o := range w.old {
+		if here[p] {
+			out[o.ItemID] = true
+		}
+	}
+	return out
+}
+
 func (b *Builder) changed(ctx context.Context, c walk.Change) error {
 	// The titles left for another try come with this change.
 	for t := range b.again[c.Library.ID] {
@@ -458,8 +474,13 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 			ids = append(ids, m.item)
 		}
 	}
+	// Then the folder's items whose files are all gone (one may be this
+	// title's, its file upgraded), never another title's still here.
+	stays := w.staying()
 	for _, o := range w.old {
-		ids = append(ids, o.ItemID)
+		if !stays[o.ItemID] {
+			ids = append(ids, o.ItemID)
+		}
 	}
 	known, err := b.DB.IndexedItems(ctx, ids)
 	if err != nil {
@@ -554,9 +575,12 @@ func (b *Builder) film(library string, w *work, t *analyse.Title, byRel map[stri
 		}
 	}
 	if item == "" {
-		// None of its files is known: the film its folder held before.
+		// None of its files is known: the film its folder held before,
+		// whose files are all gone (an upgrade), never one another film
+		// here still has.
+		stays := w.staying()
 		for _, o := range w.old {
-			if it, ok := known[o.ItemID]; ok && it.Kind == "movie" && !used[o.ItemID] && (item == "" || o.ItemID < item) {
+			if it, ok := known[o.ItemID]; ok && it.Kind == "movie" && !used[o.ItemID] && !stays[o.ItemID] && (item == "" || o.ItemID < item) {
 				item, added = o.ItemID, o.AddedAt
 			}
 		}
