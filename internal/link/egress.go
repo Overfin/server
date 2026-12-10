@@ -196,6 +196,10 @@ func (g *Gateway) serveEgress(c *tls.Conn, pub ed25519.PublicKey) {
 		if tc, ok := out.(*net.TCPConn); ok {
 			tc.CloseWrite()
 		}
+		// The backend is done (its HTTP client never half-closes): what
+		// the paired server still sends has a moment to come, no more, so
+		// one that never closes can't hold the pipe open (rule 94).
+		out.SetReadDeadline(time.Now().Add(egressDrain))
 	}()
 	go func() {
 		defer wg.Done()
@@ -205,6 +209,10 @@ func (g *Gateway) serveEgress(c *tls.Conn, pub ed25519.PublicKey) {
 	wg.Wait()
 	g.countEgress(addr, sent, received)
 }
+
+// egressDrain is how long an egress stays open for the paired server's
+// last bytes once the backend has closed its side.
+var egressDrain = 10 * time.Second
 
 // egressTarget looks addr's host up (3 s) and gives the address to dial;
 // false for one the gateway never reaches for its backend, by Overfin's
