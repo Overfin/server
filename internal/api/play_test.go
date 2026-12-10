@@ -549,7 +549,12 @@ func TestPlayProgressAndPlayed(t *testing.T) {
 	}) || up.UserState.Played {
 		t.Errorf("Up, stopped at 85 %%: %+v", up.UserState)
 	}
-	if len(p.maker.stopped) == 0 {
+	// Stopped after the position's write, in the stop's own goroutine.
+	if !eventually(t, func() bool {
+		p.maker.mu.Lock()
+		defer p.maker.mu.Unlock()
+		return len(p.maker.stopped) > 0
+	}) {
 		t.Error("the deliveries weren't stopped")
 	}
 }
