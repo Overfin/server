@@ -148,20 +148,31 @@ type File struct {
 
 // Open resolves path (Resolve) and opens the real file read-only, without
 // following a last link nor blocking on a FIFO: it must be a regular file,
-// the same one the real path names.
+// the same one the real path names. It's opened from its library folder
+// (os.Root), never by its whole path again: a folder on the way swapped for
+// a link out of the library after Resolve read it is refused, not followed.
 func (l Libraries) Open(path string) (*File, error) {
 	real, root, err := l.Resolve(path)
 	if err != nil {
 		return nil, err
 	}
-	st, err := os.Lstat(real)
+	rel, err := filepath.Rel(root, real)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return nil, ErrOutside
+	}
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, ErrUnreadable
+	}
+	defer r.Close()
+	st, err := r.Lstat(rel)
 	if err != nil {
 		return nil, ErrUnreadable
 	}
 	if !st.Mode().IsRegular() {
 		return nil, ErrNotRegular
 	}
-	f, err := os.OpenFile(real, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := r.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, ErrUnreadable
 	}
@@ -169,11 +180,6 @@ func (l Libraries) Open(path string) (*File, error) {
 	if err != nil || !fst.Mode().IsRegular() || !os.SameFile(st, fst) {
 		f.Close()
 		return nil, ErrNotRegular
-	}
-	rel, err := filepath.Rel(root, real)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		f.Close()
-		return nil, ErrOutside
 	}
 	return &File{File: f, Real: real, Root: root, Rel: filepath.ToSlash(rel), Info: fst}, nil
 }
