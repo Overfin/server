@@ -193,6 +193,9 @@ func (m *Managed) setupPassword(w http.ResponseWriter, r *http.Request) {
 		writeOK(w, map[string]any{"held": true, "email": u.Email})
 		return
 	}
+	// A registrant confirmed so keeps their invitation's use held while
+	// they set up the account, as by their own link.
+	m.keepHold(ctx, u.Subject)
 	u.MustChange, u.Confirmed = false, true
 	m.startLogin(w, r, u, "/", true)
 }

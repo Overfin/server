@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/overfin/server/internal/api"
 	"github.com/overfin/server/internal/feature"
@@ -99,3 +100,41 @@ func TestRegisteredWithoutInvitationRefused(t *testing.T) {
 	noAccount("ann@example.org", heldConfirm(t, srv, m, box, "ann@example.org"))
 }
 
+// A registrant confirmed by an admin's setup link keeps their invitation's
+// use held for the setup's 30 days, as their own confirming link does
+// (it had only the registration's 8).
+func TestSetupLinkKeepsHold(t *testing.T) {
+	ctx := context.Background()
+	srv, st, m, box, tmpl, dbs, admin := heldSetup(t, nil)
+	it := admin("POST", "/templates", map[string]any{"name": "Trial", "accountTemplate": tmpl, "accessDays": 7, "validDays": 0, "maxUses": 1})
+	out := admin("POST", "/invites", map[string]any{"template": it["id"], "label": "Dora"})
+	b := newBrowser(srv)
+	openPage(t, b, srv, strings.TrimPrefix(out["link"].(string), "https://media.example.org"))
+	if c, o := signinPost(t, b, srv, "/api/v1/register", checked(t, srv, map[string]any{"email": "dora@example.org"})); c != 200 {
+		t.Fatalf("registering: %d %v", c, o)
+	}
+	m.Wait()
+	u, err := st.UserByEmail(ctx, "dora@example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.SetupLink(ctx, u.Subject, true); err != nil {
+		t.Fatal(err)
+	}
+	token := ""
+	for _, e := range box.all() {
+		if e.to == "dora@example.org" && strings.Contains(e.body, "#setup=") {
+			token = linkIn(e.body, "setup")
+		}
+	}
+	if c, o := signinPost(t, newBrowser(srv), srv, "/api/v1/setup/password", map[string]any{"link": token, "password": "dora's own, 2026"}); c != 200 {
+		t.Fatalf("choosing: %d %v", c, o)
+	}
+	var until int64
+	if err := dbs["invites"].QueryRow(`SELECT held_until FROM invites_uses WHERE hold_hash IS NOT NULL`).Scan(&until); err != nil {
+		t.Fatal(err)
+	}
+	if left := time.Until(time.Unix(until, 0)); left < 20*24*time.Hour {
+		t.Errorf("held %v more", left.Round(time.Hour))
+	}
+}
