@@ -66,6 +66,11 @@ func (s *Store) SetNoticeSettings(ctx context.Context, n NoticeSettings) error {
 
 const noticeSecretContext = "notice secret"
 
+// ErrNoticeSecretUnreadable: the webhook's key was sealed with another
+// secret key (before -recover-tokens): posts can't be signed until a new
+// one is made in Notices.
+var ErrNoticeSecretUnreadable = errors.New("store: the webhook's key can't be read with this secret key")
+
 // NoticeSecret is the key webhook posts are signed with; ok is false
 // without one.
 func (s *Store) NoticeSecret(ctx context.Context) (secret []byte, ok bool, err error) {
@@ -79,7 +84,7 @@ func (s *Store) NoticeSecret(ctx context.Context) (secret []byte, ok bool, err e
 	}
 	k, err := s.box.Open(sealed, noticeSecretContext)
 	if err != nil {
-		return nil, false, fmt.Errorf("store: the webhook's key can't be read with this secret key: %w", err)
+		return nil, false, fmt.Errorf("%w: %w", ErrNoticeSecretUnreadable, err)
 	}
 	return k, true, nil
 }

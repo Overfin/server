@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/overfin/server/internal/notices"
@@ -27,6 +28,11 @@ func (p *Panel) noticeSettings(w http.ResponseWriter, r *http.Request, _ *sessio
 		return
 	}
 	_, signed, err := p.Store.NoticeSecret(r.Context())
+	if errors.Is(err, store.ErrNoticeSecretUnreadable) {
+		// Sealed with a lost secret key: a key is there, refused until a
+		// new one is made here (posts never go unsigned meanwhile).
+		signed, err = true, nil
+	}
 	if err != nil {
 		p.fail(w, "reading the webhook's key", err)
 		return
