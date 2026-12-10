@@ -8,7 +8,7 @@
   import { onDestroy } from 'svelte';
   import { PageHead, Card, Field, FormModal, Modal, Secret, Setting, Badge, Busy, Empty, Loading, Notice, ask, toast } from '@overfin/ui';
   import { api } from '../lib/api';
-  import { ago, day, when, message, plural } from '../lib/format';
+  import { ago, day, when, message, plural, limitsIn } from '../lib/format';
   import FederationGroups, { type Group, type JoinWaiting } from './FederationGroups.svelte';
   import { readingText, type ReadFailed } from '../lib/reading';
 
@@ -320,9 +320,8 @@
   async function pair() {
     pairing = true;
     try {
-      const n = (v: unknown) => Number(v) || 0;
       await api('POST', '/admin/api/federation/peers', preview?.groupName
-        ? { code: pasted, offer: joinOffer, limits: { streams: n(joinLimits.streams), transcodes: n(joinLimits.transcodes), bitrateKbps: n(joinLimits.bitrateKbps), downloads: n(joinLimits.downloads), downloadsPerDay: n(joinLimits.downloadsPerDay), downloadKbps: n(joinLimits.downloadKbps), scansPerDay: n(joinLimits.scansPerDay) } }
+        ? { code: pasted, offer: joinOffer, limits: limitsIn(joinLimits) }
         : { code: pasted });
       toast(preview?.groupName ? `Sent. Once its owner accepts, this server joins "${preview.groupName}".` : "Sent. Now waiting for the other server's owner to accept.");
       preview = null;
@@ -402,13 +401,12 @@
 
   async function saveSharing() {
     if (!sharingWith) return;
-    const n = (v: unknown) => Number(v) || 0;
     await api('PUT', `/admin/api/federation/peers/${sharingWith.id}/sharing`, {
       offer,
       want,
       labels: Object.fromEntries(want.map((id) => [id, (labels[id] ?? '').trim()])),
       trusted,
-      limits: { streams: n(limits.streams), transcodes: n(limits.transcodes), bitrateKbps: n(limits.bitrateKbps), downloads: n(limits.downloads), downloadsPerDay: n(limits.downloadsPerDay), downloadKbps: n(limits.downloadKbps), scansPerDay: n(limits.scansPerDay) },
+      limits: limitsIn(limits),
     });
     toast('Sharing saved.');
     await load();

@@ -6,7 +6,7 @@
 <script lang="ts">
   import { Card, Field, FormModal, Modal, Setting, Badge, Empty, Notice, Tabs, ask, toast } from '@overfin/ui';
   import { api } from '../lib/api';
-  import { ago, day, message, plural, when } from '../lib/format';
+  import { ago, day, limitsIn, message, numberIn, plural, when } from '../lib/format';
   import { readingText, type ReadFailed } from '../lib/reading';
 
   export interface Member {
@@ -157,8 +157,7 @@
     openID = g.id;
   }
 
-  const n = (v: unknown) => Number(v) || 0;
-  const limitsOut = (l: Limits) => ({ streams: n(l.streams), transcodes: n(l.transcodes), bitrateKbps: n(l.bitrateKbps), downloads: n(l.downloads), downloadsPerDay: n(l.downloadsPerDay), downloadKbps: n(l.downloadKbps), scansPerDay: n(l.scansPerDay) });
+  const limitsOut = (l: Limits) => limitsIn(l);
 
   async function create() {
     try {
@@ -197,18 +196,21 @@
   }
   async function saveCalls(g: Group | undefined) {
     if (!editing) return;
+    // Read before any call, so a field refused saves nothing half-way.
+    const capPerDay = numberIn(editing.capPerDay, 'Invites a day, for each inviter');
+    const limits = limitsOut(editing.limits);
     if (g) {
-      if (isOwner(g) && (editing.name !== g.name || Number(editing.capPerDay) !== g.capPerDay)) {
-        await api('PUT', `/admin/api/federation/groups/${g.id}`, { name: editing.name, capPerDay: n(editing.capPerDay) });
+      if (isOwner(g) && (editing.name !== g.name || capPerDay !== g.capPerDay)) {
+        await api('PUT', `/admin/api/federation/groups/${g.id}`, { name: editing.name, capPerDay });
       }
-      await api('PUT', `/admin/api/federation/groups/${g.id}/sharing`, { offer: editing.offer, limits: limitsOut(editing.limits) });
+      await api('PUT', `/admin/api/federation/groups/${g.id}/sharing`, { offer: editing.offer, limits });
       const hidden = editing.hidden.map((k) => ({ member: k.split(' ')[0], library: k.split(' ').slice(1).join(' ') }));
       await api('PUT', `/admin/api/federation/groups/${g.id}/shows`, { hidden });
       if (editing.accept !== g.accept) await api('PUT', `/admin/api/federation/groups/${g.id}/answer`, { accept: editing.accept });
       toast('Saved.');
     } else {
       const made = await api<Group>('POST', '/admin/api/federation/groups', {
-        name: editing.name, capPerDay: n(editing.capPerDay) || 5, offer: editing.offer, limits: limitsOut(editing.limits),
+        name: editing.name, capPerDay, offer: editing.offer, limits,
       });
       // Made: the window now edits it, so saving again after a failure
       // below doesn't make a second group.

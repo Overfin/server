@@ -24,6 +24,17 @@ export function numberIn(value: unknown, label: string, zero?: string): number {
   return Number(v);
 }
 
+/** limitsIn reads a paired server's limits as numberIn reads one field:
+ * an emptied field is refused, not sent as 0 (no cap, or none at all). */
+export function limitsIn(l: object): Record<string, number> {
+  const labels: Record<string, string> = {
+    streams: 'Streams at once', transcodes: 'Transcodes among them', bitrateKbps: 'Bitrate cap (kbps)',
+    downloads: 'Downloads at once', downloadsPerDay: 'Downloads a day', downloadKbps: 'Download speed cap (kbps)',
+    scansPerDay: 'Scans a day',
+  };
+  return Object.fromEntries(Object.entries(labels).map(([k, label]) => [k, numberIn((l as Record<string, unknown>)[k], label)]));
+}
+
 /** clock is a position: "4:05", "1:02:07". */
 export function clock(ms: number): string {
   const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;

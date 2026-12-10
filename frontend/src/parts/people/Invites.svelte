@@ -7,7 +7,7 @@
   import { Card, Badge, Busy, Field, FormModal, Modal, Notice, Loading, Secret, ask, toast } from '@overfin/ui';
   import { api } from '../../lib/api';
   import { news } from '../../lib/news.svelte';
-  import { message, plural } from '../../lib/format';
+  import { message, numberIn, plural } from '../../lib/format';
   import type { Template } from '../../lib/types';
 
   interface InviteTemplate {
@@ -118,7 +118,8 @@
   }
   async function saveTemplate() {
     const t = editing;
-    const body = { name: name.trim(), accountTemplate: account, accessDays: Number(access), validDays: Number(valid), maxUses: Number(maxUses) };
+    const body = { name: name.trim(), accountTemplate: account, accessDays: numberIn(access, 'Access lasts', '0: no end'),
+      validDays: numberIn(valid, 'Link works', '0: no end'), maxUses: numberIn(maxUses, 'Uses', '0: any number') };
     await (t ? call('PUT', `/templates/${t.id}`, body) : call('POST', '/templates', body));
     toast(t ? 'Invite template saved.' : 'Invite template created.');
     await load();
