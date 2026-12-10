@@ -280,23 +280,31 @@ func (p *Pipeline) makeOriginal(ctx context.Context, ref TMDBRef, slots chan str
 	if err != nil {
 		return nil, err
 	}
+	outs, err := p.transformIn(ctx, slots, raw, ref.Type)
+	if errors.Is(err, ErrUnsafe) && !fallback {
+		// Downloaded with the slot let go: a download (up to 15 s) mustn't
+		// hold one of the few every visitor's pictures are made in.
+		if raw, err = p.download(ctx, ref, originals[ref.Type].fallback); err != nil {
+			return nil, err
+		}
+		outs, err = p.transformIn(ctx, slots, raw, ref.Type)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return outs[0], nil
+}
+
+// transformIn makes an image's original in one of slots.
+func (p *Pipeline) transformIn(ctx context.Context, slots chan struct{}, raw []byte, kind string) ([][]byte, error) {
 	select {
 	case slots <- struct{}{}:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 	defer func() { <-slots }()
-	outs, _, err := transform(raw, []int{0}, contentTypeOf(ref.Type))
-	if errors.Is(err, ErrUnsafe) && !fallback {
-		if raw, err = p.download(ctx, ref, originals[ref.Type].fallback); err != nil {
-			return nil, err
-		}
-		outs, _, err = transform(raw, []int{0}, contentTypeOf(ref.Type))
-	}
-	if err != nil {
-		return nil, err
-	}
-	return outs[0], nil
+	outs, _, err := transform(raw, []int{0}, contentTypeOf(kind))
+	return outs, err
 }
 
 // download fetches a TMDB image at one of TMDB's sizes, as it is: at most

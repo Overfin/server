@@ -67,3 +67,43 @@ func TestTMDBCacheKeptByType(t *testing.T) {
 		t.Errorf("Content-Type %s, body %s", ct, format)
 	}
 }
+
+// An original too big to make (a logo over 4096 px wide) gives way to
+// TMDB's ready-made size, downloaded without holding a decode slot: a
+// download (up to 15 s) held one of the few every visitor's pictures,
+// frames and preview sheets are made in.
+func TestFallbackDownloadHoldsNoSlot(t *testing.T) {
+	var big bytes.Buffer
+	png.Encode(&big, image.NewGray(image.Rect(0, 0, 5000, 10)))
+	small := sizedJPEG(t, 300, 100)
+	inFallback := make(chan struct{})
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/original/") {
+			w.Write(big.Bytes())
+			return
+		}
+		close(inFallback)
+		<-release
+		w.Write(small)
+	}))
+	defer srv.Close()
+	old := tmdbImageBase
+	tmdbImageBase = srv.URL + "/"
+	defer func() { tmdbImageBase = old }()
+	p := New(1 << 20)
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := p.TMDB(context.Background(), TMDBRef{Type: "logo", Path: "/abcdefgh12.png"}, 250, allowed)
+		done <- err
+	}()
+	<-inFallback
+	held := len(p.slots)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if held != 0 {
+		t.Errorf("%d decode slots held during the fallback's download", held)
+	}
+}
