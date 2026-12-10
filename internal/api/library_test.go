@@ -113,6 +113,8 @@ type options struct {
 	dbPath *string
 	// tmdb, when set, is TMDB for the pages fetched when opened.
 	tmdb catalog.TitleSource
+	// lookups, when set, limits each account's TMDB lookups a minute.
+	lookups *api.AccountLimiter
 	// artworkDir, when set, is where TMDB's images are kept on disk.
 	artworkDir string
 	// wishes offers wishlists.
@@ -259,6 +261,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 	if o.previews != nil {
 		lib.Previews = o.previews(st)
 	}
+	lib.Lookups = o.lookups
 	lib.Images = images.New(1 << 20)
 	lib.Images.ArtworkDir = o.artworkDir
 	if o.discovery {

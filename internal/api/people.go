@@ -78,8 +78,11 @@ func (l Library) person(w http.ResponseWriter, r *http.Request) {
 		l.storeError(w, err)
 		return
 	}
-	// Fetched when not kept, kept only as a search found them, or old.
-	if (kept == nil || !kept.Page || time.Since(kept.FetchedAt) > personFresh) && l.Titles != nil {
+	// Fetched when not kept, kept only as a search found them, or old;
+	// within the account's lookups, as titles are (describe): made-up IDs
+	// mustn't have this server flood TMDB. Past them, what's kept.
+	if (kept == nil || !kept.Page || time.Since(kept.FetchedAt) > personFresh) && l.Titles != nil &&
+		(l.Lookups == nil || l.Lookups.allow(p.AccountID, time.Now())) {
 		if err := l.Titles.FetchPerson(ctx, id); err != nil && !errors.Is(err, tmdb.ErrNotFound) {
 			l.Logger.Warn("fetching a person from TMDB failed", "err", err)
 		}
