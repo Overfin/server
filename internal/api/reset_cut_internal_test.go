@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -26,7 +27,9 @@ func TestResetCutShortKeepsLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &Managed{Sessions: &Sessions{}, Store: st, CodeKey: make([]byte, 32)}
+	// A logger: a slow run (-race) can pass the deadline in an earlier read,
+	// which logs.
+	m := &Managed{Sessions: &Sessions{}, Store: st, CodeKey: make([]byte, 32), Logger: slog.New(slog.DiscardHandler)}
 	m.init()
 	link := strings.Repeat("a", 43)
 	if err := st.AddEmailLink(ctx, store.EmailLink{Subject: u.Subject, LinkHash: m.hash("reset", link),
