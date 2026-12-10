@@ -264,15 +264,14 @@ func (wl Wishes) add(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for _, key := range keys {
-		switch err := st.AddWish(ctx, c.Profile.ID, key); {
-		case errors.Is(err, store.ErrWishlistFull):
-			problem.Send(w, problem.WishlistFull, "")
-			return
-		case err != nil:
-			l.storeError(w, err)
-			return
-		}
+	// A series' seasons all, or none when the list hasn't room for them.
+	switch err := st.AddWishes(ctx, c.Profile.ID, keys); {
+	case errors.Is(err, store.ErrWishlistFull):
+		problem.Send(w, problem.WishlistFull, "")
+		return
+	case err != nil:
+		l.storeError(w, err)
+		return
 	}
 	if err := st.GroupWishes(ctx, c.Profile.ID); err != nil {
 		l.storeError(w, err)

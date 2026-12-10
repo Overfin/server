@@ -73,7 +73,14 @@ func (s *Store) wishes(ctx context.Context, where string, args ...any) ([]Wish, 
 // AddWish puts a title at the end of a profile's wishlist; one already on
 // it stays where it is.
 func (s *Store) AddWish(ctx context.Context, profileID, title string) error {
-	title = s.CurrentKey(ctx, title)
+	return s.AddWishes(ctx, profileID, []string{title})
+}
+
+// AddWishes puts titles at the end of a profile's wishlist, in order (a
+// series' seasons): all of them or, when the list hasn't room for those
+// not on it yet, none (ErrWishlistFull). One already on it stays where it
+// is.
+func (s *Store) AddWishes(ctx context.Context, profileID string, titles []string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -81,20 +88,34 @@ func (s *Store) AddWish(ctx context.Context, profileID, title string) error {
 	defer tx.Rollback()
 	// After the last: positions may have a gap (a title TMDB merged into
 	// another wished for too left), so not at the count's.
-	var n, there, last int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE title = ?), coalesce(max(position), 0)
-		FROM wishes WHERE profile_id = ?`, title, profileID).Scan(&n, &there, &last); err != nil {
+	var n, last int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(max(position), 0) FROM wishes WHERE profile_id = ?`,
+		profileID).Scan(&n, &last); err != nil {
 		return err
 	}
-	if there > 0 {
+	var add []string
+	for _, title := range titles {
+		title = s.CurrentKey(ctx, title)
+		var there bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM wishes WHERE profile_id = ? AND title = ?)`,
+			profileID, title).Scan(&there); err != nil {
+			return err
+		}
+		if !there && !slices.Contains(add, title) {
+			add = append(add, title)
+		}
+	}
+	if len(add) == 0 {
 		return nil
 	}
-	if n >= MaxWishes {
+	if n+len(add) > MaxWishes {
 		return ErrWishlistFull
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO wishes (profile_id, title, position, added_at) VALUES (?, ?, ?, ?)`,
-		profileID, title, last+1, s.now().Unix()); err != nil {
-		return err
+	for i, title := range add {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO wishes (profile_id, title, position, added_at) VALUES (?, ?, ?, ?)`,
+			profileID, title, last+1+i, s.now().Unix()); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

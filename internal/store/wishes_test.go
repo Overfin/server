@@ -96,6 +96,32 @@ func TestWishlistFull(t *testing.T) {
 	}
 }
 
+// A series' seasons go on together or not at all: two places left, three
+// seasons refused, none of them added.
+func TestWishesAllOrNone(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	_, p, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	for i := range MaxWishes - 2 {
+		if err := s.AddWish(ctx, p.ID, "movie/tmdb/"+strconv.Itoa(i+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seasons := []string{"series/tmdb/7/s1", "series/tmdb/7/s2", "series/tmdb/7/s3"}
+	if err := s.AddWishes(ctx, p.ID, seasons); !errors.Is(err, ErrWishlistFull) {
+		t.Fatalf("three in two places: %v", err)
+	}
+	if got, _ := s.Wishes(ctx, p.ID); len(got) != MaxWishes-2 {
+		t.Errorf("%d wishes after a refusal, want %d", len(got), MaxWishes-2)
+	}
+	if err := s.AddWishes(ctx, p.ID, seasons[:2]); err != nil {
+		t.Fatalf("two in two places: %v", err)
+	}
+	if got, _ := s.Wishes(ctx, p.ID); len(got) != MaxWishes || got[MaxWishes-1].Title != "series/tmdb/7/s2" {
+		t.Errorf("after two: %d", len(got))
+	}
+}
+
 // An arrived title leaves every wishlist it was on, into each profile's
 // arrivals, told once; its state goes.
 func TestWishArrives(t *testing.T) {
