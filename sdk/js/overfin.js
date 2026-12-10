@@ -2131,6 +2131,8 @@ export class Player {
   keeps() {
     const pb = this.playback, hls = this.hls;
     if (!pb?.ticket || this.continuing || pb.stream?.protocol !== 'hls') return false;
+    // Its stream taken down since (a restart that failed): none to keep.
+    if (this.attachedRun !== this.starts) return false;
     if ((this.page?.peers || this.options.peers || []).includes(pb.versionId)) return false;
     if (hls) return this.broken !== hls && typeof hls.startLoad === 'function' && hls.levels?.length > 0;
     return !this.video.error;

@@ -2031,3 +2031,33 @@ test('before the video reaches the place it started at, a step down or a stop go
   const stops = calls.filter((x) => x.url.endsWith('/stop')).map((x) => x.body.positionMs);
   assert.deepEqual(stops.slice(-1), [1_800_000]);
 });
+
+test('a pick that failed while the server was out of reach: once it is back, a new stream at the same place, not a renewal of the one taken down', async () => {
+  let n = 0;
+  const state = { down: false };
+  const calls = fakeServer({
+    'GET /api/v1/titles/title_movie_tmdb_1': () => [200, plainPage()],
+    'POST /api/v1/playback': (_, body) => { ++n; return [201, answer(n, body, 'hls', body.continues ? { ticket: body.continues } : {})]; },
+    'GET /api/v1/playback/pb1': () => [200, {}],
+    'POST /api/v1/playback/pb1/progress': () => [204, null],
+    'POST /api/v1/playback/pb1/stop': () => [204, null],
+    'POST /api/v1/playback/pb2/stop': () => [204, null],
+  });
+  const api = globalThis.fetch;
+  globalThis.fetch = (url, init) => (state.down ? Promise.reject(new TypeError('Failed to fetch')) : api(url, init));
+  const video = fakeVideo();
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env: chrome(), Hls: fakeHls(video, []), onError() {} });
+  video.currentTime = 100;
+  state.down = true;
+  player.fatal({ details: 'networkError' }); // hls.js gave up: the server out of reach
+  await settle();
+  await player.setMaxBitrate(3000).catch(() => {}); // picked meanwhile: it fails
+  state.down = false;
+  await new Promise((r) => setTimeout(r, 3300));
+  await settle();
+  const last = calls.filter((x) => x.url === '/api/v1/playback').map((x) => x.body).at(-1);
+  assert.equal(last.continues, undefined);
+  assert.equal(last.startPositionMs, 100_000);
+  assert.ok(player.hls, 'a stream attached');
+  await player.close();
+});
