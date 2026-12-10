@@ -176,6 +176,11 @@ func TestReaderOnFFmpegFiles(t *testing.T) {
 	if textCharset(strings.NewReader("Déjà vu")) != "" || textCharset(strings.NewReader("D\xe9j\xe0")) != "CP1252" {
 		t.Error("textCharset")
 	}
+	// Bytes that aren't Windows-1252's (Windows-1250's ť): a set where
+	// every byte is a character, so ffmpeg drops no line.
+	if got := textCharset(strings.NewReader("D\xe9j\xe0 \x9d")); got != "ISO-8859-1" {
+		t.Errorf("textCharset, not Windows-1252: %q", got)
+	}
 
 	// Limits: too large, not a stretch.
 	f, size = open(t, mkv)

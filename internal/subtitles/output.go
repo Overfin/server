@@ -40,17 +40,22 @@ func webVTT(codec string, blocks []Block) []byte {
 		// One cue: no blank line inside it, no timing arrow in its text.
 		var lines []string
 		for _, line := range strings.Split(text, "\n") {
-			if l := strings.TrimSpace(strings.ReplaceAll(line, "-->", "->")); l != "" {
+			for strings.Contains(line, "-->") { // "--->" once replaced is "-->" again
+				line = strings.ReplaceAll(line, "-->", "->")
+			}
+			if l := strings.TrimSpace(line); l != "" {
 				lines = append(lines, l)
 			}
 		}
 		if len(lines) == 0 {
 			continue
 		}
+		// Its duration, or without one (none, or one no line lasts), 5 s,
+		// until the next line if it starts sooner.
 		end := b.Start + b.Duration
-		if b.Duration <= 0 {
+		if !(b.Duration > 0 && b.Duration <= maxCue) {
 			end = b.Start + 5
-			if i+1 < len(blocks) {
+			if i+1 < len(blocks) && blocks[i+1].Start > b.Start {
 				end = min(end, blocks[i+1].Start)
 			}
 		}
@@ -58,6 +63,10 @@ func webVTT(codec string, blocks []Block) []byte {
 	}
 	return []byte(vtt.String())
 }
+
+// maxCue is the longest a line is shown: a longer duration is a broken
+// one (a cue past 999 hours isn't even WebVTT's).
+const maxCue = 3600.0
 
 // assField is an ASS or SSA block's text field: its ninth (ReadOrder,
 // Layer or Marked, Style, Name, MarginL, MarginR, MarginV, Effect, Text).

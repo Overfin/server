@@ -59,3 +59,27 @@ func TestASSInWebVTT(t *testing.T) {
 		t.Error("assField")
 	}
 }
+
+// A cue's text never holds the timing arrow, however written; its end is
+// its duration's, or 5 s on (the next line's start if sooner and later)
+// when it has none or one no line lasts.
+func TestWebVTTCueArrowAndEnds(t *testing.T) {
+	got := string(webVTT("S_TEXT/UTF8", []Block{
+		{Start: 1, Duration: 1, Data: []byte("00:00:01.000 ---> 00:00:02.000")},
+		{Start: 5, Duration: 1e16, Data: []byte("huge")},
+		{Start: 20, Data: []byte("same start")},
+		{Start: 20, Data: []byte("next")},
+		{Start: 30, Data: []byte("earlier next")},
+		{Start: 28, Duration: 1, Data: []byte("last")},
+	}))
+	want := "WEBVTT\n\n" +
+		"00:00:01.000 --> 00:00:02.000\n00:00:01.000 -> 00:00:02.000\n\n" +
+		"00:00:05.000 --> 00:00:10.000\nhuge\n\n" +
+		"00:00:20.000 --> 00:00:25.000\nsame start\n\n" +
+		"00:00:20.000 --> 00:00:25.000\nnext\n\n" +
+		"00:00:30.000 --> 00:00:35.000\nearlier next\n\n" +
+		"00:00:28.000 --> 00:00:29.000\nlast\n"
+	if got != want {
+		t.Errorf("%q\nwant %q", got, want)
+	}
+}
