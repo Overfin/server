@@ -62,9 +62,9 @@ var (
 var Families = []Family{
 	{ID: Software, Name: "No GPU", Examples: "The processor does all the work", Mode: "none"},
 
-	{ID: "nvidia-maxwell-1", Vendor: "NVIDIA", Name: "Maxwell, first decoder", Examples: "GTX 745, 970, 980, 980 Ti, Titan X",
+	{ID: "nvidia-maxwell-1", Vendor: "NVIDIA", Name: "Maxwell, first decoder", Examples: "GTX 745, 750, 750 Ti, 970, 980, 980 Ti, Titan X",
 		Mode: "nvenc", Decodes: nvidiaOld, Encodes: encodeH264},
-	{ID: "nvidia-maxwell-2", Vendor: "NVIDIA", Name: "Maxwell, second decoder", Examples: "GTX 750, 750 Ti, 950, 960",
+	{ID: "nvidia-maxwell-2", Vendor: "NVIDIA", Name: "Maxwell, second decoder", Examples: "GTX 950, 960",
 		Mode: "nvenc", Decodes: nvidiaHEVC, Encodes: encodeH264},
 	{ID: "nvidia-pascal", Vendor: "NVIDIA", Name: "Pascal", Examples: "GTX 1050–1080 Ti, Quadro P, Tesla P4, P40",
 		Mode: "nvenc", Decodes: nvidiaHEVC, Encodes: encodeHEVC10,
