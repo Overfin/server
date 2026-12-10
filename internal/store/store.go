@@ -219,6 +219,11 @@ func (s *Store) apply(ctx context.Context, name, body string, version int) (err 
 			return err
 		}
 		broken := rows.Next()
+		// A check that failed on its way checked nothing.
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return fmt.Errorf("store: applying %s: checking references between tables: %w", name, err)
+		}
 		rows.Close()
 		if broken {
 			return fmt.Errorf("store: applying %s: it would break references between tables", name)
