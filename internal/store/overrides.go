@@ -255,6 +255,18 @@ func (s *Store) retitle(ctx context.Context, tx *sql.Tx, itemID, kind, tmdb, old
 			return err
 		}
 	}
+	// A series without any ID had its seasons and episodes keyed by
+	// their own items (item/<id>), not below its key: they go to the new
+	// series by their numbers (by ID below, once TMDB's are known).
+	if strings.HasPrefix(oldKey, "item/") && kind == "series" {
+		if err := mergeMarks(ctx, tx, `FROM (SELECT 'item/' || id AS old,
+				? || '/s' || season_number || CASE WHEN kind = 'episode' THEN '/e' || episode_number ELSE '' END AS new
+				FROM catalog_items WHERE series_id = ? AND season_number IS NOT NULL
+					AND (kind = 'season' OR (kind = 'episode' AND episode_number IS NOT NULL))) n
+			JOIN profile_titles p ON p.title = n.old`, newKey, itemID); err != nil {
+			return err
+		}
+	}
 	if err := moveKeys(ctx, tx, oldKey, newKey); err != nil {
 		return err
 	}
