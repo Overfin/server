@@ -335,7 +335,7 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 		return nil, msfp.RemotePlayback{}, false
 	}
 	if old != nil {
-		pb.replacedBy(old, s)
+		pb.replacedBy(old, s, false) // a paired server's streams aren't renewed
 	}
 	pb.Logger.Info("playback started on a paired server", "playback", s.ID, "peer", peer, "method", got.Method,
 		"delivery", rp.req.Delivery)

@@ -71,6 +71,7 @@ func TestReplacedCountsOnce(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		oldAt, start int64   // the old one's last report; the new one's start
+		renewed      bool    // a renewal, from where the buffer ends
 		reports      []int64 // the new one's, before it plays to the end
 		toEnd        bool
 		played       bool
@@ -81,8 +82,11 @@ func TestReplacedCountsOnce(t *testing.T) {
 		{name: "switch past the mark", oldAt: 89_000, start: 92_000, toEnd: true, played: true, count: 1},
 		// A renewal starting where the buffer ends, ahead of the viewer:
 		// not watched yet, then once.
-		{name: "renewal ahead", oldAt: 88_000, start: 92_000, reports: []int64{88_500}, resume: 88_500},
-		{name: "renewal ahead, to the end", oldAt: 88_000, start: 92_000, reports: []int64{88_500}, toEnd: true, played: true, count: 1},
+		{name: "renewal ahead", oldAt: 88_000, start: 92_000, renewed: true, reports: []int64{88_500}, resume: 88_500},
+		{name: "renewal ahead, to the end", oldAt: 88_000, start: 92_000, renewed: true, reports: []int64{88_500}, toEnd: true, played: true, count: 1},
+		// A switch just past the mark, the new one ended before its first
+		// report: where it started is where the viewer was.
+		{name: "switch past the mark, ended at once", oldAt: 89_000, start: 92_000, played: true, count: 1},
 		// The old one past the mark counts itself; the new one not again.
 		{name: "old past the mark", oldAt: 95_000, start: 95_000, toEnd: true, played: true, count: 1},
 		// From the start: the old one's place kept.
@@ -96,8 +100,12 @@ func TestReplacedCountsOnce(t *testing.T) {
 			pb.Tickets.Progress(old, tc.oldAt*10_000, false, now)
 			nw := replacedStream(acct, prof, film, 1)
 			pb.Tickets.Add(nw, tc.start*10_000, now)
-			pb.replacedBy(old, nw)
+			pb.replacedBy(old, nw, tc.renewed)
 			replacedWait(t, st, prof, film, func(p store.Personal) bool { return p.Played || p.PositionMs > 0 })
+			if tc.name == "switch past the mark, ended at once" {
+				time.Sleep(200 * time.Millisecond) // old's stop written first
+				pb.end(nw, "expired", "")
+			}
 			for _, at := range tc.reports {
 				pb.Tickets.Progress(nw, at*10_000, false, now)
 				pb.progressed(context.Background(), nw, at)
@@ -149,7 +157,7 @@ func TestRenewalBeforeItsFirstReport(t *testing.T) {
 			pb.Tickets.Progress(a, 88_000*10_000, false, now)
 			b := replacedStream(acct, prof, film, 1)
 			pb.Tickets.Add(b, 92_000*10_000, now) // the buffer's end
-			pb.replacedBy(a, b)
+			pb.replacedBy(a, b, true)
 			replacedWait(t, st, prof, film, func(p store.Personal) bool { return p.PositionMs > 0 })
 			want := store.Personal{PositionMs: 88_000}
 			if then == "lapses" {
@@ -157,7 +165,7 @@ func TestRenewalBeforeItsFirstReport(t *testing.T) {
 			} else {
 				c := replacedStream(acct, prof, film, 2)
 				pb.Tickets.Add(c, 88_500*10_000, now) // where the viewer is
-				pb.replacedBy(b, c)
+				pb.replacedBy(b, c, false)
 				if then == "switched, to the end" {
 					time.Sleep(200 * time.Millisecond) // b's stop written, as minutes of watching would
 					pb.Tickets.Progress(c, 100_000*10_000, false, now)

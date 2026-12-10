@@ -141,7 +141,9 @@ func (pb Playback) end(s *playback.Stream, reason, by string) {
 // count as a restart, and old, ended at its last report below the mark,
 // isn't watched either. So s starts where old did, unless old, ended past
 // the mark, counts itself. Ended first, old's place can't move meanwhile.
-func (pb Playback) replacedBy(old, s *playback.Stream) {
+// renewed: s continues old's stream, from where the buffer ends, ahead of
+// the viewer (Tickets.Inherit).
+func (pb Playback) replacedBy(old, s *playback.Stream, renewed bool) {
 	same := old.ItemID != "" && old.ItemID == s.ItemID
 	if old.Remote != nil && s.Remote != nil {
 		// The same version there: another has its own length, and mark.
@@ -150,7 +152,7 @@ func (pb Playback) replacedBy(old, s *playback.Stream) {
 	}
 	pb.end(old, "replaced", "")
 	if watched, ok := watchedMs(old); same && ok {
-		pb.Tickets.Inherit(s, old, watched*10_000)
+		pb.Tickets.Inherit(s, old, watched*10_000, renewed)
 	}
 }
 
@@ -373,8 +375,9 @@ func (pb Playback) stop(w http.ResponseWriter, r *http.Request) {
 	if s, ended, ok := pb.Tickets.ByID(r.PathValue("id"), p.ID, time.Now()); ok && ended == nil {
 		// Watched by where it stopped alone: past the copy's credits, or
 		// most of it (D9).
-		pb.Tickets.Progress(s, req.PositionMs*10_000, false, time.Now())
-		pb.end(s, "stopped", "")
+		if pb.Tickets.StopAt(s, req.PositionMs*10_000, "stopped", "", time.Now()) {
+			pb.stopped(s, "stopped")
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

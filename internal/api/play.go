@@ -220,7 +220,7 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	if old != nil {
 		// Started: the playback it replaces ends now (MSFP Media playing
 		// 2.3), its ticket kept by the new one when it continues it.
-		pb.replacedBy(old, s)
+		pb.replacedBy(old, s, ask.continues != "")
 	}
 	d := s.Delivery
 	out := playJSON{PlayAnswer: wire.PlayAnswer{ID: s.ID, Ticket: s.Ticket, Protocol: d.Protocol, Method: d.Method(),

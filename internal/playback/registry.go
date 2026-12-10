@@ -584,6 +584,24 @@ func (t *Tickets) Progress(s *Stream, positionTicks int64, paused bool, now time
 	if t.byID[s.ID] != s {
 		return false
 	}
+	t.progress(s, positionTicks, paused, now)
+	return true
+}
+
+// StopAt ends a playback where its stop says it is, in one step: a
+// progress report arriving meanwhile can't put it back. False when it had
+// ended already (as Remove).
+func (t *Tickets) StopAt(s *Stream, positionTicks int64, reason, by string, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.byID[s.ID] != s {
+		return false
+	}
+	t.progress(s, positionTicks, false, now)
+	return t.remove(s, reason, by, now)
+}
+
+func (t *Tickets) progress(s *Stream, positionTicks int64, paused bool, now time.Time) {
 	s.positionTicks, s.paused, s.lastSeen, s.reported = positionTicks, paused, now, true
 	switch {
 	case !paused:
@@ -592,21 +610,19 @@ func (t *Tickets) Progress(s *Stream, positionTicks int64, paused bool, now time
 		s.pausedSince = now
 	}
 	s.earliestTicks = min(s.earliestTicks, positionTicks)
-	return true
 }
 
 // Inherit makes s, which replaced the ended from, start where from did,
 // unless from ended at or past belowTicks (its title's watched mark): the
-// two count as one playback, watched once. Until its first report, s is
-// where from was: its own start may be ahead of the viewer (a renewal
-// starts where the buffer ends), and ended or replaced before a report,
-// it ends there.
-func (t *Tickets) Inherit(s, from *Stream, belowTicks int64) {
+// two count as one playback, watched once. A renewal (renewed) starts
+// where the buffer ends, ahead of the viewer: until its first report, it
+// is where from was, and ended or replaced before one, it ends there.
+func (t *Tickets) Inherit(s, from *Stream, belowTicks int64, renewed bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if from.positionTicks < belowTicks {
 		s.earliestTicks = min(s.earliestTicks, from.earliestTicks)
-		if !s.reported {
+		if renewed && !s.reported {
 			s.positionTicks = from.positionTicks
 		}
 	}
