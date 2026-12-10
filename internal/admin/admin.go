@@ -762,9 +762,17 @@ func (p *Panel) setRatings(w http.ResponseWriter, r *http.Request, s *session) {
 	// The country only checked when it changes: before TMDB's scales are
 	// known (a fresh server, no token yet), the list is empty, and the
 	// titles shown could never change.
-	current, _, _ := p.Store.ChosenRatingsCountry(ctx)
-	countries, err := p.Store.RatingCountries(ctx)
-	if err == nil && req.Country != "" && req.Country != current && !slices.Contains(countries, req.Country) {
+	current, _, err := p.Store.ChosenRatingsCountry(ctx)
+	var countries []string
+	if err == nil {
+		countries, err = p.Store.RatingCountries(ctx)
+	}
+	if err != nil {
+		// Not checked, nothing saved (the titles shown were, before).
+		p.fail(w, "reading the ratings countries", err)
+		return
+	}
+	if req.Country != "" && req.Country != current && !slices.Contains(countries, req.Country) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "TMDB has no ratings for this country"})
 		return
 	}
