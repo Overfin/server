@@ -3,6 +3,7 @@ package overfin
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 
 	"github.com/overfin/server/internal/admin"
 	"github.com/overfin/server/internal/store"
@@ -44,8 +45,17 @@ func tmdbClient(db *store.Store, token string) (*tmdb.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The language last read: a read that fails (the database busy) keeps
+	// it, rather than asking TMDB with none, in English, which would be
+	// kept as fresh for months.
+	var last atomic.Value
 	c.Language = func() string {
-		l, _ := db.TMDBLanguage(context.Background())
+		l, err := db.TMDBLanguage(context.Background())
+		if err != nil {
+			l, _ = last.Load().(string)
+			return l
+		}
+		last.Store(l)
 		return l
 	}
 	// The server's languages, the default first: for a title's logo when
