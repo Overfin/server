@@ -672,8 +672,8 @@ func (l Library) markTitle(w http.ResponseWriter, r *http.Request, on, favorite 
 	}
 	// Favorites are films and series: the Favorites page lists nothing
 	// else. Taking one off an episode still works, for those made before.
-	if favorite && on && t.Ref.Kind == "episode" {
-		problem.Send(w, problem.InvalidRequest, "an episode can't be a favorite")
+	if favorite && on && t.Ref.Kind != "movie" && t.Ref.Kind != "series" {
+		problem.Send(w, problem.InvalidRequest, "only a film or a series can be a favorite")
 		return
 	}
 	ctx := r.Context()
