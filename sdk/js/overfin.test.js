@@ -1981,3 +1981,22 @@ test("with no language wished found, the file's default language plays from the 
   const plain = copy({ mediaType: 'video/mp4', audio: [{ codec: 'aac', codecs: 'mp4a.40.2', channels: 2, default: true }, { codec: 'aac', codecs: 'mp4a.40.2', channels: 6 }] });
   assert.equal((await chooseDelivery([plain], chrome(), { encoders, language: 'en' })).audioTrack, 'a1');
 });
+
+test("a picture line's fade, in a stretch that starts after the line did, doesn't hide it when the line's own stretch comes", async () => {
+  const { decodePGS, PictureSubtitles, cueAt } = await import('./overfin.js');
+  // At 111 s the line shown from 109 s fades: a new palette, its picture
+  // the one already there (none sent again).
+  const fade = (ms) => [...segment(0x16, [7, 128, 4, 56, 16, 0, 0, 0, 0x80, 0, 1, 0, 1, 0, 0, 0, 100, 3, 132], ms),
+    ...segment(0x14, [0, 0, 1, 235, 128, 128, 128], ms), ...segment(0x80, [], ms)];
+  const tail = [...fade(111_000), ...displaySet(113_000, null, { epoch: false })];
+  const whole = decodePGS(new Uint8Array([...displaySet(109_000, RUNS), ...tail]), { clears: true });
+  const late = decodePGS(new Uint8Array(tail), { clears: true }); // the next stretch, starting early
+  assert.equal(cueAt(whole, 112_000).pictures.length, 1);
+  const canvas = { style: {}, width: 0, height: 0 };
+  for (const order of [[late, whole], [whole, late]]) {
+    const ps = new PictureSubtitles({ currentTime: 0 }, canvas);
+    for (const cues of order) ps.add(cues);
+    assert.equal(cueAt(ps.cues, 112_000).pictures.length, 1, order[0] === late ? 'the late one first' : 'the whole one first');
+    assert.equal(cueAt(ps.cues, 113_500).pictures.length, 0);
+  }
+});

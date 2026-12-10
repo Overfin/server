@@ -2356,7 +2356,8 @@ const PGS_MAX_SIDE = 4096;
  * height, crop?, palette, data }] }, width and height being the screen's.
  * The last cue ends at Infinity. With clears, the moments the screen is
  * cleared are cues too, with no picture (for stretches of a track, merged
- * later). Throws on a malformed track.
+ * later). A cue showing a picture or palette the bytes didn't hold (sent
+ * before them) is marked partial. Throws on a malformed track.
  */
 export function decodePGS(bytes, { clears = false } = {}) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -2438,13 +2439,16 @@ export function decodePGS(bytes, { clears = false } = {}) {
         if (prev && prev.endMs === Infinity) prev.endMs = shown.ms;
         const palette = palettes.get(shown.palette);
         const pictures = [];
+        let partial = false; // a picture or palette sent before (a stretch read from the middle)
         for (const ref of shown.refs) {
           const obj = objects.get(ref.id);
-          if (!obj?.data || !palette) continue;
+          if (!obj?.data || !palette) { partial = true; continue; }
           pictures.push({ x: ref.x, y: ref.y, width: obj.width, height: obj.height, crop: ref.crop, palette, data: obj.data });
         }
         if (pictures.length || clears) {
-          cues.push({ startMs: shown.ms, endMs: Infinity, width: shown.width, height: shown.height, forced: shown.forced, pictures });
+          const cue = { startMs: shown.ms, endMs: Infinity, width: shown.width, height: shown.height, forced: shown.forced, pictures };
+          if (partial) cue.partial = true;
+          cues.push(cue);
         }
         shown = null;
         break;
@@ -2540,10 +2544,14 @@ export class PictureSubtitles {
   // add merges a stretch's cues with those already here: one per start,
   // each lasting until the next starts (a clear, between lines, is a cue
   // with no picture), so a line whose clear came in the next stretch
-  // leaves the screen on time.
+  // leaves the screen on time. A whole cue takes the place of a partial
+  // one (from a stretch read from the middle of a line).
   add(cues) {
     const byStart = new Map(this.cues.map((c) => [c.startMs, c]));
-    for (const c of cues) if (!byStart.has(c.startMs)) byStart.set(c.startMs, c);
+    for (const c of cues) {
+      const had = byStart.get(c.startMs);
+      if (!had || (had.partial && !c.partial)) byStart.set(c.startMs, c);
+    }
     const all = [...byStart.values()].sort((a, b) => a.startMs - b.startMs);
     for (let i = 0; i < all.length; i++) all[i].endMs = i + 1 < all.length ? all[i + 1].startMs : Infinity;
     this.cues = all;
