@@ -261,6 +261,15 @@ func (p *Panel) setValuation(w http.ResponseWriter, r *http.Request, s *session)
 	if !decode(w, r, &req) {
 		return
 	}
+	// The titles are ranked again at once (rule 21: KeepRanks' next tick
+	// is up to 10 minutes away), then the valuation answered.
+	done := func() {
+		if err := p.writeRanks(r.Context()); err != nil {
+			p.fail(w, "ranking the titles", err)
+			return
+		}
+		p.writeValuation(w, r)
+	}
 	if req.IMDb != nil {
 		if p.IMDb == nil {
 			invalid(w, "IMDb's data isn't available here")
@@ -273,7 +282,7 @@ func (p *Panel) setValuation(w http.ResponseWriter, r *http.Request, s *session)
 		p.IMDb.Wake()
 		p.Logger.Info("IMDb's data switched in the control panel", "on", *req.IMDb, "by", s.logID)
 		if req.Weights == nil && !req.Reset && req.AskTastes == nil {
-			p.writeValuation(w, r)
+			done()
 			return
 		}
 	}
@@ -287,7 +296,7 @@ func (p *Panel) setValuation(w http.ResponseWriter, r *http.Request, s *session)
 		p.valued.mu.Unlock()
 		p.Logger.Info("asking accounts what they like switched in the control panel", "on", *req.AskTastes, "by", s.logID)
 		if req.Weights == nil && !req.Reset {
-			p.writeValuation(w, r)
+			done()
 			return
 		}
 	}
@@ -303,7 +312,7 @@ func (p *Panel) setValuation(w http.ResponseWriter, r *http.Request, s *session)
 		return
 	}
 	p.Logger.Info("the valuation's weights changed in the control panel", "reset", req.Reset, "by", s.logID)
-	p.writeValuation(w, r)
+	done()
 }
 
 type valuedJSON struct {
