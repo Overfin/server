@@ -1625,12 +1625,14 @@ export class Player {
       this.options.onError?.(err);
       throw err;
     }
-    // Started: the playback it replaces was ended by the server.
-    this.replacing = null;
     if (overtaken()) {
+      // A later run replaces the same playback: what it replaces stays
+      // its, to stop and pause should it fail.
       this.client.stopPlayback(answer.id, Math.round(at)).catch(() => {});
       return null;
     }
+    // Started: the playback it replaces was ended by the server.
+    this.replacing = null;
     this.reread = false;
     this.decision = decision;
     const pb = this.view(answer, decision);
@@ -1783,7 +1785,8 @@ export class Player {
     if (decoding && pb && tr && !tr.done && Date.now() - tr.at <= TRIAL_TIME) {
       let alive = true;
       try { await this.client.playback(pb.id); } catch { alive = false; }
-      if (alive && pb === this.playback && this.stepDown('media-error')) return;
+      if (pb !== this.playback) return; // another play since: not its failure
+      if (alive && this.stepDown('media-error')) return;
     }
     this.fatal(data);
   }

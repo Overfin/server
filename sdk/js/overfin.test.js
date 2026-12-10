@@ -2072,3 +2072,60 @@ test('start() on a player already playing replaces its playback, as a restart do
   assert.deepEqual(plays, [null, 'pb1']);
   await player.close();
 });
+
+// Two quick restarts (a quality picked twice before the first new stream
+// answered): the first's answer, overtaken, cleared what the second
+// replaces, so the second failing neither paused the video nor stopped the
+// playback it replaced.
+test('a second pick before the first answered still stops and pauses what it replaced when it fails', async () => {
+  const deferred = () => {
+    let resolve, reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  };
+  const video = new EventTarget();
+  Object.assign(video, {
+    paused: false, autoplay: true, currentTime: 600, duration: 3600, readyState: 4, error: null,
+    buffered: { length: 0, start: () => 0, end: () => 0 }, src: '', pauses: 0,
+    querySelectorAll: () => [], append() {}, removeAttribute() {}, load() {}, canPlayType: () => '',
+    pause() { this.paused = true; this.pauses++; },
+  });
+  const env = {
+    family: 'chrome', app: null, hdrScreen: false, hls: 'hls.js', audioTracks: false,
+    canPlay: () => 'probably', mse: () => true, decode: async () => ({ supported: true, smooth: true, powerEfficient: true }),
+    quirks: [], rules: { noFile: [], audioNever: [], hdrMapped: false, hdrFromApp: false, nativeHls: false },
+  };
+  const copy = { id: 'v1', mediaType: 'video/mp4', size: 1e9, durationMs: 3_600_000, container: 'mp4',
+    video: { codec: 'h264', width: 1920, height: 1080 }, audioTracks: [{ id: 'a0', codec: 'aac', channels: 2, language: 'en', default: true }] };
+  const starts = [];
+  const stops = [];
+  const client = {
+    base: '/api/v1',
+    title: async () => ({ id: 't1', copies: [copy] }),
+    startPlayback: (body) => { const d = deferred(); starts.push({ body, d }); return d.promise; },
+    stopPlayback: async (id) => { stops.push(id); },
+    reportProgress: async () => {}, chooseTracks: async () => {}, playback: async () => ({}),
+  };
+  const answer = (id) => ({ id, ticket: 'x'.repeat(32), protocol: 'file', method: 'file', etag: 'e',
+    positionMs: 600_000, versionId: 'v1', progressSeconds: 60 });
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  const p = new Player(client, video, 't1', { env, startMs: 600_000 });
+  const first = p.start();
+  await tick();
+  starts[0].d.resolve(answer('P0'));
+  await first;
+  const r1 = p.setMaxBitrate(4000);
+  await tick();
+  const r2 = p.setMaxBitrate(2000);
+  await tick();
+  assert.equal(starts.length, 3);
+  starts[1].d.resolve(answer('R1'));
+  await r1;
+  assert.deepEqual(stops, ['R1']);
+  starts[2].d.reject(Object.assign(new Error('busy'), { status: 503, type: 'server-busy' }));
+  await assert.rejects(r2);
+  await tick();
+  assert.equal(video.pauses, 1, 'video not paused after the failed restart');
+  assert.ok(stops.includes('P0'), 'P0 not stopped after the failed restart');
+  clearInterval(p.timer);
+});
