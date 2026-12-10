@@ -291,8 +291,19 @@ func (c *Cache) store(k string, body []byte, ctype string, took time.Duration, s
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return
 	}
-	tmp := file + ".new"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
+	// A file of its own: two stores of one key at once (two visitors
+	// missing the same poster) each write theirs whole, then rename it.
+	f, err := os.CreateTemp(filepath.Dir(file), filepath.Base(file)+".new*")
+	if err != nil {
+		c.Logger.Warn("cache: a file couldn't be written; passing through", "err", err)
+		return
+	}
+	tmp := f.Name()
+	_, err = f.Write(body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
 		os.Remove(tmp)
 		c.Logger.Warn("cache: a file couldn't be written; passing through", "err", err)
 		return
