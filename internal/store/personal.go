@@ -279,8 +279,7 @@ func (s *Store) RecordPlay(ctx context.Context, profileID, title, itemID string,
 // SetPlayed marks titles (title key → item ID, "" for a title no library
 // has) watched or not. Watched, a
 // title's position goes back to the start and it counts as played at
-// least once; not watched, its position, count and last play start over
-// (out of History: a title marked watched by mistake was never played).
+// least once; not watched, its position and count start over.
 func (s *Store) SetPlayed(ctx context.Context, profileID string, titles map[string]string, played bool, at time.Time) error {
 	titles = s.currentKeyMap(ctx, titles)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -298,7 +297,7 @@ func (s *Store) SetPlayed(ctx context.Context, profileID string, titles map[stri
 		} else {
 			q = `INSERT INTO profile_titles (profile_id, title, item_id, last_played_at, updated_at) VALUES (?, ?, ?, NULL, ?)
 				ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), played = 0, position_ms = 0,
-					play_count = 0, last_played_at = NULL, updated_at = excluded.updated_at`
+					play_count = 0, updated_at = excluded.updated_at`
 		}
 		args := []any{profileID, title, nullString(itemID), at.Unix(), at.Unix()}
 		if !played {
