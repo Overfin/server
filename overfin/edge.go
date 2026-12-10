@@ -27,7 +27,7 @@ func issueEdge(next http.Handler) http.Handler {
 			if c, err := cookie.Get(r, edge.LoginCookie); err == nil && c.Value != "" {
 				want := edgeSigner(c.Value)
 				if have, err := cookie.Get(r, edge.Cookie); err != nil || have.Value != want {
-					cookie.Set(w, r, &http.Cookie{Name: edge.Cookie, Value: want, MaxAge: edgeLifetime, SameSite: http.SameSiteLaxMode})
+					cookie.Set(w, r, &http.Cookie{Name: edge.Cookie, Value: want, MaxAge: edgeLifetime}) // Strict, as every cookie (rule 26)
 				}
 			}
 		}

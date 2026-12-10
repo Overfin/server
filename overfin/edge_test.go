@@ -39,6 +39,9 @@ func TestIssueEdge(t *testing.T) {
 	if !strings.HasPrefix(set, "overfin-edge=") || !edge.Verify(pub, "L", tok) {
 		t.Fatalf("a signed-in visitor without it: %q", set)
 	}
+	if !strings.Contains(set, "SameSite=Strict") {
+		t.Errorf("not Strict (SECURITY.md rule 26): %q", set)
+	}
 	if set := serve(true, "overfin-login=L; overfin-edge="+tok); set != "" {
 		t.Errorf("already there: %q", set)
 	}
