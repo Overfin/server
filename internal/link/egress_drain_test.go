@@ -38,9 +38,15 @@ func TestEgressEndsAfterTheBackend(t *testing.T) {
 		io.Copy(io.Discard, c) // reads until the gateway's FIN, then keeps the conn open, silent
 		held <- c
 	}()
-	c, err := b.DialEgress(context.Background(), "tcp", ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
+	// The gateway counts the link up before the backend has saved the
+	// pairing: dialed again until it has.
+	var c net.Conn
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if c, err = b.DialEgress(context.Background(), "tcp", ln.Addr().String()); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
 	}
 	c.Write([]byte("hello"))
 	c.Close() // the backend is done
