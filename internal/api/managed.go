@@ -522,7 +522,16 @@ func (m *Managed) confirmFresh(w http.ResponseWriter, r *http.Request, u *store.
 	// With an account, its session is confirmed too, and PIN locks lift:
 	// the account holder is back (rule 34). An admin may have no account.
 	id, _ := identity.FromContext(ctx)
-	if _, _, err := m.Provisioner.Find(ctx, id); err == nil {
+	_, _, err := m.Provisioner.Find(ctx, id)
+	switch {
+	case errors.Is(err, provision.ErrNoAccount), errors.Is(err, provision.ErrNotAllowed), errors.Is(err, provision.ErrExpired):
+		// No account to confirm (an admin's login), or one refused anyway.
+	case err != nil:
+		// Not "confirmed" when it wasn't: the person would be sent back to
+		// be asked again, round and round.
+		m.fail(w, r, err)
+		return
+	default:
 		c := m.Sessions.CurrentAccount(w, r)
 		if c == nil {
 			return
