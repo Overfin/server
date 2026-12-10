@@ -124,6 +124,13 @@ func (s *Sender) SendMessage(ctx context.Context, to string, m Message) error {
 	}
 	if s.Username != "" && s.TLS != "none" {
 		if err := c.Auth(smtp.PlainAuth("", s.Username, s.Password, s.Host)); err != nil {
+			// Its reply may repeat the username, often an address: kept
+			// out of the error's text too.
+			var te *textproto.Error
+			if errors.As(err, &te) {
+				return &Refused{What: "the username or password", Code: te.Code,
+					Reply: "the SMTP server refused the username or password: " + te.Error()}
+			}
 			return fmt.Errorf("mail: the SMTP server refused the username or password: %w", err)
 		}
 	}
