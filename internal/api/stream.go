@@ -556,8 +556,12 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 		}
 	}
 	switch {
-	case err == nil, ctx.Err() != nil:
-	case sw.started:
+	case err == nil, r.Context().Err() != nil:
+	case ctx.Err() != nil && !sw.started:
+		// The playback ended while the paired server was asked: refused
+		// as its ticket now is (nothing written would be an empty 200).
+		problem.Send(w, problem.TicketRefused, "")
+	case ctx.Err() != nil, sw.started:
 		// Cut short once the answer began (the paired server gone mid-way):
 		// it ends there, with nothing written after it.
 	case errors.Is(err, msfp.ErrRangeNotSatisfiable):
