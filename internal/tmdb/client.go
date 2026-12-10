@@ -292,7 +292,9 @@ func retryAfter(h http.Header) time.Duration {
 	if err != nil || s <= 0 {
 		return 10 * time.Second
 	}
-	return min(time.Duration(s)*time.Second, 5*time.Minute)
+	// Capped before it's made a duration: a huge one would overflow, and
+	// a negative wait closes nothing.
+	return time.Duration(min(s, 300)) * time.Second
 }
 
 // get reads path, with its query encoded, never pasted into the path

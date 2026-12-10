@@ -380,7 +380,8 @@ func TestTooManyRequests(t *testing.T) {
 	}
 	// TMDB's waits are bounded.
 	c.slow.close(0)
-	if retryAfter(http.Header{"Retry-After": {"9999"}}) != 5*time.Minute || retryAfter(http.Header{}) != 10*time.Second {
+	if retryAfter(http.Header{"Retry-After": {"9999"}}) != 5*time.Minute || retryAfter(http.Header{}) != 10*time.Second ||
+		retryAfter(http.Header{"Retry-After": {"10000000000"}}) != 5*time.Minute {
 		t.Error("Retry-After bounds")
 	}
 }
