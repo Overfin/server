@@ -478,9 +478,9 @@ func (g *gateway) SendPairingCode(ctx context.Context, to, code, group string, e
 
 // ReleaseInvitation gives back the use of an invitation held for someone
 // who registered, as the control panel removes them.
-func (g *gateway) ReleaseInvitation(ctx context.Context, subject string) error {
+func (g *gateway) ReleaseInvitation(ctx context.Context, code string) error {
 	if m := g.current.Load().managed; m != nil {
-		return m.ReleaseInvitation(ctx, subject)
+		return m.ReleaseInvitation(ctx, code)
 	}
 	return nil
 }

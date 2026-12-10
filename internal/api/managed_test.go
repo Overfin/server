@@ -404,10 +404,13 @@ func TestManagedSingleUseInvitation(t *testing.T) {
 		t.Errorf("the link, held for Dan: %d", c)
 	}
 	u, _ = st.UserByEmail(ctx, "dan@example.org")
-	if err := m.ReleaseInvitation(ctx, u.Subject); err != nil {
+	hold, _ := st.UserInvitation(ctx, u.Subject)
+	if err := st.DeleteUser(ctx, u.Subject); err != nil {
 		t.Fatal(err)
 	}
-	st.DeleteUser(ctx, u.Subject)
+	if err := m.ReleaseInvitation(ctx, hold); err != nil {
+		t.Fatal(err)
+	}
 	if c, out := register(dan, "dan2@example.org"); c != 200 {
 		t.Errorf("the link, Dan removed: %d %v", c, out)
 	}

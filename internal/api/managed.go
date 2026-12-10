@@ -735,18 +735,18 @@ func (m *Managed) verifyLook(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, map[string]any{"email": u.Email, "choosePassword": u.PasswordHash == ""})
 }
 
-// ReleaseInvitation gives back the use of an invitation held for someone
-// who registered, when they're removed before their account is set up.
-func (m *Managed) ReleaseInvitation(ctx context.Context, subject string) error {
-	hold, err := m.Store.UserInvitation(ctx, subject)
-	if err != nil || hold == "" {
-		return err
+// ReleaseInvitation gives back the use of an invitation (its code) held
+// for someone who registered, once they're removed before their account
+// was set up (Store.UserInvitation, read before).
+func (m *Managed) ReleaseInvitation(ctx context.Context, code string) error {
+	if code == "" {
+		return nil
 	}
 	inviter, h := inviterOf(m.Mounts)
 	if inviter == nil {
 		return nil
 	}
-	return inviter.Release(ctx, h, hold)
+	return inviter.Release(ctx, h, code)
 }
 
 // resend sends the link confirming an address again, to someone waiting

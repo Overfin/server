@@ -204,15 +204,31 @@ func (s *Store) SetUserDisabled(ctx context.Context, subject string, disabled bo
 	return tx.Commit()
 }
 
-// DeleteUser removes someone and ends their logins.
+// ErrHasAccount: someone has an account, so they're removed with it.
+var ErrHasAccount = errors.New("store: they have an account")
+
+// DeleteUser removes someone who has no account and ends their logins;
+// ErrHasAccount when they have one.
 func (s *Store) DeleteUser(ctx context.Context, subject string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE subject = ?`, subject)
-	if err := oneRow(res, err); err != nil {
+	// In the same statement as the check: an account made meanwhile (they
+	// were setting it up) keeps its person.
+	res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE subject = ?
+		AND NOT EXISTS (SELECT 1 FROM accounts WHERE accounts.subject = users.subject)`, subject)
+	if err := oneRow(res, err); errors.Is(err, ErrNotFound) {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM accounts WHERE subject = ?`, subject).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrHasAccount
+		}
+		return ErrNotFound
+	} else if err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM logins WHERE subject = ?`, subject); err != nil {

@@ -21,9 +21,9 @@ type People interface {
 	CanMail() bool
 	// SendInvitation emails an invitation's link.
 	SendInvitation(ctx context.Context, to, link string) error
-	// ReleaseInvitation gives back the use of an invitation held for
-	// someone who registered, as they're removed.
-	ReleaseInvitation(ctx context.Context, subject string) error
+	// ReleaseInvitation gives back the use of an invitation (its code)
+	// held for someone who registered, once they're removed.
+	ReleaseInvitation(ctx context.Context, code string) error
 	// SetupLink makes someone a new setup link, to choose their password
 	// (their earlier one stops working): emailed with send, else returned
 	// for the admin to copy (only its path when the site's address isn't
@@ -232,14 +232,26 @@ func (p *Panel) removePerson(w http.ResponseWriter, r *http.Request, s *session)
 		p.fail(w, "removing someone", err)
 		return
 	}
-	// Someone who registered gives back the use of their invitation.
-	if err := p.People.ReleaseInvitation(r.Context(), u.Subject); err != nil {
+	hold, err := p.Store.UserInvitation(r.Context(), u.Subject)
+	if err != nil {
 		p.fail(w, "removing someone", err)
 		return
 	}
-	if err := p.Store.DeleteUser(r.Context(), u.Subject); err != nil {
+	// Refused if they finished setting up their account meanwhile.
+	if err := p.Store.DeleteUser(r.Context(), u.Subject); errors.Is(err, store.ErrHasAccount) {
+		invalid(w, "They have an account: delete it in People, which removes them too.")
+		return
+	} else if err != nil {
 		p.fail(w, "removing someone", err)
 		return
+	}
+	// Someone who registered gives back the use of their invitation: only
+	// now, so an account set up meanwhile can't have used it too.
+	if hold != "" {
+		if err := p.People.ReleaseInvitation(r.Context(), hold); err != nil {
+			p.fail(w, "giving back the invitation of someone removed", err)
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

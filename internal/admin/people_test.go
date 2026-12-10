@@ -23,7 +23,7 @@ import (
 // sent keeps the invitations sent by email.
 type sent struct {
 	links []string
-	// released are the people whose invitation's use was given back.
+	// released are the invitations whose use was given back (codes).
 	released []string
 	// setups are the setup links made, "subject send".
 	setups []string
@@ -42,8 +42,8 @@ func (l *sent) SetupLink(_ context.Context, subject string, send bool) (string, 
 	return "https://media.example.org/setup#setup=x", time.Now().Add(7 * 24 * time.Hour), nil
 }
 
-func (l *sent) ReleaseInvitation(_ context.Context, subject string) error {
-	l.released = append(l.released, subject)
+func (l *sent) ReleaseInvitation(_ context.Context, code string) error {
+	l.released = append(l.released, code)
 	return nil
 }
 
@@ -199,11 +199,35 @@ func TestPeople(t *testing.T) {
 	if code, _ := do("DELETE", "/admin/api/people/"+id, nil); code != 204 {
 		t.Errorf("removing Bob: %d", code)
 	}
-	if len(made.released) != 1 || made.released[0] != id {
-		t.Errorf("Bob's invitation not given back: %v", made.released)
+	if len(made.released) != 0 {
+		t.Errorf("Bob held no invitation, one given back: %v", made.released)
 	}
 	if _, err := db.UserByEmail(context.Background(), "bob@example.org"); err != store.ErrNotFound {
 		t.Errorf("Bob is still there: %v", err)
+	}
+	// Someone who registered gives back their invitation's use as they're
+	// removed. Someone with an account isn't removed, nor their
+	// invitation given back: by the removal itself too, for an account set
+	// up after the panel's check.
+	cy, err := db.RegisterUser(context.Background(), "cy@example.org", "", "code-of-cy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := do("DELETE", "/admin/api/people/"+cy.Subject, nil); code != 204 || len(made.released) != 1 || made.released[0] != "code-of-cy" {
+		t.Errorf("removing Cy: %d, given back %v", code, made.released)
+	}
+	dee, err := db.RegisterUser(context.Background(), "dee@example.org", "", "code-of-dee")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.CreateAccount(context.Background(), dee.Subject, store.NewOwner{Name: "Dee"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteUser(context.Background(), dee.Subject); err != store.ErrHasAccount {
+		t.Errorf("removing Dee, who has an account: %v", err)
+	}
+	if code, _ := do("DELETE", "/admin/api/people/"+dee.Subject, nil); code != 400 || len(made.released) != 1 {
+		t.Errorf("removing Dee from the panel: %d, given back %v", code, made.released)
 	}
 }
 
