@@ -195,8 +195,11 @@ func (p *Panel) cancelSetupLink(w http.ResponseWriter, r *http.Request, _ *sessi
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// changePerson makes someone an admin or not. Admins can't take it from
-// themselves: someone must stay able to come in.
+// lastAdmin refuses leaving the site without an admin.
+const lastAdmin = "They're the last admin: make someone else one first, or nobody could come in."
+
+// changePerson makes someone an admin or not; never the last admin not:
+// someone must stay able to come in.
 func (p *Panel) changePerson(w http.ResponseWriter, r *http.Request, s *session) {
 	var req struct {
 		Admin *bool `json:"admin"`
@@ -211,7 +214,10 @@ func (p *Panel) changePerson(w http.ResponseWriter, r *http.Request, s *session)
 	if !ok {
 		return
 	}
-	if err := p.Store.SetUserAdmin(r.Context(), u.Subject, *req.Admin); err != nil {
+	if err := p.Store.SetUserAdmin(r.Context(), u.Subject, *req.Admin); errors.Is(err, store.ErrLastAdmin) {
+		invalid(w, lastAdmin)
+		return
+	} else if err != nil {
 		p.fail(w, "changing someone", err)
 		return
 	}
@@ -238,7 +244,10 @@ func (p *Panel) removePerson(w http.ResponseWriter, r *http.Request, s *session)
 		return
 	}
 	// Refused if they finished setting up their account meanwhile.
-	if err := p.Store.DeleteUser(r.Context(), u.Subject); errors.Is(err, store.ErrHasAccount) {
+	if err := p.Store.DeleteUser(r.Context(), u.Subject); errors.Is(err, store.ErrLastAdmin) {
+		invalid(w, lastAdmin)
+		return
+	} else if errors.Is(err, store.ErrHasAccount) {
 		invalid(w, "They have an account: delete it in People, which removes them too.")
 		return
 	} else if err != nil {

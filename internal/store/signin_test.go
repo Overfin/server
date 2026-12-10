@@ -42,6 +42,10 @@ func TestUsers(t *testing.T) {
 	if got, _ := s.UserBySubject(ctx, p.Subject); !got.Disabled {
 		t.Error("not disabled")
 	}
+	// Another admin first: the last one can't go (TestLastAdminKept).
+	if _, err := s.CreateUser(ctx, "other@example.org", true); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.DeleteUser(ctx, p.Subject); err != nil {
 		t.Fatal(err)
 	}

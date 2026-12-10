@@ -174,10 +174,26 @@ func (s *Store) SetEmail(ctx context.Context, subject, email string) error {
 	return oneRow(res, err)
 }
 
-// SetUserAdmin makes someone an admin, or not.
+// ErrLastAdmin: the change would leave no admin, so nobody could come in
+// (the server would start on its setup again).
+var ErrLastAdmin = errors.New("store: the last admin")
+
+// SetUserAdmin makes someone an admin, or not; never the last admin not
+// (ErrLastAdmin).
 func (s *Store) SetUserAdmin(ctx context.Context, subject string, admin bool) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET admin = ? WHERE subject = ?`, boolInt(admin), subject)
-	return oneRow(res, err)
+	// The check in the same statement: two admins unmarking each other at
+	// once can't both pass.
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET admin = ? WHERE subject = ?
+		AND (? OR admin = 0 OR (SELECT count(*) FROM users WHERE admin = 1) > 1)`, boolInt(admin), subject, admin)
+	if err := oneRow(res, err); !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if u, err := s.UserBySubject(ctx, subject); err != nil {
+		return err
+	} else if u.Admin && !admin {
+		return ErrLastAdmin
+	}
+	return ErrNotFound
 }
 
 // SetUserDisabled disables someone, ending their logins at once, or
@@ -218,8 +234,14 @@ func (s *Store) DeleteUser(ctx context.Context, subject string) error {
 	// In the same statement as the check: an account made meanwhile (they
 	// were setting it up) keeps its person.
 	res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE subject = ?
-		AND NOT EXISTS (SELECT 1 FROM accounts WHERE accounts.subject = users.subject)`, subject)
+		AND NOT EXISTS (SELECT 1 FROM accounts WHERE accounts.subject = users.subject)
+		AND (admin = 0 OR (SELECT count(*) FROM users WHERE admin = 1) > 1)`, subject)
 	if err := oneRow(res, err); errors.Is(err, ErrNotFound) {
+		var admin bool
+		if err := tx.QueryRowContext(ctx, `SELECT admin = 1 AND (SELECT count(*) FROM users WHERE admin = 1) = 1 FROM users WHERE subject = ?`,
+			subject).Scan(&admin); err == nil && admin {
+			return ErrLastAdmin
+		}
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM accounts WHERE subject = ?`, subject).Scan(&n); err != nil {
 			return err
