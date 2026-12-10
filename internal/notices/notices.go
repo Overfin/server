@@ -210,24 +210,28 @@ func (n *Notifier) send(ctx context.Context, set store.NoticeSettings, ev Event)
 	}
 }
 
-// toAdmins emails the admins, each in the server's default language.
-func (n *Notifier) toAdmins(ctx context.Context, kind string, msg mail.Message) {
+// toAdmins emails the admins, each in the server's default language, and
+// says how many emails went.
+func (n *Notifier) toAdmins(ctx context.Context, kind string, msg mail.Message) (sent int) {
 	sender := n.sender()
 	if sender == nil || !n.Managed {
-		return
+		return 0
 	}
 	users, err := n.Store.Users(ctx)
 	if err != nil {
 		n.Logger.Error("notices: listing the admins failed", "err", err)
-		return
+		return 0
 	}
 	for _, u := range users {
 		if u.Admin && !u.Disabled && u.Email != "" {
 			if err := sender.SendMessage(ctx, u.Email, msg); err != nil {
 				n.Logger.Warn("notices: emailing an admin failed", "notice", kind, "err", err)
+			} else {
+				sent++
 			}
 		}
 	}
+	return sent
 }
 
 // warn emails a person whose access ends soon, in their language.
@@ -377,11 +381,13 @@ func (n *Notifier) Test(ctx context.Context, set store.NoticeSettings) (string, 
 		default:
 			_, lang, _, _ := n.Store.Languages(ctx)
 			msg, err := n.Emails.Write(ctx, "test", lang, emails.Vars{})
-			if err == nil {
-				n.toAdmins(ctx, "test", msg)
-				done = append(done, "the admins' email")
-			} else {
+			switch {
+			case err != nil:
 				failed = append(failed, "the admins' email: "+err.Error())
+			case n.toAdmins(ctx, "test", msg) == 0:
+				failed = append(failed, "the admins' email: none was sent (no admin with an email address, or sending failed: the log says)")
+			default:
+				done = append(done, "the admins' email")
 			}
 		}
 	}

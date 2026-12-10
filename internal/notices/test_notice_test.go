@@ -2,11 +2,13 @@ package notices
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/overfin/server/internal/mail"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -67,5 +69,26 @@ func TestTestNotice(t *testing.T) {
 	}
 	if len(h.got()) != before {
 		t.Error("a redirect was followed")
+	}
+}
+
+type failingMail struct{}
+
+func (failingMail) SendMessage(context.Context, string, mail.Message) error {
+	return errors.New("refused")
+}
+
+// The admins' email in the test, when no email went (sending failed, or
+// no admin has an address): failed, not sent.
+func TestTestNoticeNoneSent(t *testing.T) {
+	ctx := context.Background()
+	n, db, _, _, _ := setup(t)
+	if _, err := n.Test(ctx, store.NoticeSettings{Admins: true}); err == nil || !strings.Contains(err.Error(), "none was sent") {
+		t.Errorf("no admin: %v", err)
+	}
+	db.CreateUser(ctx, "admin@example.org", true)
+	n.Mail = func() Sender { return failingMail{} }
+	if _, err := n.Test(ctx, store.NoticeSettings{Admins: true}); err == nil || !strings.Contains(err.Error(), "none was sent") {
+		t.Errorf("sending failed: %v", err)
 	}
 }
