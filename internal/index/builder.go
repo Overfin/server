@@ -764,6 +764,7 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 
 	// Episodes, by where reelid placed each file (else its numbers).
 	eps := map[[2]int]*episode{}
+	numberless := map[[2]string]int{}
 	var order [][2]int
 	for _, v := range t.Videos {
 		season, numbers, ids := v.Season, v.Episodes, []int(nil)
@@ -788,6 +789,25 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 			}
 		}
 		k := [2]int{season, first}
+		if first == 0 {
+			// No number: one episode per name (its versions together), not
+			// every numberless file of the season in one. Keys below -1, which no stored episode has (-1 is
+			// "none").
+			name := v.Name
+			if name == "" {
+				// reelid names an episode only after its numbers: the file's
+				// name then, its version label aside ("Bloopers 1080p").
+				base := path.Base(v.Path)
+				name = strings.Replace(strings.TrimSuffix(base, path.Ext(base)), v.Version, "", 1)
+			}
+			nk := [2]string{strconv.Itoa(season), analyse.Key(name)}
+			n, ok := numberless[nk]
+			if !ok {
+				n = -2 - len(numberless)
+				numberless[nk] = n
+			}
+			k[1] = n
+		}
 		e, ok := eps[k]
 		if !ok {
 			e = &episode{season: season, number: first, end: end, name: v.Name}
