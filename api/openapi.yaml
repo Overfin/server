@@ -3347,6 +3347,17 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "410":
+          description: >-
+            The playback ended while it started, before it was answered:
+            another device of the account took its stream
+            (`playback-taken-over`, `takenOverBy` naming it), the session
+            signed out (`playback-stopped`), or an administrator stopped it
+            (`playback-ended-by-admin`). Nothing plays.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "503":
           description: |
             Every transcode is taken and the picture would be converted
