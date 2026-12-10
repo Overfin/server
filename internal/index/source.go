@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	rtmdb "github.com/C0PT3R/reelid/tmdb"
+	"github.com/overfin/server/internal/catalog"
 	"github.com/overfin/server/internal/tmdb"
 )
 
@@ -61,7 +62,9 @@ func (s *Source) Details(ctx context.Context, kind rtmdb.Kind, id int) (*rtmdb.D
 		return nil, err
 	}
 	if !ok {
-		if err := s.Fetch.FetchTitle(ctx, k, key); errors.Is(err, tmdb.ErrNotFound) {
+		// Under the builder's lock: a title TMDB doesn't know isn't
+		// retired from here (that matches again, through the same lock).
+		if err := s.Fetch.FetchTitle(catalog.Matching(ctx), k, key); errors.Is(err, tmdb.ErrNotFound) {
 			return nil, rtmdb.ErrNotFound
 		} else if err != nil {
 			return nil, err

@@ -507,10 +507,24 @@ func (a *Titles) keepSeason(ctx context.Context, series int, season *tmdb.Season
 	return a.Store.SetSeason(ctx, strconv.Itoa(series), kept, a.clock())
 }
 
+type matchingKey struct{}
+
+// Matching marks ctx as the index's, matching files under its lock.
+func Matching(ctx context.Context) context.Context {
+	return context.WithValue(ctx, matchingKey{}, true)
+}
+
+func matching(ctx context.Context) bool {
+	v, _ := ctx.Value(matchingKey{}).(bool)
+	return v
+}
+
 // FetchTitle reads and keeps, now, a film's or a series' page (without its
 // seasons): for a title someone opens that the catalog doesn't describe
 // yet. Its images are kept too when no library has it; for those a library
-// has, the next pass brings them.
+// has, the next pass brings them. A title TMDB doesn't know is retired,
+// but not while the index matches (Matching): retiring matches its files
+// again, through the index's lock it holds; the next pass retires it.
 func (a *Titles) FetchTitle(ctx context.Context, kind, tmdbID string) error {
 	src := a.Source()
 	id, err := strconv.Atoi(tmdbID)
@@ -526,7 +540,9 @@ func (a *Titles) FetchTitle(ctx context.Context, kind, tmdbID string) error {
 	if _, err := a.page(ctx, src, kind, id, images); err != nil {
 		if errors.Is(err, tmdb.ErrNotFound) {
 			a.remember(missing, nil)
-			a.retired(ctx, src, kind, tmdbID)
+			if !matching(ctx) {
+				a.retired(ctx, src, kind, tmdbID)
+			}
 		}
 		return err
 	}

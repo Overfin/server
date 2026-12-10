@@ -130,3 +130,34 @@ func TestRetireEachFileItsOwnMatch(t *testing.T) {
 		t.Errorf("the copy that found nothing: %+v", m)
 	}
 }
+
+// A title TMDB doesn't know, fetched while the index matches files
+// (Matching: under its lock), isn't retired then: retiring matches its
+// files again, through that same lock. Fetched otherwise, it is.
+func TestFetchWhileMatchingDoesntRetire(t *testing.T) {
+	st := openGoneStore(t)
+	ctx := context.Background()
+	st.PutCatalog(ctx, []store.CatalogItem{
+		{ID: id(1), Kind: "movie", Name: "Maa", SortName: "maa", TMDB: "100", FolderName: "Maa (2026)"},
+	}, 1)
+	at := time.Unix(1_700_000_000, 0)
+	st.SetMatch(ctx, id(1), store.Match{TMDB: "100", Sure: true}, "Maa (2026)", "", at)
+	newTitles := func() (*Titles, *int) {
+		k := NewTitles(func() TitleSource { return &fakeMerged{} }, st, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Hour, 0)
+		asked := 0
+		k.Rematch = func(context.Context, []string) error { asked++; return nil }
+		return k, &asked
+	}
+	k, asked := newTitles()
+	if err := k.FetchTitle(Matching(ctx), "movie", "100"); err == nil {
+		t.Fatal("found")
+	}
+	if *asked != 0 {
+		t.Error("matched again while matching")
+	}
+	k, asked = newTitles()
+	k.FetchTitle(ctx, "movie", "100")
+	if *asked != 1 {
+		t.Errorf("not retired otherwise: matched again %d times", *asked)
+	}
+}
