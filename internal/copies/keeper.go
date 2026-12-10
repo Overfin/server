@@ -470,20 +470,14 @@ func (k *Keeper) probe(ctx context.Context, libs files.Libraries, queue []versio
 			continue // changed or gone meanwhile: the next pass
 		}
 		if err == nil {
-			if err := k.keep(ctx, v, pr, dir); err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				// The database's failure, not the file's: no week's wait.
-				if !errors.Is(err, store.ErrNoItem) {
-					k.Logger.Warn("copy index: keeping a file's copy failed; tried again next pass", "item", v.f.ItemID, "err", err)
-				}
-				continue
-			}
+			err = k.keep(ctx, v, pr, dir)
 		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if errors.Is(err, store.ErrNoItem) {
+				continue
 			}
 			failures++
 			k.Logger.Warn("copy index: reading a file failed; tried again in a week", "item", v.f.ItemID, "err", err)
