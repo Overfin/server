@@ -69,3 +69,40 @@ func TestSearchAsksReleasesTogether(t *testing.T) {
 		}
 	}
 }
+
+// failingRelease is TMDB finding three films and failing one's release.
+type failingRelease struct {
+	fakeTitles
+}
+
+func (f *failingRelease) Search(context.Context, string) ([]tmdb.Title, []tmdb.PersonHit, error) {
+	return []tmdb.Title{{TMDBID: 1, Kind: "movie", Name: "A", Year: 2000}, {TMDBID: 2, Kind: "movie", Name: "B", Year: 2000},
+		{TMDBID: 3, Kind: "movie", Name: "C", Year: 2000}}, nil, nil
+}
+
+func (f *failingRelease) Release(_ context.Context, _ string, id int) (*tmdb.Release, error) {
+	if id == 2 {
+		return nil, context.DeadlineExceeded
+	}
+	return &tmdb.Release{Released: "2000-01-01"}, nil
+}
+
+// One release TMDB fails to give doesn't fail the search: the titles
+// found are listed, the others' releases kept.
+func TestSearchSurvivesAFailedRelease(t *testing.T) {
+	ctx := context.Background()
+	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
+	st, err := store.Open(ctx, storetest.Path(t), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	titles := NewTitles(func() TitleSource { return &failingRelease{} }, st, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Hour, 0)
+	found, _, _, err := titles.Search(ctx, "film")
+	if err != nil || len(found) != 3 {
+		t.Fatalf("search: %d %v", len(found), err)
+	}
+	if _, _, known, _ := st.TitleRelease(ctx, "movie", "3"); !known {
+		t.Error("the others' releases not kept")
+	}
+}

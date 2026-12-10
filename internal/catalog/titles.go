@@ -791,9 +791,16 @@ func (a *Titles) Search(ctx context.Context, query string) (_ []store.Title, _ [
 		}()
 	}
 	wg.Wait()
+	if ctx.Err() != nil {
+		return nil, nil, false, ctx.Err()
+	}
 	for j, i := range unknown {
+		// One release TMDB didn't give now (a timeout, a second 429)
+		// doesn't fail the search: the titles were found, and the ratings
+		// keeper asks it again.
 		if errs[j] != nil {
-			return nil, nil, false, errs[j]
+			a.Logger.Info("catalog: a found title's release", "kind", titles[i].Kind, "tmdb", titles[i].TMDB, "err", errs[j])
+			continue
 		}
 		r, t := releases[j], titles[i]
 		if err := a.Store.SetTitleRatings(ctx, store.RatedTitle{Kind: t.Kind, TMDB: t.TMDB}, r.Ratings, r.Released, r.AtHome, now); err != nil {
