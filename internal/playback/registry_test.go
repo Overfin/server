@@ -137,6 +137,25 @@ func TestAdmit(t *testing.T) {
 	}
 }
 
+// The account's own transcode limit beside a stream limit over one: the
+// playbacks a new one takes over are counted apart from the account's,
+// never written over them (a nil playback in the account's count).
+func TestAdmitAccountTranscodesBesideStreams(t *testing.T) {
+	tk := NewTickets(time.Hour)
+	now := time.Now()
+	for i := range 2 {
+		if _, err := tk.Admit(&Stream{AccountID: "acct_a", ProfileID: "prof_a", Delivery: transcoding()}, 0, now.Add(time.Duration(i)*time.Second),
+			Limits{MaxStreams: 2, MaxTranscodes: 10}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	three := 3
+	if _, err := tk.Admit(&Stream{AccountID: "acct_a", ProfileID: "prof_a", Delivery: transcoding()}, 0, now.Add(2*time.Second),
+		Limits{MaxStreams: 2, MaxTranscodes: 10, AccountTranscodes: &three}, ""); err != nil {
+		t.Errorf("a third, taking over the first: %v", err)
+	}
+}
+
 // A playback that replaces another (MSFP Media playing 2.3: replaces)
 // counts as it: the limits are checked as if it had ended, refusing
 // nothing and taking over nothing; the old one goes on until the caller

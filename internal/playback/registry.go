@@ -303,10 +303,16 @@ func (t *Tickets) Admit(s *Stream, startTicks int64, now time.Time, lim Limits, 
 	// the playbacks it replaces would free.
 	if s.converting() && lim.MaxTranscodes > 0 {
 		busy := t.transcodes()
-		for _, o := range append(replaced, old) {
-			if o != nil && o.converting() {
+		// Not append(replaced, old): replaced is a part of active, which
+		// the account's count reads below, and append would write old over
+		// the playback after it.
+		for _, o := range replaced {
+			if o.converting() {
 				busy--
 			}
+		}
+		if old != nil && old.converting() {
+			busy--
 		}
 		if busy >= lim.MaxTranscodes {
 			return nil, ErrServerBusy
