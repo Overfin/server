@@ -18,11 +18,9 @@ import (
 )
 
 // libraries manages Overfin's libraries for the control panel, kept by
-// Overfin (store.MediaLibraries) and read by its walk. own are folders
-// the folder chooser leaves out: the backend's own, which aren't media.
+// Overfin (store.MediaLibraries) and read by its walk.
 type libraries struct {
-	g   *gateway
-	own map[string]bool
+	g *gateway
 	// stat is os.Stat; tests give their own.
 	stat func(string) (fs.FileInfo, error)
 }
@@ -223,13 +221,17 @@ func (l libraries) walk() {
 }
 
 // Browse lists the folders in dir ("" is the top), as Overfin sees them,
-// but its own.
+// but its own (files.Owned: its data, secret key, cache; not media), also
+// reached through a link; not inside one.
 func (l libraries) Browse(ctx context.Context, dir string) ([]string, error) {
 	if dir == "" {
 		dir = "/"
 	}
 	if !filepath.IsAbs(dir) {
 		return nil, admin.Problem(dir + " isn't a full path.")
+	}
+	if files.Owned(dir) {
+		return nil, admin.Problem(dir + " is one of Overfin's own folders.")
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -238,7 +240,7 @@ func (l libraries) Browse(ctx context.Context, dir string) ([]string, error) {
 	paths := []string{}
 	for _, e := range entries {
 		path := filepath.Join(dir, e.Name())
-		if l.own[path] {
+		if files.Owned(path) {
 			continue
 		}
 		if st, err := os.Stat(path); err == nil && st.IsDir() {
@@ -249,9 +251,5 @@ func (l libraries) Browse(ctx context.Context, dir string) ([]string, error) {
 }
 
 func newLibraries(g *gateway) libraries {
-	own := map[string]bool{}
-	for _, path := range files.Own {
-		own[path] = true
-	}
-	return libraries{g: g, own: own}
+	return libraries{g: g}
 }

@@ -8,29 +8,41 @@ import (
 	"testing"
 
 	"github.com/overfin/server/internal/config"
+	"github.com/overfin/server/internal/files"
 )
 
 // The folder chooser lists the folders Overfin sees, but files and
 // Overfin's own folders (its data, secret key, cache): they aren't media.
 func TestBrowseLeavesOutBackendFolders(t *testing.T) {
 	root := t.TempDir()
-	own := map[string]bool{}
+	var own []string
 	for _, d := range []string{"media", "secrets", "config", "data", "cache", "pairing"} {
 		os.Mkdir(filepath.Join(root, d), 0o700)
 		if d != "media" {
-			own[filepath.Join(root, d)] = true
+			own = append(own, filepath.Join(root, d))
 		}
 	}
+	os.Mkdir(filepath.Join(root, "secrets", "inner"), 0o700)
+	// A link into one is left out too.
+	os.Symlink(filepath.Join(root, "secrets"), filepath.Join(root, "innocent"))
 	os.WriteFile(filepath.Join(root, "a file"), []byte("x"), 0o600)
-	got, err := libraries{own: own}.Browse(context.Background(), root)
+	saved := files.Own
+	files.Own = own
+	t.Cleanup(func() { files.Own = saved })
+	got, err := libraries{}.Browse(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(got, []string{filepath.Join(root, "media")}) {
 		t.Errorf("backend: %v, want only media", got)
 	}
-	if got, _ := (libraries{}).Browse(context.Background(), root); len(got) != 6 {
-		t.Errorf("none left out: %v, want all six", got)
+	// Nor listed inside, asked for directly.
+	if got, err := (libraries{}).Browse(context.Background(), filepath.Join(root, "secrets")); err == nil {
+		t.Errorf("inside one: %v", got)
+	}
+	files.Own = saved
+	if got, _ := (libraries{}).Browse(context.Background(), root); len(got) != 7 {
+		t.Errorf("none left out: %v, want all seven", got)
 	}
 	if _, err := (libraries{}).Browse(context.Background(), filepath.Join(root, "nowhere")); err == nil {
 		t.Error("a folder that isn't there")
