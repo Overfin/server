@@ -37,14 +37,18 @@ func FromServer(ctx context.Context, jf *Server, a Auth, userID string) (states 
 		{Types: []string{"Movie", "Episode", "Series"}, IsFavorite: true},
 	} {
 		for start := 0; ; start += pageSize {
-			// The other server is another's: what it sends is bounded.
-			if start >= copyLimit {
-				return nil, 0, ErrTooMuch
-			}
 			q.StartIndex, q.Limit = start, pageSize
 			page, err := jf.items(ctx, a, userID, q)
 			if err != nil {
 				return nil, 0, err
+			}
+			// The other server is another's: what it sends is bounded
+			// (copyLimit itself is fine: the page after it is empty).
+			if start >= copyLimit {
+				if len(page) > 0 {
+					return nil, 0, ErrTooMuch
+				}
+				break
 			}
 			// More than asked: copyLimit would bound pages, not items.
 			if len(page) > pageSize {
@@ -128,11 +132,13 @@ func FromServer(ctx context.Context, jf *Server, a Auth, userID string) (states 
 
 // stateOf is what UserData says a profile did with a title.
 func stateOf(key, itemID string, u userData) store.Personal {
-	s := store.Personal{Title: key, ItemID: itemID, Played: u.Played, PlayCount: u.PlayCount, Favorite: u.IsFavorite}
+	s := store.Personal{Title: key, ItemID: itemID, Played: u.Played, PlayCount: max(u.PlayCount, 0), Favorite: u.IsFavorite}
 	if u.PlaybackPositionTicks > 0 {
 		s.PositionMs = u.PlaybackPositionTicks / 10_000
 	}
-	if t, err := time.Parse(time.RFC3339Nano, u.LastPlayedDate); err == nil {
+	// A date to come (or before any) is the other server's mistake, kept
+	// it would head the history until played again: none.
+	if t, err := time.Parse(time.RFC3339Nano, u.LastPlayedDate); err == nil && t.After(time.Unix(0, 0)) && t.Before(time.Now().Add(24*time.Hour)) {
 		s.LastPlayedAt = t
 	}
 	return s
