@@ -145,7 +145,9 @@ func (p *Provisioner) Create(ctx context.Context, id identity.Identity, hooks *H
 	if !p.limiter.allow(time.Now()) {
 		return nil, nil, ErrRateLimited
 	}
+	// Refused (no invitation, say): no account made, none counted.
 	if err := hooks.before(ctx); err != nil {
+		p.limiter.giveBack()
 		return nil, nil, err
 	}
 	acct, owner, err := p.create(ctx, id.Subject)
@@ -318,12 +320,16 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 	}
 	// Features have their say first (an invitation, say), before the old
 	// server is even asked.
+	// Refused, or the old server said no: no account made, none counted
+	// (wrong passwords have their own limit, attempts).
 	if err := hooks.before(ctx); err != nil {
+		p.limiter.giveBack()
 		return nil, nil, err
 	}
 
 	got, err := p.fetch(ctx, from, username, password, history, id.Subject, now)
 	if err != nil {
+		p.limiter.giveBack()
 		return nil, nil, err
 	}
 
@@ -494,6 +500,10 @@ func (b *bucket) allow(now time.Time) bool {
 	b.tokens--
 	return true
 }
+
+// giveBack returns the token allow took, for an account not made after
+// all.
+func (b *bucket) giveBack() { b.tokens = min(burst, b.tokens+1) }
 
 func later(a, b time.Time) time.Time {
 	if b.After(a) {
