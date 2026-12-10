@@ -1,11 +1,11 @@
-package api
+package delivery
 
 import (
 	"testing"
 )
 
-// A Range: MSFP's three forms only (media section 2.1), for this
-// server's own players as for its peers.
+// A Range: MSFP's three forms only (media section 2.1), or none, for
+// this server's own players as for its peers.
 func TestValidRange(t *testing.T) {
 	for h, want := range map[string]bool{
 		"bytes=0-":                true,
@@ -20,6 +20,7 @@ func TestValidRange(t *testing.T) {
 		"bytes= 0-1":              false,
 		"bytes=01-2":              true, // leading zeros are accepted
 		"bytes=1234567890123456-": false,
+		"":                        true, // none: the whole file
 	} {
 		if got := validRange(h); got != want {
 			t.Errorf("%q: %v, want %v", h, got, want)

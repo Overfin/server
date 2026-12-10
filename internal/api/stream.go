@@ -489,14 +489,6 @@ func (s Stream) pictures(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-// validRange says whether a Range header is one of MSFP's three forms
-// (media section 2.1), for this server's own players as for its peers:
-// never several ranges, "bytes=-" or "bytes=-0".
-func validRange(h string) bool {
-	_, ok := wire.ParseRange(h)
-	return ok
-}
-
 // hasQuery says whether a request's URL has a query at all: "?", "?&"
 // and "?;" too, which parse to no values (MSFP media, section 2: any
 // query is a 404).
