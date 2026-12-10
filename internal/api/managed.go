@@ -808,12 +808,19 @@ func (m *Managed) reset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The link first: hashing is slow on purpose, and this page asks no
-	// check against scripts.
-	u, ok := m.takeLink(w, r, "reset", req.Link)
-	if !ok {
+	// check against scripts. Used up once the password is hashed: a
+	// request cut short while hashing leaves it working.
+	if _, ok := m.lookLink(w, r, "reset", req.Link); !ok {
+		// Refused: a disabled account's link is spent all the same, as
+		// before (enabled again, a new link is asked).
+		m.Store.TakeEmailLink(r.Context(), "reset", m.hash("reset", req.Link))
 		return
 	}
 	hash, ok := m.hashPassword(w, r, req.Password)
+	if !ok {
+		return
+	}
+	u, ok := m.takeLink(w, r, "reset", req.Link)
 	if !ok {
 		return
 	}
