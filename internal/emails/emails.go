@@ -294,7 +294,9 @@ func (w *Writer) text(name, lang string, t func(string) string, d data) (string,
 	if err := tpl.ExecuteTemplate(&body, "layout", d); err != nil {
 		return "", "", w.failed(name+".txt", "", err)
 	}
-	return strings.TrimSpace(subject.String()), strings.TrimSpace(body.String()) + "\n", nil
+	// One line, as a subject is: an operator's written over several would
+	// be refused when sent, and the email lost.
+	return strings.Join(strings.Fields(subject.String()), " "), strings.TrimSpace(body.String()) + "\n", nil
 }
 
 // html writes the HTML version.
