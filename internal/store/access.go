@@ -195,7 +195,9 @@ func (s *Store) AllowedItems(ctx context.Context, a Access, itemIDs []string) (a
 	cond, args := a.itemAllowed("i")
 	for start := 0; start < len(itemIDs); start += 500 {
 		chunk := itemIDs[start:min(start+500, len(itemIDs))]
-		q := `SELECT id, ` + cond + ` FROM catalog_items i WHERE id IN (` + marks(len(chunk)) + `)`
+		// NULL (a copy with no library, under a library rule) is not
+		// allowed, as in a WHERE; scanned as it is, it failed the whole read.
+		q := `SELECT id, coalesce(` + cond + `, 0) FROM catalog_items i WHERE id IN (` + marks(len(chunk)) + `)`
 		ca := make([]any, 0, len(args)+len(chunk))
 		ca = append(ca, args...)
 		for _, id := range chunk {
