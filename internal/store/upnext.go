@@ -1,9 +1,11 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -96,15 +98,47 @@ func (s *Store) SeriesUpNext(ctx context.Context, profileID string, series Title
 		}
 	}
 	if latest != nil {
-		// Specials come next only after a special.
-		for _, e := range episodes {
+		// Specials come next only after a special; after a special, the
+		// next one not watched in TMDB's order (specials, then the
+		// seasons), as Continue Watching has it: not the first episode,
+		// which every regular one is "after" in specials-last order.
+		var watched map[string]bool
+		if latest.Season == 0 {
+			if watched, err = s.playedIn(ctx, profileID, lo, hi); err != nil {
+				return "", 0, err
+			}
+		}
+		inOrder := slices.Clone(episodes)
+		slices.SortStableFunc(inOrder, func(x, y TitleRef) int {
+			return cmp.Or(cmp.Compare(x.Season, y.Season), cmp.Compare(x.Episode, y.Episode))
+		})
+		for _, e := range inOrder {
 			if (e.Season > latest.Season || (e.Season == latest.Season && e.Episode > latest.Episode)) &&
-				(e.Season > 0 || latest.Season == 0) {
+				(e.Season > 0 || latest.Season == 0) && !watched[e.Key()] {
 				return e.Key(), 0, nil
 			}
 		}
 	}
 	return episodes[0].Key(), 0, nil
+}
+
+// playedIn are the titles a profile finished, among keys from lo to hi.
+func (s *Store) playedIn(ctx context.Context, profileID, lo, hi string) (map[string]bool, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT title FROM profile_titles
+		WHERE profile_id = ? AND title >= ? AND title < ? AND played = 1`, profileID, lo, hi)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out[k] = true
+	}
+	return out, rows.Err()
 }
 
 // DismissContinue takes a series out of a profile's Continue Watching: its
