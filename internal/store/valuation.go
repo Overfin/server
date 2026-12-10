@@ -583,10 +583,17 @@ func (s *Store) wishFacts(ctx context.Context, f *ValuationFacts, now time.Time,
 	if err != nil {
 		return err
 	}
+	// An episode kept by its TMDB ID (series/tmdb/7/e700) is of a season
+	// by its place.
 	watched := func(profileID, key string) bool {
 		for _, v := range f.Viewings {
-			if v.ProfileID == profileID && (v.PlayCount > 0 || v.Played || v.PositionMs > 0) &&
-				(v.Title == key || strings.HasPrefix(v.Title, key+"/")) {
+			if v.ProfileID != profileID || !(v.PlayCount > 0 || v.Played || v.PositionMs > 0) {
+				continue
+			}
+			if v.Title == key || strings.HasPrefix(v.Title, key+"/") {
+				return true
+			}
+			if r, ok := f.Ref(v.Title); ok && r.Kind == "episode" && r.SeasonOf().Key() == key {
 				return true
 			}
 		}

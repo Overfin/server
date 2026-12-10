@@ -205,3 +205,26 @@ func TestValuationFilmSwapKeepsArrival(t *testing.T) {
 		t.Fatalf("the film: %+v, want added %v", film, first)
 	}
 }
+
+// A season wished for that arrived, then watched, no longer counts as a
+// request, its episode kept by TMDB's ID as the library keys it.
+func TestWishFactsEpisodeByID(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	now := time.Unix(10_000_000, 0)
+	_, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	// A season wished for arrived yesterday; the profile has since watched
+	// its episode, kept (as the library keys it) by TMDB's episode ID.
+	s.db.ExecContext(ctx, `INSERT INTO wish_arrivals (profile_id, title, arrived_at) VALUES (?, 'series/tmdb/7/s1', ?)`, prof.ID, now.Add(-24*time.Hour).Unix())
+	s.db.ExecContext(ctx, `INSERT INTO own_episodes (series, season, episode, tmdb_id) VALUES ('7', 1, 1, 700)`)
+	s.db.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, played, play_count, last_played_at, updated_at) VALUES (?, 'series/tmdb/7/e700', 1, 1, ?, ?)`,
+		prof.ID, now.Unix(), now.Unix())
+	f, err := s.ValuationFacts(ctx, now, nil, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range f.Requests {
+		if r.Title == "series/tmdb/7/s1" {
+			t.Fatalf("a season the profile watched since it arrived still counts as a request: %+v", f.Requests)
+		}
+	}
+}
