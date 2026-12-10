@@ -784,3 +784,33 @@ func TestFFmpegMakerRemuxRefusedPlaylist(t *testing.T) {
 		t.Errorf("made: %d folders", len(entries))
 	}
 }
+
+// A segment asked by a request that took the delivery just before Stop
+// did starts no ffmpeg once Stop ran: none would ever be stopped.
+func TestFFmpegMakerNoRunAfterStop(t *testing.T) {
+	m, o := ffmpegSetup(t)
+	o.Video = &VideoOrder{Copy: true}
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	d := m.runs[made.ID]
+	m.mu.Unlock()
+	if err := m.Stop(context.Background(), made.ID); err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	err = d.run(5)
+	running := d.cmd != nil && d.cmd.ProcessState == nil
+	d.mu.Unlock()
+	if !errors.Is(err, ErrGone) {
+		t.Errorf("run after Stop: %v", err)
+	}
+	if running {
+		d.mu.Lock()
+		d.kill()
+		d.mu.Unlock()
+		t.Error("an ffmpeg started after Stop")
+	}
+}

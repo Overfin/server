@@ -97,10 +97,14 @@ const (
 // ffmpegDelivery is one delivery: its job (the run's template), its
 // segments' starts (s), and the run making them now.
 type ffmpegDelivery struct {
-	id     string
-	dir    string
-	ext    string
-	ffmpeg string
+	// stopped: Stop ran, nothing runs again (a segment asked meanwhile,
+	// which took the delivery before Stop did, would start an ffmpeg no
+	// one stops).
+	stopped bool
+	id      string
+	dir     string
+	ext     string
+	ffmpeg  string
 	// file is the copy's file, open for the delivery's life: each run's
 	// input.
 	file   *files.File
@@ -504,6 +508,9 @@ func (d *ffmpegDelivery) startFor(n int) int {
 
 // run starts ffmpeg at segment n, the run before stopped. d.mu is held.
 func (d *ffmpegDelivery) run(n int) error {
+	if d.stopped {
+		return ErrGone
+	}
 	d.kill()
 	j := d.tmpl
 	j.StartSegment = n
@@ -666,6 +673,9 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 	deadline := time.Now().Add(segmentWait)
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.stopped {
+		return nil, ErrGone
+	}
 	d.lastRead = time.Now()
 	if n >= 0 {
 		d.asked = n
@@ -674,7 +684,9 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 			// Unless the run makes the segment it would start at soon,
 			// and goes on to n.
 			if from := d.startFor(n); from < d.runStart || from > high+farAhead {
-				if err := d.run(from); err != nil {
+				if err := d.run(from); errors.Is(err, ErrGone) {
+					return nil, err
+				} else if err != nil {
 					return nil, busy("maker-failed")
 				}
 			}
@@ -720,6 +732,9 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 		case <-time.After(100 * time.Millisecond):
 		}
 		d.mu.Lock()
+		if d.stopped {
+			return nil, ErrGone
+		}
 	}
 }
 
@@ -780,6 +795,7 @@ func (m *FFmpegMaker) Stop(_ context.Context, id string) error {
 		return nil
 	}
 	d.mu.Lock()
+	d.stopped = true
 	d.kill()
 	d.mu.Unlock()
 	d.file.Close()
