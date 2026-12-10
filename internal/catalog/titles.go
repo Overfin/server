@@ -62,7 +62,14 @@ type Titles struct {
 	// namesTried: when each series' specials' English names were last
 	// asked (specialNames).
 	namesTried map[string]time.Time
+	// fetchFailed: when each title whose fetch failed last did, by key:
+	// left for failedFor, so the titles always failing don't stop, at the
+	// head of the list each pass, those behind them.
+	fetchFailed map[string]time.Time
 }
+
+// failedFor is how long a title whose fetch failed is left.
+const failedFor = time.Hour
 
 // answer is what TMDB said of an ID, and when.
 type answer struct {
@@ -223,7 +230,17 @@ func (a *Titles) Once(ctx context.Context) error {
 		a.Logger.Info("catalog: titles a paired server has under another TMDB ID, fetched again", "titles", n)
 	}
 	fetched, streak := 0, 0
+	// Those that failed lately are left this pass (fetchFailed).
 	failed := map[string]bool{}
+	a.mu.Lock()
+	for k, at := range a.fetchFailed {
+		if a.clock().Sub(at) < failedFor {
+			failed[k] = true
+		} else {
+			delete(a.fetchFailed, k)
+		}
+	}
+	a.mu.Unlock()
 	defer func() {
 		if fetched > 0 {
 			a.Logger.Info("catalog: titles fetched from TMDB", "titles", fetched)
@@ -254,6 +271,12 @@ func (a *Titles) Once(ctx context.Context) error {
 				return err
 			case err != nil:
 				failed[t.Key()] = true
+				a.mu.Lock()
+				if a.fetchFailed == nil {
+					a.fetchFailed = map[string]time.Time{}
+				}
+				a.fetchFailed[t.Key()] = a.clock()
+				a.mu.Unlock()
 				if streak++; streak == 10 {
 					return err
 				}
@@ -279,7 +302,17 @@ func (a *Titles) Once(ctx context.Context) error {
 // many it fetched. A title TMDB fails on is left for the next pass.
 func (a *Titles) describePicks(ctx context.Context, src TitleSource) (int, error) {
 	fetched, streak := 0, 0
+	// Those that failed lately are left this pass (fetchFailed).
 	failed := map[string]bool{}
+	a.mu.Lock()
+	for k, at := range a.fetchFailed {
+		if a.clock().Sub(at) < failedFor {
+			failed[k] = true
+		} else {
+			delete(a.fetchFailed, k)
+		}
+	}
+	a.mu.Unlock()
 	for {
 		todo, err := a.Store.PicksToDescribe(ctx, a.clock().Add(-TitlesFresh), 100+len(failed))
 		if err != nil {
@@ -677,16 +710,25 @@ func (a *Titles) find(ctx context.Context, src TitleSource) error {
 	if err != nil {
 		return err
 	}
-	found := 0
+	found, streak := 0, 0
 	for _, t := range todo {
 		id, err := src.Find(ctx, t.Kind, t.Source, t.External)
 		switch {
 		case errors.Is(err, tmdb.ErrNotFound):
 			err = a.Store.SetFound(ctx, t, "", a.clock())
-		case err != nil:
+		case errors.Is(err, tmdb.ErrUnauthorized), ctx.Err() != nil:
 			return err
+		case err != nil:
+			// One that fails is passed over, not the pass's fetches with
+			// it; ten in a row, TMDB is out of reach: the rest wait.
+			if streak++; streak == 10 {
+				a.Logger.Warn("catalog: titles couldn't be found on TMDB by their IMDb or TVDB ID; tried again next time", "err", err)
+				return nil
+			}
+			continue
 		default:
 			found++
+			streak = 0
 			err = a.Store.SetFound(ctx, t, strconv.Itoa(id), a.clock())
 		}
 		if err != nil {
