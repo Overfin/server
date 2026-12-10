@@ -36,6 +36,38 @@ func (p *Pipeline) keptFile(ref TMDBRef, size string) string {
 	return filepath.Join(p.ArtworkDir, ref.Type, size, ref.Path[1:])
 }
 
+// errForgotten: the kept images were forgotten (ForgetKept) since the
+// work began; what it fetched isn't kept.
+var errForgotten = errors.New("images: TMDB's images were forgotten meanwhile")
+
+// generation is ForgetKept's count now, for keptSince and putSince.
+func (p *Pipeline) generation() uint64 {
+	p.forgetMu.RLock()
+	defer p.forgetMu.RUnlock()
+	return p.forgets
+}
+
+// keptSince is writeKept, unless the kept images were forgotten since gen
+// (errForgotten).
+func (p *Pipeline) keptSince(gen uint64, file string, data []byte) error {
+	p.forgetMu.RLock()
+	defer p.forgetMu.RUnlock()
+	if p.forgets != gen {
+		return errForgotten
+	}
+	return writeKept(file, data)
+}
+
+// putSince caches a TMDB image, unless the kept images were forgotten
+// since gen.
+func (p *Pipeline) putSince(gen uint64, key string, e entry) {
+	p.forgetMu.RLock()
+	defer p.forgetMu.RUnlock()
+	if p.forgets == gen {
+		p.cache.put(key, e)
+	}
+}
+
 // writeKept keeps an image, whole or not at all: written aside, then
 // renamed into place.
 func writeKept(file string, data []byte) error {
@@ -88,6 +120,7 @@ func (p *Pipeline) Keep(ctx context.Context, wanted []TMDBRef, refetch time.Time
 	if p.ArtworkDir == "" {
 		return 0, 0, 0, nil
 	}
+	gen := p.generation()
 	keep := map[string]bool{} // originals, by file
 	failures := 0
 	// Those failed lately are kept as they are, and left.
@@ -134,7 +167,10 @@ func (p *Pipeline) Keep(ctx context.Context, wanted []TMDBRef, refetch time.Time
 				continue
 			}
 			if err == nil {
-				err = writeKept(file, data)
+				err = p.keptSince(gen, file, data)
+			}
+			if errors.Is(err, errForgotten) {
+				return fetched, made, deleted, nil
 			}
 			if err != nil {
 				if failed(file, err) {
@@ -144,8 +180,11 @@ func (p *Pipeline) Keep(ctx context.Context, wanted []TMDBRef, refetch time.Time
 			}
 			fetched++
 		}
-		n, gone, err := p.keepSizes(ctx, ref, file)
+		n, gone, err := p.keepSizes(ctx, gen, ref, file)
 		made, deleted = made+n, deleted+gone
+		if errors.Is(err, errForgotten) {
+			return fetched, made, deleted, nil
+		}
 		if errors.Is(err, ErrUnsafe) {
 			continue // a damaged original: fetched again when old
 		}
@@ -209,7 +248,7 @@ func (p *Pipeline) Keep(ctx context.Context, wanted []TMDBRef, refetch time.Time
 // than (the original serves them: an older Overfin kept copies). It
 // returns how many it made and deleted. It reads the original's header
 // every time, the whole of it only when a size is missing.
-func (p *Pipeline) keepSizes(ctx context.Context, ref TMDBRef, file string) (made, deleted int, err error) {
+func (p *Pipeline) keepSizes(ctx context.Context, gen uint64, ref TMDBRef, file string) (made, deleted int, err error) {
 	wide, err := imageWidth(file)
 	if err != nil {
 		return 0, 0, err
@@ -249,7 +288,7 @@ func (p *Pipeline) keepSizes(ctx context.Context, ref TMDBRef, file string) (mad
 		if ctx.Err() != nil {
 			return made, deleted, ctx.Err()
 		}
-		if err := writeKept(p.keptFile(ref, strconv.Itoa(w)), outs[i]); err != nil {
+		if err := p.keptSince(gen, p.keptFile(ref, strconv.Itoa(w)), outs[i]); err != nil {
 			return made, deleted, err
 		}
 		made++
@@ -300,6 +339,9 @@ func (p *Pipeline) ForgetKept() error {
 	if p == nil {
 		return nil
 	}
+	p.forgetMu.Lock()
+	defer p.forgetMu.Unlock()
+	p.forgets++
 	if p.cache != nil {
 		p.cache.dropPrefix("tmdb/")
 	}

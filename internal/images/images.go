@@ -59,6 +59,11 @@ type Pipeline struct {
 	// stop every pass before the rest (and the deletions after them).
 	keepMu     sync.Mutex
 	keepFailed map[string]time.Time
+	// forgets counts ForgetKept's calls, under forgetMu (held to write
+	// for one): TMDB's images fetched before one are never kept after it,
+	// on disk or in memory (SECURITY.md rule 80).
+	forgetMu sync.RWMutex
+	forgets  uint64
 }
 
 // DecodeSlots is how many images may be decoded at the same time.

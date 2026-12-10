@@ -877,7 +877,8 @@ func (g *gateway) SetTMDBToken(ctx context.Context, token string) (string, error
 	b, err := build(g.cfg, g.sh)
 	// Removing it: TMDB's data goes first, so a failure there leaves the
 	// token in use and kept (and the panel's Remove, to try again); the
-	// keepers can't fetch meanwhile, waiting for the lock held here.
+	// keepers asking TMDB wait for the lock held here, and the artwork
+	// fetched before keeps nothing after (images.ForgetKept).
 	if err == nil && client == nil {
 		if err = g.forgetTMDB(ctx); err != nil {
 			g.sh.tmdb = old

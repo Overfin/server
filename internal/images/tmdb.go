@@ -153,6 +153,7 @@ func (p *Pipeline) TMDB(ctx context.Context, ref TMDBRef, width int, check func(
 	if err := check(ctx); err != nil {
 		return nil, "", err
 	}
+	gen := p.generation()
 	contentType := contentTypeOf(ref.Type)
 	key := "tmdb/" + ref.Type + ref.Path + "/" + strconv.Itoa(width) // a logo's a PNG, the rest JPEG
 	if e, ok := p.cache.get(key); ok {
@@ -163,11 +164,11 @@ func (p *Pipeline) TMDB(ctx context.Context, ref TMDBRef, width int, check func(
 	if made != "" {
 		if data, err := os.ReadFile(made); err == nil {
 			routes.Note(ctx, "kept")
-			p.cache.put(key, entry{data: data, contentType: contentType})
+			p.putSince(gen, key, entry{data: data, contentType: contentType})
 			return data, contentType, nil
 		}
 	}
-	original, kept, err := p.original(ctx, ref, p.slots)
+	original, kept, err := p.original(ctx, gen, ref, p.slots)
 	if err != nil {
 		return nil, "", err
 	}
@@ -177,7 +178,7 @@ func (p *Pipeline) TMDB(ctx context.Context, ref TMDBRef, width int, check func(
 		if kept {
 			routes.Note(ctx, "kept")
 		}
-		p.cache.put(key, entry{data: original, contentType: contentType})
+		p.putSince(gen, key, entry{data: original, contentType: contentType})
 		return original, contentType, nil
 	}
 	data, err := p.sized(ctx, original, contentType, width, p.slots)
@@ -187,15 +188,15 @@ func (p *Pipeline) TMDB(ctx context.Context, ref TMDBRef, width int, check func(
 	if kept && made != "" {
 		routes.Note(ctx, "made from the kept original")
 		// Not kept is only slower next time: never a failure.
-		_ = writeKept(made, data)
+		_ = p.keptSince(gen, made, data)
 	}
-	p.cache.put(key, entry{data: data, contentType: contentType})
+	p.putSince(gen, key, entry{data: data, contentType: contentType})
 	return data, contentType, nil
 }
 
 // original is a TMDB image's original as Overfin keeps it: from disk when
 // it's kept there (true), else from memory, else fetched now.
-func (p *Pipeline) original(ctx context.Context, ref TMDBRef, slots chan struct{}) ([]byte, bool, error) {
+func (p *Pipeline) original(ctx context.Context, gen uint64, ref TMDBRef, slots chan struct{}) ([]byte, bool, error) {
 	if file := p.keptFile(ref, "original"); file != "" {
 		if data, err := os.ReadFile(file); err == nil {
 			return data, true, nil
@@ -211,7 +212,7 @@ func (p *Pipeline) original(ctx context.Context, ref TMDBRef, slots chan struct{
 	if err != nil {
 		return nil, false, err
 	}
-	p.cache.put(key, entry{data: data, contentType: contentTypeOf(ref.Type)})
+	p.putSince(gen, key, entry{data: data, contentType: contentTypeOf(ref.Type)})
 	return data, false, nil
 }
 
