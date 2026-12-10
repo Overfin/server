@@ -355,6 +355,12 @@ func (a *Titles) describePicks(ctx context.Context, src TitleSource) (int, error
 				streak = 0
 			case err != nil:
 				failed[t.Key()] = true
+				a.mu.Lock()
+				if a.fetchFailed == nil {
+					a.fetchFailed = map[string]time.Time{}
+				}
+				a.fetchFailed[t.Key()] = a.clock()
+				a.mu.Unlock()
 				if streak++; streak == 10 {
 					return fetched, err
 				}

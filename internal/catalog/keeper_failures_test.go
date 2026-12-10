@@ -105,3 +105,31 @@ func TestFailingFindDoesntStopThePass(t *testing.T) {
 		t.Error("series 1399 never fetched: one failing Find aborts every pass")
 	}
 }
+
+// Ten picks (titles no library has, on a list) that always fail, at the
+// head of PicksToDescribe's order, don't stop each pass before the picks
+// behind them: they're left a while once failed, as library titles are.
+func TestFailingPicksDontStarveTheRest(t *testing.T) {
+	st := keeperStore(t)
+	ctx := context.Background()
+	var titles []store.Title
+	var ids []string
+	for _, n := range []int{100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 200} {
+		titles = append(titles, store.Title{Kind: "movie", TMDB: strconv.Itoa(n), Name: "Film " + strconv.Itoa(n)})
+		ids = append(ids, strconv.Itoa(n))
+	}
+	if err := st.PutTitles(ctx, titles, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetList(ctx, "recommended", "movie", ids); err != nil {
+		t.Fatal(err)
+	}
+	src := &unusableTitles{asked: map[int]int{}}
+	k := NewTitles(func() TitleSource { return src }, st, quiet(), time.Hour, 0)
+	for range 3 {
+		k.Once(ctx)
+	}
+	if src.asked[200] == 0 {
+		t.Errorf("pick 200 never described after 3 passes; film 100 asked %d times", src.asked[100])
+	}
+}
