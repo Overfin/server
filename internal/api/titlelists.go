@@ -294,10 +294,39 @@ func (l Library) continueTitles(w http.ResponseWriter, r *http.Request) {
 			keys = keys[:limit]
 			out.NextCursor = l.nextCursor(r, p, start+limit, "")
 		}
-		if out.Items, err = l.titleSummaries(ctx, p, keys); err != nil {
+		if out.Items, err = l.continueSummaries(ctx, p, keys); err != nil {
 			l.storeError(w, err)
 			return
 		}
 	}
 	writeOK(w, out)
+}
+
+// continueSummaries are Continue Watching's next episodes as the profile
+// sees them: one it may not see (no library has it, with only the
+// library's titles shown; or past its limits) gives way to the next one
+// it may, a few at most, so the series stays rather than vanishing.
+func (l Library) continueSummaries(ctx context.Context, p *store.Profile, keys []string) ([]library.TitleSummary, error) {
+	items, err := l.titleSummaries(ctx, p, keys)
+	if err != nil || len(items) == len(keys) {
+		return items, err
+	}
+	// Some hidden: each looked at alone (rare).
+	items = items[:0]
+	for _, k := range keys {
+		for tries := 0; k != "" && tries < 5; tries++ {
+			got, err := l.titleSummaries(ctx, p, []string{k})
+			if err != nil {
+				return nil, err
+			}
+			if len(got) > 0 {
+				items = append(items, got[0])
+				break
+			}
+			if k, err = l.Provisioner.Store.NextEpisodeAfter(ctx, p.ID, k, today()); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return items, nil
 }

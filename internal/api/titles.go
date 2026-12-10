@@ -902,13 +902,30 @@ func (l Library) nextEpisode(ctx context.Context, p *store.Profile, ep store.Tit
 		keys = kept
 		return nil
 	}
+	// The first the profile may see (one not out yet, or one no library
+	// has with only the library's titles shown, isn't shown).
+	visible := func() (*library.TitleSummary, error) {
+		if len(keys) == 0 {
+			return nil, nil
+		}
+		sums, err := l.titleSummaries(ctx, p, keys)
+		if err != nil || len(sums) == 0 {
+			return nil, err
+		}
+		return &sums[0], nil
+	}
 	if err := add(ep.Season, ep.Episode); err != nil {
 		return nil, err
 	}
 	if err := notSameFile(); err != nil {
 		return nil, err
 	}
-	if len(keys) == 0 && ep.Season > 0 {
+	// None of the season's next ones to see: the seasons after it, not the
+	// end of the series.
+	if next, err := visible(); next != nil || err != nil {
+		return next, err
+	}
+	if ep.Season > 0 {
 		series := ep.Series()
 		infos, err := st.TitleInfos(ctx, []string{series.Key()}, today(), p.TextLanguage)
 		l.wantTexts(p, infos)
@@ -924,22 +941,19 @@ func (l Library) nextEpisode(ctx context.Context, p *store.Profile, ep store.Tit
 			return nil, err
 		}
 		for _, n := range seasons {
-			if n > ep.Season && len(keys) == 0 {
-				if err := add(n, -1); err != nil {
-					return nil, err
-				}
+			if n <= ep.Season {
+				continue
+			}
+			keys = keys[:0]
+			if err := add(n, -1); err != nil {
+				return nil, err
+			}
+			if next, err := visible(); next != nil || err != nil {
+				return next, err
 			}
 		}
 	}
-	if len(keys) == 0 {
-		return nil, nil
-	}
-	// The first the profile may see (one not out yet isn't shown).
-	sums, err := l.titleSummaries(ctx, p, keys)
-	if err != nil || len(sums) == 0 {
-		return nil, err
-	}
-	return &sums[0], nil
+	return nil, nil
 }
 
 // upNext is what playing a series plays for the profile: the episode it's

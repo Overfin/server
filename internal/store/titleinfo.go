@@ -831,6 +831,24 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 	return keys, nil
 }
 
+// NextEpisodeAfter is the key of the episode after key (an episode's) that
+// the profile hasn't watched, as Continue Watching picks it; "" when
+// there's none: what follows one the profile may not see.
+func (s *Store) NextEpisodeAfter(ctx context.Context, profileID, key, today string) (string, error) {
+	r, ok := ParseTitleKey(key)
+	if !ok || r.Kind != "episode" {
+		return "", nil
+	}
+	places := Places{}
+	if err := s.addPlaces(ctx, places, r); err != nil {
+		return "", err
+	}
+	if r, ok = places.Of(r); !ok {
+		return "", nil
+	}
+	return s.nextEpisode(ctx, profileID, r, today)
+}
+
 // nextEpisode is the key of the episode after w that the profile hasn't
 // watched, or "" when there's none.
 func (s *Store) nextEpisode(ctx context.Context, profileID string, w TitleRef, today string) (string, error) {
