@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/C0PT3R/reelmark"
+	"github.com/msfp-io/msfp-go/describe"
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/media"
@@ -603,6 +604,22 @@ func fromSheets(st *previews.Store, fp string, set previews.Set) []reelmark.Pict
 // ownInterval is how far apart Overfin's own pictures are.
 const ownInterval = 10_000
 
+// ownArguments are ffmpeg's for a file's own pictures, the file being
+// its descriptor 3; nil when the file isn't of a type ffmpeg is let
+// read.
+func ownArguments(file *os.File) []string {
+	head := make([]byte, describe.SniffSize)
+	n, _ := file.ReadAt(head, 0)
+	demuxer := describe.Demuxer(describe.Sniff(head[:n]))
+	if demuxer == "" {
+		return nil
+	}
+	return []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2",
+		"-skip_frame", "nokey", "-protocol_whitelist", "file", "-f", demuxer, "-i", "file:/proc/self/fd/3",
+		"-an", "-sn", "-dn", "-map", "0:v:0",
+		"-vf", "fps=1/10,scale=9:8:flags=area,format=gray", "-f", "rawvideo", "pipe:1"}
+}
+
 // ownPictures makes a file's pictures for reelmark without its previews:
 // ffmpeg decodes its key frames, one every 10 s, shrunk to 9 × 8 grey,
 // at the lowest priority; each is hashed as reelmark hashes, and the
@@ -615,9 +632,20 @@ func (k *Keeper) ownPictures(ctx context.Context, path, fp string) []reelmark.Pi
 	name := filepath.Join(dir, fp+".txt")
 	b, err := os.ReadFile(name)
 	if err != nil {
-		cmd := exec.CommandContext(ctx, k.FFmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2",
-			"-skip_frame", "nokey", "-i", path, "-an", "-sn", "-dn", "-map", "0:v:0",
-			"-vf", "fps=1/10,scale=9:8:flags=area,format=gray", "-f", "rawvideo", "pipe:1")
+		// The checked file itself, as its sniffed type only, with the
+		// file protocol only: a file that's really a concat list or a
+		// playlist can't make ffmpeg read another (as the previews).
+		file, err := os.Open(path)
+		if err != nil {
+			return nil
+		}
+		defer file.Close()
+		args := ownArguments(file)
+		if args == nil {
+			return nil
+		}
+		cmd := exec.CommandContext(ctx, k.FFmpeg, args...)
+		cmd.ExtraFiles = []*os.File{file}
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		cmd.WaitDelay = 2 * time.Second
