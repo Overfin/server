@@ -201,7 +201,7 @@ func mergeMarks(ctx context.Context, tx *sql.Tx, from string, args ...any) error
 				position_ms = max(position_ms, excluded.position_ms),
 				played = max(played, excluded.played),
 				play_count = max(play_count, excluded.play_count),
-				last_played_at = max(coalesce(last_played_at, 0), coalesce(excluded.last_played_at, 0)),
+				last_played_at = nullif(max(coalesce(last_played_at, 0), coalesce(excluded.last_played_at, 0)), 0),
 				favorite = max(favorite, excluded.favorite),
 				updated_at = max(updated_at, excluded.updated_at)`, m.new, m.profile, m.title); err != nil {
 			return err

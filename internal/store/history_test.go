@@ -117,3 +117,29 @@ func TestHistoryFilmCopies(t *testing.T) {
 		t.Fatalf("last copy gone: left %d", l)
 	}
 }
+
+// A favorite never played, merged with a copied history's favorite that
+// has no date either, stays undated: it isn't a line of History.
+func TestHistoryUndatedMerge(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	_, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	if err := s.SetFavorite(ctx, prof.ID, "movie/tmdb/5", "", true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MergePersonal(ctx, prof.ID, []Personal{{Title: "movie/tmdb/5", Favorite: true}}); err != nil {
+		t.Fatal(err)
+	}
+	var last any
+	if err := s.db.QueryRowContext(ctx, `SELECT last_played_at FROM profile_titles WHERE profile_id = ? AND title = 'movie/tmdb/5'`,
+		prof.ID).Scan(&last); err != nil || last != nil {
+		t.Errorf("last played: %v %v, want NULL", last, err)
+	}
+	// One written as 0 before isn't listed either.
+	if _, err := s.db.ExecContext(ctx, `UPDATE profile_titles SET last_played_at = 0 WHERE profile_id = ?`, prof.ID); err != nil {
+		t.Fatal(err)
+	}
+	if titles, err := s.History(ctx, prof.ID, 0, 10); err != nil || len(titles) != 0 {
+		t.Errorf("history: %v %v, want none", titles, err)
+	}
+}

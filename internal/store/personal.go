@@ -157,7 +157,7 @@ func (s *Store) MergePersonal(ctx context.Context, profileID string, states []Pe
 			position_ms = max(position_ms, excluded.position_ms),
 			played = max(played, excluded.played),
 			play_count = max(play_count, excluded.play_count),
-			last_played_at = max(coalesce(last_played_at, 0), coalesce(excluded.last_played_at, 0)),
+			last_played_at = nullif(max(coalesce(last_played_at, 0), coalesce(excluded.last_played_at, 0)), 0),
 			favorite = max(favorite, excluded.favorite),
 			updated_at = excluded.updated_at`)
 	if err != nil {
@@ -428,10 +428,11 @@ func (s *Store) ContinueWatching(ctx context.Context, profileID string, offset, 
 // the last played first: one line each, at its last play (only the last is
 // kept, so a title watched again moves up; one marked watched by hand
 // counts from then). Series and seasons aren't lines of their own; a
-// title without a date (a history copied without one) isn't listed.
+// title without a date (a history copied without one) isn't listed, nor
+// one that merges wrote 0 for (before they kept no date as none).
 func (s *Store) History(ctx context.Context, profileID string, offset, limit int) ([]string, error) {
 	return s.ids(ctx, `SELECT title FROM profile_titles
-		WHERE profile_id = ? AND last_played_at IS NOT NULL
+		WHERE profile_id = ? AND last_played_at > 0
 			AND (title LIKE 'movie/%' OR title GLOB 'series/*/*/e*' OR title GLOB 'series/*/*/s*/e*' OR title LIKE 'item/%')
 		ORDER BY last_played_at DESC, title LIMIT ? OFFSET ?`, profileID, limit, offset)
 }
