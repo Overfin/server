@@ -16,7 +16,7 @@ func TestInvisibleCharacters(t *testing.T) {
 	}
 	// What needs them keeps them: a Persian word's non-joiner, a family
 	// emoji's joiners, England's flag.
-	for _, s := range []string{"می‌خواهم", "\U0001F468‍\U0001F469‍\U0001F467", "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"} {
+	for _, s := range []string{"می\u200cخواهم", "\U0001F468\u200d\U0001F469\u200d\U0001F467", "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"} {
 		if out := Plain(s, 100); out != s {
 			t.Errorf("Plain(%q) = %q", s, out)
 		}
