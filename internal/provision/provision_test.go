@@ -146,3 +146,36 @@ func TestCreateGivesTemplate(t *testing.T) {
 		t.Errorf("template: %+v", acct.Template)
 	}
 }
+
+// A creation whose hook fails because the visitor left (its context
+// cancelled) is still undone: no account stays without what the hook
+// was to set (an invitation's limits, its end of access).
+func TestUndoAfterTheVisitorLeft(t *testing.T) {
+	p := setup(t, "")
+	id := identity.Identity{Subject: "guest"}
+	ctx, cancel := context.WithCancel(context.Background())
+	hooks := &Hooks{After: func(ctx context.Context, acct *store.Account, _ *store.Profile) error {
+		cancel()
+		return p.Store.SetAccountExpiry(ctx, acct.ID, time.Now().Add(24*time.Hour))
+	}}
+	if _, _, err := p.Ensure(ctx, id, hooks); err == nil {
+		t.Fatal("no error")
+	}
+	if acct, _, err := p.Find(context.Background(), id); err == nil {
+		t.Errorf("account %s stayed", acct.ID)
+	}
+}
+
+// A time before the bucket's last one (read before a lock was waited
+// for) takes nothing away.
+func TestBucketTimeBefore(t *testing.T) {
+	var b bucket
+	t0 := time.Now()
+	b.allow(t0.Add(4 * time.Minute))
+	if !b.allow(t0) {
+		t.Error("refused with tokens left")
+	}
+	if !b.last.Equal(t0.Add(4 * time.Minute)) {
+		t.Errorf("last moved back to %v", b.last)
+	}
+}

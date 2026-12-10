@@ -154,7 +154,7 @@ func (p *Provisioner) Create(ctx context.Context, id identity.Identity, hooks *H
 	}
 	if err := hooks.after(ctx, acct, owner); err != nil {
 		// Undone: the account goes; the person behind it stays.
-		if derr := p.Store.UndoAccount(ctx, acct.ID); derr != nil {
+		if derr := p.Store.UndoAccount(context.WithoutCancel(ctx), acct.ID); derr != nil {
 			p.Logger.Error("undoing an account failed", "account", p.logID(acct.ID), "err", derr)
 		}
 		return nil, nil, err
@@ -341,7 +341,7 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 	}
 	if err != nil {
 		// Undone: the account and what was copied go; the person stays.
-		if derr := p.Store.UndoAccount(ctx, acct.ID); derr != nil {
+		if derr := p.Store.UndoAccount(context.WithoutCancel(ctx), acct.ID); derr != nil {
 			p.Logger.Error("undoing an account failed", "account", p.logID(acct.ID), "err", derr)
 		}
 		return nil, nil, err
@@ -483,12 +483,21 @@ func (b *bucket) allow(now time.Time) bool {
 	if b.last.IsZero() {
 		b.tokens = burst
 	} else {
-		b.tokens = min(burst, b.tokens+now.Sub(b.last).Seconds()/interval.Seconds())
+		// A time before the last one (read before waiting on a lock)
+		// adds nothing, nor moves the last one back.
+		b.tokens = min(burst, b.tokens+max(now.Sub(b.last), 0).Seconds()/interval.Seconds())
 	}
-	b.last = now
+	b.last = later(b.last, now)
 	if b.tokens < 1 {
 		return false
 	}
 	b.tokens--
 	return true
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
