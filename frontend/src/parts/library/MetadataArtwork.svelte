@@ -4,7 +4,7 @@
 <script lang="ts">
   import { ask, toast } from '@overfin/ui';
   import { api } from '../../lib/api';
-  import { languageName } from '../../lib/format';
+  import { languageName, message } from '../../lib/format';
   import ImagePicker from './ImagePicker.svelte';
   import type { ImageType, Metadata, MetadataArtwork } from '../../lib/types-library';
 
@@ -37,7 +37,12 @@
   async function restore(a: MetadataArtwork, type: ImageType, label: string) {
     if (!(await ask(`${single ? 'Give' : `${where(a)}: give`} the ${label.toLowerCase()} back to TMDB's?`, { yes: 'Give back' }))) return;
     const language = a.images[type].edited === 'language' ? a.language : target(a);
-    await api('DELETE', `/admin/api/metadata/${meta.kind}/${meta.tmdb}/${type}/${encodeURIComponent(language)}`);
+    try {
+      await api('DELETE', `/admin/api/metadata/${meta.kind}/${meta.tmdb}/${type}/${encodeURIComponent(language)}`);
+    } catch (err) {
+      toast(message(err), true);
+      return;
+    }
     toast(`Back to TMDB's ${label.toLowerCase()}.`);
     await changed();
   }

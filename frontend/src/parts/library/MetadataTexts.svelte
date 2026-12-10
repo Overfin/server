@@ -3,7 +3,7 @@
 <script lang="ts">
   import { Badge, FormModal, RowActions, ask, toast } from '@overfin/ui';
   import { api } from '../../lib/api';
-  import { languageName } from '../../lib/format';
+  import { languageName, message } from '../../lib/format';
   import type { Metadata, MetadataText } from '../../lib/types-library';
 
   let { meta, changed }: { meta: Metadata; changed: () => Promise<void> } = $props();
@@ -44,10 +44,16 @@
 
   async function restore(x: MetadataText) {
     if (!(await ask(`Give ${languageName(x.language)} back TMDB's name and synopsis?`, { yes: 'Give back' }))) return;
-    if (x.nameEdited) await api('DELETE', `${base}/name/${x.language}`);
-    if (x.overviewEdited) await api('DELETE', `${base}/overview/${x.language}`);
-    toast('Back to TMDB\'s texts.');
-    await changed();
+    // Two calls: a failure says so, and what went through shows.
+    try {
+      if (x.nameEdited) await api('DELETE', `${base}/name/${x.language}`);
+      if (x.overviewEdited) await api('DELETE', `${base}/overview/${x.language}`);
+      toast('Back to TMDB\'s texts.');
+    } catch (err) {
+      toast(message(err), true);
+    } finally {
+      await changed();
+    }
   }
 </script>
 

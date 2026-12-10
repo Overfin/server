@@ -490,7 +490,12 @@
   }
 
   async function dismiss(p: Peer) {
-    await api('DELETE', `/admin/api/federation/peers/${p.id}/refused`);
+    try {
+      await api('DELETE', `/admin/api/federation/peers/${p.id}/refused`);
+    } catch (err) {
+      toast(message(err), true);
+      return;
+    }
     await load();
   }
 
