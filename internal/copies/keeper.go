@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"slices"
 	"strings"
@@ -465,18 +466,24 @@ func (k *Keeper) probe(ctx context.Context, libs files.Libraries, queue []versio
 			continue
 		}
 		pr, dir, err := k.read(ctx, libs, v)
-		if errors.Is(err, errChanged) || errors.Is(err, files.ErrUnreadable) {
+		if passing(err) {
 			continue // changed or gone meanwhile: the next pass
 		}
 		if err == nil {
-			err = k.keep(ctx, v, pr, dir)
+			if err := k.keep(ctx, v, pr, dir); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				// The database's failure, not the file's: no week's wait.
+				if !errors.Is(err, store.ErrNoItem) {
+					k.Logger.Warn("copy index: keeping a file's copy failed; tried again next pass", "item", v.f.ItemID, "err", err)
+				}
+				continue
+			}
 		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
-			}
-			if errors.Is(err, store.ErrNoItem) {
-				continue
 			}
 			failures++
 			k.Logger.Warn("copy index: reading a file failed; tried again in a week", "item", v.f.ItemID, "err", err)
@@ -649,6 +656,13 @@ func (k *Keeper) readFrames(ctx context.Context, libs files.Libraries, twins []v
 }
 
 var errChanged = errors.New("copies: the file changed since it was listed")
+
+// passing says a file's read failed for now only: changed or gone since
+// it was listed (renamed or removed before the probe opened it too), or
+// unreadable at the moment; read again next pass, not a week later.
+func passing(err error) bool {
+	return errors.Is(err, errChanged) || errors.Is(err, files.ErrUnreadable) || errors.Is(err, fs.ErrNotExist)
+}
 
 // read probes a version's file, checked again (files.Libraries.Open)
 // and unchanged since it was listed; dir is its folder, which the kept
