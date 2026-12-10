@@ -1480,13 +1480,6 @@ func (s *Store) SetAccountTemplate(ctx context.Context, accountID, templateID st
 	return oneRow(res, err)
 }
 
-// SetTemplateCategories limits a template's accounts' profiles to some
-// categories (nil: no limit).
-func (s *Store) SetTemplateCategories(ctx context.Context, id string, categories []string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE account_templates SET categories = ? WHERE id = ?`, jsonList(categories), id)
-	return oneRow(res, err)
-}
-
 // SetProfileCategories limits a profile to some categories (nil: no
 // limit), within its account.
 func (s *Store) SetProfileCategories(ctx context.Context, accountID, profileID string, categories []string) error {

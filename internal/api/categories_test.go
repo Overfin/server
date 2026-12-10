@@ -417,8 +417,16 @@ func TestLimitsInRecommendedAndSimilar(t *testing.T) {
 	if code, body := post(t, srv, "/api/v1/profiles/"+owner+"/activate", `{"pin":"1234"}`); code != 200 {
 		t.Fatalf("the owner again: %d %s", code, body)
 	}
-	if err := st.SetTemplateCategories(ctx, tmpl, []string{family.ID}); err != nil {
+	all, err := st.Templates(ctx)
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, tm := range all {
+		if tm.ID == tmpl {
+			if err := st.UpdateTemplate(ctx, tm.ID, tm.Name, tm.MaxStreams, tm.MaxProfiles, tm.ReserveStreams, []string{family.ID}); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	check("the owner, by the template", nil, []string{"Bluey film"})
 }
