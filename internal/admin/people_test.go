@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -27,6 +28,8 @@ type sent struct {
 	// setups are the setup links made, "subject send".
 	setups []string
 	noMail bool
+	// failing: sending fails with it.
+	failing error
 }
 
 func (l *sent) CanMail() bool { return !l.noMail }
@@ -45,6 +48,9 @@ func (l *sent) ReleaseInvitation(_ context.Context, subject string) error {
 }
 
 func (l *sent) SendInvitation(_ context.Context, to, link string) error {
+	if l.failing != nil {
+		return l.failing
+	}
 	l.links = append(l.links, to+" "+link)
 	return nil
 }
@@ -165,6 +171,18 @@ func TestPeople(t *testing.T) {
 	if code, _ := do("POST", "/admin/api/registration/send", map[string]any{"email": "ann@example.org", "link": "https://evil.example/x"}); code != 400 {
 		t.Errorf("not an invitation's link: %d", code)
 	}
+	// Its failures: one to say, said; another, Overfin's log says why.
+	made.failing = Problem("It didn't go through: the mailbox is full")
+	if code, out := do("POST", "/admin/api/registration/send", map[string]any{"email": "ann@example.org", "link": "https://media.example.org/invite/abc"}); code != 400 ||
+		out["detail"] != "It didn't go through: the mailbox is full" {
+		t.Errorf("a problem: %d %v", code, out)
+	}
+	made.failing = errors.New("emails: the template is broken")
+	if code, out := do("POST", "/admin/api/registration/send", map[string]any{"email": "ann@example.org", "link": "https://media.example.org/invite/abc"}); code != 500 ||
+		out["detail"] == "emails: the template is broken" {
+		t.Errorf("another failure: %d %v", code, out)
+	}
+	made.failing = nil
 	if code, out := do("PUT", "/admin/api/registration", map[string]any{"rules": map[string]any{"minLength": 9}}); code != 400 ||
 		out["detail"] != "The minimum length must be from 10 to 64 characters." {
 		t.Errorf("under 10: %d %v", code, out)

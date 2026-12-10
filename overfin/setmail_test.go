@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/overfin/server/internal/admin"
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/emails"
 	"github.com/overfin/server/internal/seal"
@@ -239,7 +241,8 @@ func TestOnlyOwnLinksAndCodesEmailed(t *testing.T) {
 	}
 	for _, link := range []string{"https://evil.example.net/invite/x", "https://media.example.org/signin", "https://media.example.org.evil.net/invite/x",
 		"http://media.example.org/invite/x", "https://media.example.org/invite"} {
-		if err := g.SendInvitation(ctx, "a@example.org", link); err == nil || !strings.Contains(err.Error(), "isn't one of this site's") {
+		var shown admin.Problem
+		if err := g.SendInvitation(ctx, "a@example.org", link); !errors.As(err, &shown) || !strings.Contains(string(shown), "isn't one of this site's") {
 			t.Errorf("%s: %v", link, err)
 		}
 	}

@@ -431,13 +431,14 @@ func (g *gateway) CanMail() bool {
 
 // SendInvitation emails an invitation's link, in the default language.
 func (g *gateway) SendInvitation(ctx context.Context, to, link string) error {
+	// Said to the panel as admin.Problem, which it shows as is.
 	s := g.sh.mail.Load()
 	if s == nil {
-		return problem("Email is off: set it up first.")
+		return admin.Problem("Email is off: set it up first.")
 	}
 	// Only this site's invitations go out from its address.
 	if site := strings.TrimSuffix(siteURL(g.cfg), "/"); site == "" || !strings.HasPrefix(link, site+"/invite/") {
-		return problem("That isn't one of this site's invitation links.")
+		return admin.Problem("That isn't one of this site's invitation links.")
 	}
 	_, lang, _, _ := g.sh.db.Languages(ctx)
 	msg, err := g.sh.emails.Write(ctx, "invite", lang, emails.Vars{Link: link})
@@ -445,7 +446,7 @@ func (g *gateway) SendInvitation(ctx context.Context, to, link string) error {
 		return err
 	}
 	if err := s.SendMessage(ctx, to, msg); err != nil {
-		return problemf("It didn't go through: %s", mail.Detail(err))
+		return admin.Problem("It didn't go through: " + mail.Detail(err))
 	}
 	return nil
 }

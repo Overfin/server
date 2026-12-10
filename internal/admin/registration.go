@@ -113,7 +113,7 @@ func (p *Panel) sendInvitation(w http.ResponseWriter, r *http.Request, _ *sessio
 			invalid(w, string(plain))
 			return
 		}
-		invalid(w, err.Error())
+		p.fail(w, "sending an invitation", err)
 		return
 	}
 	p.Logger.Info("an invitation was sent by email from the control panel")
