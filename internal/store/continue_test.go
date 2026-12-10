@@ -53,4 +53,11 @@ func TestContinueWatching(t *testing.T) {
 	if got, _ := s.ContinueWatching(ctx, prof.ID, 1, 1); !slices.Equal(got, []string{id(2)}) {
 		t.Errorf("second page = %v", got)
 	}
+	// A paired server's title, with no copy here, in the middle: no item
+	// without an ID. And M played from a paired server stays M, here.
+	s.RecordPlay(ctx, prof.ID, "movie/tmdb/99", "", 60_000, false, now)
+	s.RecordPlay(ctx, prof.ID, key(id(7)), "", 90_000, false, now.Add(-30*time.Second))
+	if got, _ := s.ContinueWatching(ctx, prof.ID, 0, 10); !slices.Equal(got, []string{id(7), id(2), id(6)}) {
+		t.Errorf("with a paired server's titles: %q", got)
+	}
 }

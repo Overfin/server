@@ -258,21 +258,23 @@ func (s *Store) AllPersonal(ctx context.Context, profileID string) ([]Personal, 
 
 // RecordPlay records where a profile is in a title: at positionMs, or
 // finished (watched once more: its position goes back to the start).
+// itemID is "" for a title played without a copy here (a paired server's):
+// the item it was last seen as here stays, as with SetPlayed.
 func (s *Store) RecordPlay(ctx context.Context, profileID, title, itemID string, positionMs int64, finished bool, at time.Time) error {
 	title = s.CurrentKey(ctx, title)
 	if finished {
 		_, err := s.db.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
 			played, play_count, last_played_at, updated_at) VALUES (?, ?, ?, 0, 1, 1, ?, ?)
-			ON CONFLICT (profile_id, title) DO UPDATE SET item_id = excluded.item_id, position_ms = 0, played = 1,
+			ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), position_ms = 0, played = 1,
 				play_count = play_count + 1, last_played_at = excluded.last_played_at, updated_at = excluded.updated_at`,
-			profileID, title, itemID, at.Unix(), at.Unix())
+			profileID, title, nullString(itemID), at.Unix(), at.Unix())
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
 		last_played_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT (profile_id, title) DO UPDATE SET item_id = excluded.item_id, position_ms = excluded.position_ms,
+		ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), position_ms = excluded.position_ms,
 			last_played_at = excluded.last_played_at, updated_at = excluded.updated_at`,
-		profileID, title, itemID, positionMs, at.Unix(), at.Unix())
+		profileID, title, nullString(itemID), positionMs, at.Unix(), at.Unix())
 	return err
 }
 
