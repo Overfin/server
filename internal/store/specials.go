@@ -203,19 +203,3 @@ func (s *Store) SpecialsWithoutEnglish(ctx context.Context) ([]string, error) {
 	}
 	return out, rows.Err()
 }
-
-// SetEnglishNames keeps a series' specials' names in English, by number.
-func (s *Store) SetEnglishNames(ctx context.Context, series string, names map[int]string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for n, name := range names {
-		if _, err := tx.ExecContext(ctx, `UPDATE catalog_episodes SET name_en = ? WHERE series = ? AND season = 0 AND episode = ?`,
-			nullString(name), series, n); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}

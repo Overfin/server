@@ -497,17 +497,19 @@ func (a *Titles) keepSeason(ctx context.Context, series int, season *tmdb.Season
 	var english map[int]string
 	if n == 0 && len(season.Episodes) > 0 {
 		if src, ok := a.Source().(interface {
-			EnglishNames(ctx context.Context, seriesID, season int) (map[int]string, error)
+			EnglishNamesByID(ctx context.Context, seriesID, season int) (map[int]string, error)
 		}); ok {
 			var err error
-			if english, err = src.EnglishNames(ctx, series, 0); err != nil {
+			if english, err = src.EnglishNamesByID(ctx, series, 0); err != nil {
 				a.Logger.Warn("catalog: specials' English names", "series", series, "err", err)
 			}
 		}
 	}
 	for _, e := range season.Episodes {
 		ep := storeEpisode(e)
-		ep.NameEn = english[e.Number]
+		// By TMDB's ID: an order of the series' own (arranged) numbers its
+		// specials otherwise than TMDB's season 0 does.
+		ep.NameEn = english[e.ID]
 		kept.Episodes = append(kept.Episodes, ep)
 		images[sk+"/e"+strconv.Itoa(e.Number)] = map[string]string{"still": e.Still}
 	}
@@ -609,7 +611,7 @@ func (a *Titles) FetchTextless(ctx context.Context, t store.ArtworkTarget) error
 // follow at once.
 func (a *Titles) specialNames(ctx context.Context, src TitleSource) error {
 	english, ok := src.(interface {
-		EnglishNames(ctx context.Context, seriesID, season int) (map[int]string, error)
+		EnglishNamesByID(ctx context.Context, seriesID, season int) (map[int]string, error)
 	})
 	if !ok {
 		return nil
@@ -634,7 +636,7 @@ func (a *Titles) specialNames(ctx context.Context, src TitleSource) error {
 		if recent || err != nil {
 			continue
 		}
-		names, err := english.EnglishNames(ctx, n, 0)
+		names, err := english.EnglishNamesByID(ctx, n, 0)
 		if err != nil {
 			a.Logger.Warn("catalog: specials' English names", "series", id, "err", err)
 			continue
@@ -642,7 +644,7 @@ func (a *Titles) specialNames(ctx context.Context, src TitleSource) error {
 		if len(names) == 0 {
 			continue // the server's language is English, or TMDB has none
 		}
-		if err := a.Store.SetEnglishNames(ctx, id, names); err != nil {
+		if err := a.Store.SetSeasonEnglishNames(ctx, id, 0, names); err != nil {
 			return err
 		}
 		found++

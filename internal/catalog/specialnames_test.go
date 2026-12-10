@@ -12,6 +12,7 @@ import (
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/store/storetest"
+	"github.com/overfin/server/internal/tmdb"
 )
 
 // englishTitles is fakeTitles that also gives specials' English names,
@@ -21,9 +22,9 @@ type englishTitles struct {
 	asked int
 }
 
-func (f *englishTitles) EnglishNames(_ context.Context, series, season int) (map[int]string, error) {
+func (f *englishTitles) EnglishNamesByID(_ context.Context, series, season int) (map[int]string, error) {
 	f.asked++
-	return map[int]string{1: "Behind the Walls", 2: "The Old Ball and Chain", 3: "Free"}, nil
+	return map[int]string{501: "Behind the Walls", 502: "The Old Ball and Chain", 503: "Free"}, nil
 }
 
 // A specials season kept without its English names, with a file of the
@@ -68,5 +69,63 @@ func TestSpecialNamesCatchUp(t *testing.T) {
 	// Found: not asked again.
 	if err := k.specialNames(ctx, src); err != nil || src.asked != 1 {
 		t.Fatalf("asked again: %d %v", src.asked, err)
+	}
+}
+
+// orderedSpecials is a series shown in an order of its own whose specials
+// group holds only TMDB's third special, numbered 1 there.
+type orderedSpecials struct {
+	orderedTitles
+}
+
+func (o *orderedSpecials) Title(ctx context.Context, kind string, id int) (*tmdb.Full, error) {
+	f, err := o.orderedTitles.Title(ctx, kind, id)
+	if err != nil {
+		return nil, err
+	}
+	f.Seasons = append([]tmdb.Season{{Number: 0, Name: "Specials", EpisodeCount: 3}}, f.Seasons...)
+	return f, nil
+}
+
+func (o *orderedSpecials) ArrangedOrder(_ context.Context, _ int, id string) (*tmdb.ArrangedSeasons, error) {
+	return &tmdb.ArrangedSeasons{Name: "Production", Seasons: map[int]*tmdb.SeasonFull{
+		0: {Number: 0, Name: "Specials", Episodes: []tmdb.Episode{{ID: 503, Number: 1, Name: "Libre"}}},
+		1: {Number: 1, Name: "Season 1", Episodes: []tmdb.Episode{{ID: 101, Number: 1, Name: "Un"}}},
+	}}, nil
+}
+
+func (o *orderedSpecials) EnglishNamesByID(_ context.Context, series, season int) (map[int]string, error) {
+	return map[int]string{501: "Behind the Walls", 502: "The Old Ball and Chain", 503: "Free"}, nil
+}
+
+// In an order of the series' own, a special keeps its own English name,
+// not that of TMDB's special of the same number.
+func TestArrangedSpecialsEnglishNames(t *testing.T) {
+	ctx := context.Background()
+	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
+	st, err := store.Open(ctx, storetest.Path(t), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	id := func(n int) string { return strings.Repeat("0", 31) + string(rune('a'+n)) }
+	one := 1
+	if err := st.PutCatalog(ctx, []store.CatalogItem{
+		{ID: id(1), Kind: "series", Name: "GoT", SortName: "got", TMDB: "1399"},
+		{ID: id(2), Kind: "episode", Name: "E", SortName: "e", SeriesID: id(1), SeasonNumber: &one, EpisodeNumber: &one},
+	}, 1); err != nil {
+		t.Fatal(err)
+	}
+	src := &orderedSpecials{}
+	k := NewTitles(func() TitleSource { return src }, st, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Hour, 0)
+	if err := k.ChooseOrder(ctx, 1399, "abc"); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	eps, _, err := st.MatchSeasonOf(ctx, "1399", 0)
+	if err != nil || len(eps) != 1 || eps[0].ID != 503 || eps[0].NameEn != "Free" {
+		t.Fatalf("specials kept: %+v %v", eps, err)
 	}
 }
