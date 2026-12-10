@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/overfin/server/internal/mediatest"
 )
 
 // Overfin's own pictures read the file it holds open as its sniffed type
@@ -45,5 +47,20 @@ func TestOwnPicturesReadOnlyTheFile(t *testing.T) {
 	defer l.Close()
 	if p := k.ownPictures(context.Background(), path(l), "1b-0123456789abcdef0123456789abcdef"); p != nil {
 		t.Errorf("pictures of the descriptor a concat list names: %d", len(p))
+	}
+}
+
+// A film whose cover picture ffmpeg lists before its picture gets
+// pictures of the film, not of the cover.
+func TestOwnPicturesSkipTheCover(t *testing.T) {
+	video := mediatest.CoverFirst(t, t.TempDir(), 30)
+	f, err := os.Open(video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	k := &Keeper{FFmpeg: "ffmpeg", CacheDir: t.TempDir()}
+	if p := k.ownPictures(context.Background(), fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), f.Fd()), "1a-0123456789abcdef0123456789abcdef"); len(p) < 3 {
+		t.Errorf("pictures: %d", len(p))
 	}
 }

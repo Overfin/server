@@ -121,7 +121,7 @@ func (m Maker) frames(ctx context.Context, file *os.File, dir string, f Format, 
 	args = append(args, hw...)
 	// The key frames' darkness is printed to standard output; its branch
 	// ends in a null output.
-	graph := fmt.Sprintf("[0:v:0]split[p][d];[p]fps=1000/%d,scale=%d:-2[t];"+
+	graph := fmt.Sprintf("[0:V:0]split[p][d];[p]fps=1000/%d,scale=%d:-2[t];"+
 		"[d]%s,metadata=mode=print:key=lavfi.blackframe.pblack:file='pipe\\:1'[k]", f.IntervalMs, f.Width, reelmark.KeyFrameFilter)
 	args = append(args, "-skip_frame", "nokey", "-protocol_whitelist", "file", "-f", demuxer, "-i", "file:/proc/self/fd/3",
 		"-filter_complex", graph, "-map", "[t]", "-q:v", "4", filepath.Join(dir, "%06d.jpg"),

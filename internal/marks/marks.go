@@ -616,7 +616,7 @@ func ownArguments(file *os.File) []string {
 	}
 	return []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2",
 		"-skip_frame", "nokey", "-protocol_whitelist", "file", "-f", demuxer, "-i", "file:/proc/self/fd/3",
-		"-an", "-sn", "-dn", "-map", "0:v:0",
+		"-an", "-sn", "-dn", "-map", "0:V:0",
 		"-vf", "fps=1/10,scale=9:8:flags=area,format=gray", "-f", "rawvideo", "pipe:1"}
 }
 

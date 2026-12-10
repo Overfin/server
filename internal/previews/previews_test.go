@@ -19,6 +19,7 @@ import (
 	"github.com/C0PT3R/reelmark"
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/media"
+	"github.com/overfin/server/internal/mediatest"
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
 )
@@ -324,5 +325,21 @@ func TestKeeperRetriesFailedPass(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("pass %d never came", i+1)
 		}
+	}
+}
+
+// A film whose cover picture ffmpeg lists before its picture gets
+// previews of the film, not of the cover.
+func TestMakeSkipsTheCover(t *testing.T) {
+	dir := t.TempDir()
+	video := mediatest.CoverFirst(t, dir, 25)
+	s, _ := NewStore(filepath.Join(dir, "store"))
+	m := Maker{FFmpeg: "ffmpeg", Busy: func() bool { return false }, Every: 50 * time.Millisecond}
+	set, err := m.Make(context.Background(), s, "1a-0123456789abcdef0123456789abcdef", open(t, video), Format{Width: 160, Columns: 2, Rows: 2, IntervalMs: 5000, Quality: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.Height != 90 || set.Count < 5 {
+		t.Errorf("set: %+v", set)
 	}
 }
