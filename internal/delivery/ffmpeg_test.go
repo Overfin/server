@@ -761,3 +761,26 @@ func TestFFmpegMakerRemuxCloseKeyframes(t *testing.T) {
 	}
 	length("6.ts")
 }
+
+// A remux whose playlist MSFP would refuse (a segment over 60 s, too many
+// segments) is refused before ffmpeg runs, as a delivery the player steps
+// down from.
+func TestFFmpegMakerRemuxRefusedPlaylist(t *testing.T) {
+	m, o := ffmpegSetup(t)
+	o.Video = &VideoOrder{Copy: true}
+	m.Keyframes = func(context.Context, string) ([]int64, bool, error) { return []int64{0, 2000}, true, nil }
+	o.Copy.Facts.DurationMs = 90_000
+	_, err := m.Start(context.Background(), o)
+	refusedWith(t, err, 409, "keyframes-too-far")
+	many := make([]int64, wire.MaxPlaylistURIs)
+	for i := range many {
+		many[i] = int64(i) * 10
+	}
+	m.Keyframes = func(context.Context, string) ([]int64, bool, error) { return many, true, nil }
+	o.Copy.Facts.DurationMs = int64(len(many)) * 10
+	_, err = m.Start(context.Background(), o)
+	refusedWith(t, err, 409, "too-many-keyframes")
+	if entries, _ := os.ReadDir(m.Dir); len(entries) != 0 {
+		t.Errorf("made: %d folders", len(entries))
+	}
+}

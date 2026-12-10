@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/msfp-io/msfp-go/describe"
+	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/subtitles"
@@ -171,6 +172,13 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 		if len(starts) == 0 {
 			file.Close()
 			return nil, refused("no-keyframes")
+		}
+		// Its playlist must be one MSFP takes (a segment of 60 s at most,
+		// 50,000 at most): refused before ffmpeg runs, the player steps
+		// down to a transcode, whose segments are SegmentSeconds.
+		if why := segmentsRefused(starts, float64(c.Facts.DurationMs)/1000); why != "" {
+			file.Close()
+			return nil, refused(why)
 		}
 	} else {
 		for t := int64(0); t < c.Facts.DurationMs; t += SegmentSeconds * 1000 {
@@ -414,6 +422,25 @@ func newDeliveryID() string {
 	b := make([]byte, 16)
 	rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// segmentsRefused says why a remux's segments, cut at its keyframes,
+// make a playlist MSFP refuses (wire.FilterPlaylist): one longer than its
+// target duration's limit, or too many; "" when none.
+func segmentsRefused(starts []float64, end float64) string {
+	if len(starts)+1 > wire.MaxPlaylistURIs { // and the init segment
+		return "too-many-keyframes"
+	}
+	for i, s := range starts {
+		next := end
+		if i+1 < len(starts) {
+			next = starts[i+1]
+		}
+		if int(next-s+0.999) > wire.MaxTargetDuration {
+			return "keyframes-too-far"
+		}
+	}
+	return ""
 }
 
 // playlist is a delivery's media playlist, complete: each segment from
