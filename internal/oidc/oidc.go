@@ -104,13 +104,19 @@ func (p *Provider) doJSON(req *http.Request, out any) error {
 		return upstream.Plain(err)
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusUnauthorized {
+	// The token endpoint's refusals (RFC 6749 5.2: 400, or 401 for the
+	// client) carry an error code: invalid_grant (the user logged out, was
+	// disabled), invalid_client, unauthorized_client (Overfin's client
+	// revoked or changed) and the rest. Each is the provider answering no,
+	// not out of reach: no grace. Anything else (a 403 from a proxy in
+	// front of it, a 5xx) is an outage.
+	if req.Method == http.MethodPost && (res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusUnauthorized) {
 		var e struct {
 			Error string `json:"error"`
 		}
 		_ = json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&e)
-		if e.Error == "invalid_grant" {
-			return ErrRevoked
+		if e.Error != "" {
+			return fmt.Errorf("%w (%s)", ErrRevoked, e.Error)
 		}
 	}
 	if res.StatusCode != http.StatusOK {
