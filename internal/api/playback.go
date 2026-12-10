@@ -135,20 +135,21 @@ func (pb Playback) end(s *playback.Stream, reason, by string) {
 	}
 }
 
-// replacedBy ends old, which s (started at startMs) replaces. Of the same
-// title, where s starts is where the profile was: a switch of track,
-// quality or delivery just past the watched mark, before old's next
-// report, still counts it watched (s, starting past the mark, counts as a
-// restart). Never backwards: a play from the start keeps old's place.
-func (pb Playback) replacedBy(old, s *playback.Stream, startMs int64) {
+// replacedBy ends old, which s replaces. Of the same title, the two count
+// as one playback: s, starting past the watched mark (a switch of track,
+// quality or delivery just past it, before old's next report), would
+// count as a restart, and old, ended at its last report below the mark,
+// isn't watched either. So s starts where old did, unless old, ended past
+// the mark, counts itself. Ended first, old's place can't move meanwhile.
+func (pb Playback) replacedBy(old, s *playback.Stream) {
 	same := old.ItemID != "" && old.ItemID == s.ItemID
 	if old.Remote != nil && s.Remote != nil {
 		same = old.Remote.PeerID == s.Remote.PeerID && old.Remote.Key == s.Remote.Key
 	}
-	if snap := pb.Tickets.Snapshot(old); same && startMs*10_000 > snap.PositionTicks {
-		pb.Tickets.Progress(old, startMs*10_000, snap.Paused, time.Now())
-	}
 	pb.end(old, "replaced", "")
+	if watched, ok := watchedMs(old); same && ok {
+		pb.Tickets.Inherit(s, old, watched*10_000)
+	}
 }
 
 // stopped ends a playback just removed for reason (as Tickets.Remove has

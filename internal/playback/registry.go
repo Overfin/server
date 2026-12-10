@@ -593,6 +593,17 @@ func (t *Tickets) Progress(s *Stream, positionTicks int64, paused bool, now time
 	return true
 }
 
+// Inherit makes s, which replaced the ended from, start where from did,
+// unless from ended at or past belowTicks (its title's watched mark): the
+// two count as one playback, watched once.
+func (t *Tickets) Inherit(s, from *Stream, belowTicks int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if from.positionTicks < belowTicks {
+		s.earliestTicks = min(s.earliestTicks, from.earliestTicks)
+	}
+}
+
 // Current reports whether s is still live, not ended.
 func (t *Tickets) Current(s *Stream) bool {
 	t.mu.Lock()

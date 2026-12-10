@@ -36,16 +36,11 @@ func (pb Playback) record(ctx context.Context, s *playback.Stream, positionMs in
 	if strings.HasPrefix(s.ProfileID, playback.PeerPrefix) {
 		return
 	}
-	duration := s.DurationMs()
-	if duration <= 0 {
+	watched, ok := watchedMs(s)
+	if !ok {
 		return
 	}
-	// Watched from the copy's final credits when they're known (MSFP: its
-	// last outro), else past watchedFrom of its length.
-	watched := int64(float64(duration) * watchedFrom)
-	if c := s.CreditsMs; c > 0 && c < duration {
-		watched = c
-	}
+	duration := s.DurationMs()
 	finished := false
 	switch {
 	case float64(positionMs)/float64(duration) < resumeFrom && positionMs < watched:
@@ -98,6 +93,21 @@ func (pb Playback) record(ctx context.Context, s *playback.Stream, positionMs in
 	if err != nil {
 		pb.Logger.Error("recording where a profile is in a title failed", "playback", s.ID, "err", err)
 	}
+}
+
+// watchedMs is where a playback's title counts as watched: from the copy's
+// final credits when they're known (MSFP: its last outro), else past
+// watchedFrom of its length; false without a length.
+func watchedMs(s *playback.Stream) (int64, bool) {
+	duration := s.DurationMs()
+	if duration <= 0 {
+		return 0, false
+	}
+	watched := int64(float64(duration) * watchedFrom)
+	if c := s.CreditsMs; c > 0 && c < duration {
+		watched = c
+	}
+	return watched, true
 }
 
 // userState is what the profile did with a title, as the API gives it.

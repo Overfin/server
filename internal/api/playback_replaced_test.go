@@ -65,41 +65,52 @@ func replacedWait(t *testing.T, st *store.Store, prof, film string, cond func(st
 	return p
 }
 
-// A switch (audio, quality, fallback) just past the watched mark, before
-// the old playback's next report: the two count as one, watched once.
-func TestReplacedPastTheMarkWatched(t *testing.T) {
+// A play replacing another of the same title: the two count as one
+// playback, watched once (watched from 90%).
+func TestReplacedCountsOnce(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		startMs int64
-		played  bool
-		count   int
+		name         string
+		oldAt, start int64   // the old one's last report; the new one's start
+		reports      []int64 // the new one's, before it plays to the end
+		toEnd        bool
+		played       bool
+		count        int
+		resume       int64
 	}{
-		{"past the mark", 92_000, true, 1},
-		{"from the start", 0, false, 0},
+		// A switch just past the mark, before the old one's next report.
+		{name: "switch past the mark", oldAt: 89_000, start: 92_000, toEnd: true, played: true, count: 1},
+		// A renewal starting where the buffer ends, ahead of the viewer:
+		// not watched yet, then once.
+		{name: "renewal ahead", oldAt: 88_000, start: 92_000, reports: []int64{88_500}, resume: 88_500},
+		{name: "renewal ahead, to the end", oldAt: 88_000, start: 92_000, reports: []int64{88_500}, toEnd: true, played: true, count: 1},
+		// The old one past the mark counts itself; the new one not again.
+		{name: "old past the mark", oldAt: 95_000, start: 95_000, toEnd: true, played: true, count: 1},
+		// From the start: the old one's place kept.
+		{name: "from the start", oldAt: 89_000, start: 0, resume: 89_000},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pb, st, acct, prof, film := replacedSetup(t)
 			now := time.Now()
 			old := replacedStream(acct, prof, film, 0)
 			pb.Tickets.Add(old, 0, now)
-			pb.Tickets.Progress(old, 89_000*10_000, false, now) // its last report: 89% (watched from 90%)
+			pb.Tickets.Progress(old, tc.oldAt*10_000, false, now)
 			nw := replacedStream(acct, prof, film, 1)
-			pb.Tickets.Add(nw, tc.startMs*10_000, now)
-			pb.replacedBy(old, nw, tc.startMs)
+			pb.Tickets.Add(nw, tc.start*10_000, now)
+			pb.replacedBy(old, nw)
 			replacedWait(t, st, prof, film, func(p store.Personal) bool { return p.Played || p.PositionMs > 0 })
-			if tc.played {
-				// The new one plays to the end: counted already, not twice.
+			for _, at := range tc.reports {
+				pb.Tickets.Progress(nw, at*10_000, false, now)
+				pb.progressed(context.Background(), nw, at)
+			}
+			if tc.toEnd {
 				pb.Tickets.Progress(nw, 100_000*10_000, false, now)
 				pb.end(nw, "stopped", "")
 			}
 			time.Sleep(300 * time.Millisecond)
 			states, _ := st.PersonalStates(context.Background(), prof, []string{film})
 			got := states[film]
-			if got.Played != tc.played || got.PlayCount != tc.count {
-				t.Errorf("%+v, want played %v, count %d", got, tc.played, tc.count)
-			}
-			if !tc.played && got.PositionMs != 89_000 {
-				t.Errorf("a play from the start moved the old one's place: %d ms", got.PositionMs)
+			if got.Played != tc.played || got.PlayCount != tc.count || got.PositionMs != tc.resume {
+				t.Errorf("%+v, want played %v, count %d, resume at %d", got, tc.played, tc.count, tc.resume)
 			}
 		})
 	}
