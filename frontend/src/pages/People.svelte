@@ -168,7 +168,9 @@
     </div>
     <aside class="detail" aria-label="The account" bind:this={detail}>
       {#if current}
-        {#key current}
+        <!-- By the account, not its copy: a reload (a setup link made, news
+             heard) keeps the detail and its open window as they are. -->
+        {#key current.id}
           <AccountDetail account={current} {templates} {people} reload={(id) => load(id)} />
         {/key}
       {:else}
