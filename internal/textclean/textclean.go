@@ -97,14 +97,36 @@ func startsTag(rest string) bool {
 	return unicode.IsLetter(r) || r == '/' || r == '!' || r == '?'
 }
 
-// dropInvisible removes direction controls and invalid UTF-8.
+// dropInvisible removes direction controls, characters that show nothing
+// (so "ad\u200Bmin" can't pass for "admin") and invalid UTF-8. The
+// joiners (U+200C, U+200D) stay: Persian, Indic scripts and emoji need
+// them; and tag characters within a flag (U+1F3F4 then tags: England's).
 func dropInvisible(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r == utf8.RuneError || isBidiControl(r) {
-			return -1
+	var b strings.Builder
+	flag := false
+	for _, r := range s {
+		tag := r >= 0xE0000 && r <= 0xE007F
+		switch {
+		case tag && flag:
+		case r == utf8.RuneError, isBidiControl(r), isHidden(r), tag:
+			continue
 		}
-		return r
-	}, s)
+		flag = r == 0x1F3F4 || (flag && tag)
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// isHidden reports the characters that show nothing and join nothing:
+// zero-width space, word joiner and invisible operators, byte order mark,
+// soft hyphen, Mongolian vowel separator.
+func isHidden(r rune) bool {
+	switch {
+	case r == 0x200B, r == 0xFEFF, r == 0x00AD, r == 0x180E,
+		r >= 0x2060 && r <= 0x2064:
+		return true
+	}
+	return false
 }
 
 // isBidiControl reports the invisible characters that change text direction
