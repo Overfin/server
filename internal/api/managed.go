@@ -1296,9 +1296,18 @@ func (l *windowLimiter) allow(key string, now time.Time) bool {
 	e, ok := l.keys[key]
 	if !ok {
 		if len(l.keys) >= limiterKeys {
-			oldest := l.order.Front()
-			l.order.Remove(oldest)
-			delete(l.keys, oldest.Value.(*limited).key)
+			// Full: the quietest key goes, unless it's at its cap (a key
+			// blocked stays blocked, however many others come); one at
+			// its cap only when all are.
+			drop := l.order.Front()
+			for e := drop; e != nil; e = e.Next() {
+				if !l.capped(e.Value.(*limited), now) {
+					drop = e
+					break
+				}
+			}
+			l.order.Remove(drop)
+			delete(l.keys, drop.Value.(*limited).key)
 		}
 		e = l.order.PushBack(&limited{key: key})
 		l.keys[key] = e
@@ -1317,6 +1326,17 @@ func (l *windowLimiter) allow(key string, now time.Time) bool {
 	k.events = append(kept, now)
 	l.order.MoveToBack(e)
 	return true
+}
+
+// capped says whether k's events within the window are at the limit.
+func (l *windowLimiter) capped(k *limited, now time.Time) bool {
+	n := 0
+	for _, t := range k.events {
+		if now.Sub(t) < l.window {
+			n++
+		}
+	}
+	return n >= l.max
 }
 
 // allows says whether key has room for one more event, without counting

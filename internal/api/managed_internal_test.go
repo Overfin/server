@@ -162,3 +162,28 @@ func TestKnownDeviceNotLockedOut(t *testing.T) {
 		t.Error("the known browser's own tries aren't limited")
 	}
 }
+
+// An email at its cap stays refused for its window, however many other
+// emails come meanwhile (the limiter full, the quietest key not at its
+// cap goes).
+func TestLimiterKeepsCappedKeys(t *testing.T) {
+	l := &windowLimiter{max: passwordTriesAll, window: 15 * time.Minute}
+	now := time.Now()
+	for range passwordTriesAll {
+		l.allow("victim@example.org", now)
+	}
+	if l.allow("victim@example.org", now) {
+		t.Fatal("cap not reached")
+	}
+	for i := range limiterKeys {
+		if !l.allow(fmt.Sprintf("filler%d@example.org", i), now.Add(time.Second)) {
+			t.Fatalf("filler %d refused", i)
+		}
+	}
+	if l.allow("victim@example.org", now.Add(2*time.Second)) {
+		t.Error("the email's cap was forgotten, within its window")
+	}
+	if len(l.keys) > limiterKeys || l.order.Len() != len(l.keys) {
+		t.Errorf("%d keys kept (%d in order), cap %d", len(l.keys), l.order.Len(), limiterKeys)
+	}
+}
