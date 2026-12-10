@@ -153,14 +153,14 @@ type built struct {
 	playback api.Playback
 	// library is what the site's routes see titles through.
 	library api.Library
+	// apply makes what's shared follow this configuration (the email
+	// server, the artwork prefetch, federation's discovery and address):
+	// called once the build is taken, so a refused one changes nothing.
+	apply func()
 }
 
 func build(cfg *config.Config, sh *shared) (*built, error) {
 	logger, db, k := sh.logger, sh.db, sh.keys
-	if cfg.Mail.Enabled() {
-		sh.mail.Store(senderFor(cfg.Mail, cfg.Secrets.MailPassword, sh.db))
-		sh.mailInFile = true
-	}
 	var ids *identity.Resolver
 	switch cfg.Identity.Mode {
 	case "oidc", "managed":
@@ -223,7 +223,6 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		Interests: func(ctx context.Context) ([]store.ProfileTitle, error) { return interests(ctx, sh) }}
 	// The gateway's prefetch of new titles' artwork (backend only).
 	prefetch := http.HandlerFunc(lib.PrefetchArtwork)
-	prefetchArtwork.Store(&prefetch)
 	// Discovery, with TMDB.
 	var disc *api.Discovery
 	if sh.source() != nil {
@@ -279,7 +278,13 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	sets = append(sets, signIn...)
 	// Federation: its routes answer paired servers only, and a server using
 	// a live code; with neither, everything is a plain 404.
-	if eng := sh.federation(cfg); eng != nil {
+	// The engine running (its settings follow at apply), or the first
+	// start's.
+	eng := sh.fed.engine.Load()
+	if eng == nil {
+		eng = sh.federation(cfg)
+	}
+	if eng != nil {
 		sets = append(sets, fedRoutes{engine: eng})
 	}
 	sets = append(sets, lib, pb, api.Stream{Playback: pb})
@@ -308,6 +313,14 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 		return nil, err
 	}
 	b.handler = discoveryFirst(&sh.fed, cfg.Federation.Discovery, h)
+	b.apply = func() {
+		if cfg.Mail.Enabled() {
+			sh.mail.Store(senderFor(cfg.Mail, cfg.Secrets.MailPassword, sh.db))
+			sh.mailInFile = true
+		}
+		prefetchArtwork.Store(&prefetch)
+		sh.federation(cfg)
+	}
 	return b, nil
 }
 
@@ -409,6 +422,7 @@ func newGateway(path string, cfg *config.Config, sh *shared) (*gateway, error) {
 		return nil, err
 	}
 	g := &gateway{path: path, sh: sh, cfg: cfg}
+	b.apply()
 	g.current.Store(b)
 	return g, nil
 }
@@ -571,6 +585,7 @@ func (g *gateway) reload(getenv func(string) string) error {
 	if err != nil {
 		return err
 	}
+	b.apply()
 	g.current.Store(b)
 	g.cfg = cfg
 	return nil
@@ -877,6 +892,7 @@ func (g *gateway) SetTMDBToken(ctx context.Context, token string) (string, error
 		g.sh.tmdb = old
 		return "", err
 	}
+	b.apply()
 	g.current.Store(b)
 	if g.sh.titles != nil {
 		g.sh.titles.Wake()
@@ -922,6 +938,7 @@ func (g *gateway) SetFeatures(ctx context.Context, f config.Features) error {
 	if err := g.sh.db.SetFeatures(ctx, raw); err != nil {
 		return err
 	}
+	b.apply()
 	g.current.Store(b)
 	g.cfg = cfg
 	return nil
