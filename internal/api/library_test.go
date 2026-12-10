@@ -604,7 +604,9 @@ func TestRandomPagesCoverEverythingOnce(t *testing.T) {
 		}
 		next := p.NextCursor
 		p = page{}
-		get(t, srv, "/api/v1/titles?kind=movie&sort=random&limit=3&cursor="+url.QueryEscape(next), &p)
+		// The seed the first page chose, sent with its cursor, as the
+		// SDK's pages() does: the same pages.
+		get(t, srv, "/api/v1/titles?kind=movie&sort=random&limit=3&seed="+firstSeed+"&cursor="+url.QueryEscape(next), &p)
 		if p.Seed != firstSeed {
 			t.Fatalf("seed changed between pages: %q then %q", firstSeed, p.Seed)
 		}
