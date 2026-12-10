@@ -393,7 +393,10 @@ func (a *Titles) fetch(ctx context.Context, src TitleSource, t store.ArtworkTarg
 	if len(seasons) == 0 {
 		return out, nil
 	}
-	got, err := orderSeasons(ctx, a.Store, src, id, nil)
+	got, gone, err := orderSeasons(ctx, a.Store, src, id, nil)
+	if gone && err == nil {
+		return out, a.pause(ctx) // kept as they are (orderSeasons)
+	}
 	arranged := got != nil
 	if arranged && err == nil {
 		// Which episode each file is stays TMDB's own order.
@@ -455,7 +458,7 @@ func (a *Titles) page(ctx context.Context, src TitleSource, kind string, id int,
 	}
 	// A series in another order lists that order's seasons.
 	if kind == "series" {
-		ordered, err := orderSeasons(ctx, a.Store, src, id, full)
+		ordered, _, err := orderSeasons(ctx, a.Store, src, id, full)
 		if err != nil {
 			return nil, err
 		}
@@ -501,9 +504,9 @@ func (a *Titles) page(ctx context.Context, src TitleSource, kind string, id int,
 // season reads and keeps one of a series' seasons with its episodes, and
 // adds their images to images.
 func (a *Titles) season(ctx context.Context, src TitleSource, series, n int, images map[string]map[string]string) error {
-	ordered, err := orderSeasons(ctx, a.Store, src, series, nil)
-	if err != nil {
-		return err
+	ordered, gone, err := orderSeasons(ctx, a.Store, src, series, nil)
+	if err != nil || gone {
+		return err // gone: kept as they are (orderSeasons)
 	}
 	if ordered != nil {
 		if se := ordered[n]; se != nil {

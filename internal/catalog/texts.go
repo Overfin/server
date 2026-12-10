@@ -167,11 +167,12 @@ func (x *Texts) fetch(ctx context.Context, w want) error {
 		det.Seasons = append(det.Seasons, store.SeasonInfo{Number: se.Number, Name: se.Name})
 	}
 	var ordered map[int]*tmdb.SeasonFull
+	gone := false
 	if w.kind == "series" {
-		if ordered, err = orderSeasons(ctx, x.Store, src, id, full); err != nil {
+		if ordered, gone, err = orderSeasons(ctx, x.Store, src, id, full); err != nil {
 			return err
 		}
-		if ordered != nil {
+		if ordered != nil && !gone {
 			det.Seasons = seasonInfos(ordered)
 		}
 	}
@@ -184,7 +185,11 @@ func (x *Texts) fetch(ctx context.Context, w want) error {
 		numbers = append(numbers, se.Number)
 	}
 	var got map[int]*tmdb.SeasonFull
-	if ordered != nil {
+	if gone {
+		// The order gone, what's kept is the default language's: no
+		// season's texts in this one.
+		numbers = nil
+	} else if ordered != nil {
 		got, numbers = ordered, slices.Sorted(maps.Keys(ordered))
 	} else if len(numbers) > 0 {
 		if err := x.pause(ctx); err != nil {

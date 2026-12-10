@@ -28,22 +28,25 @@ var plainSeasonName = regexp.MustCompile(`(?i)^\s*(season|saison|temporada|staff
 
 // orderSeasons reads the seasons of the order chosen for a series; nil when
 // it has TMDB's own. full is the series' page, when it's read already. An
-// order gone from TMDB (they're its users') leaves what's kept as it is.
-func orderSeasons(ctx context.Context, st *store.Store, src TitleSource, series int, full *tmdb.Full) (map[int]*tmdb.SeasonFull, error) {
+// order gone from TMDB (they're its users') leaves what's kept as it is:
+// those seasons, with gone, not to be written back as read now (their
+// date would keep them past Kept), nor as another language's.
+func orderSeasons(ctx context.Context, st *store.Store, src TitleSource, series int, full *tmdb.Full) (seasons map[int]*tmdb.SeasonFull, gone bool, err error) {
 	id := strconv.Itoa(series)
 	group, _, err := st.SeriesOrder(ctx, id)
 	if err != nil || group == "" {
-		return nil, err
+		return nil, false, err
 	}
 	source, ok := src.(OrderSource)
 	if !ok {
-		return nil, nil
+		return nil, false, nil
 	}
-	seasons, err := arranged(ctx, source, src, series, group, full)
+	seasons, err = arranged(ctx, source, src, series, group, full)
 	if errors.Is(err, tmdb.ErrNotFound) {
-		return keptSeasons(ctx, st, id)
+		seasons, err = keptSeasons(ctx, st, id)
+		return seasons, true, err
 	}
-	return seasons, err
+	return seasons, false, err
 }
 
 // keptSeasons are a series' seasons as they're kept.
