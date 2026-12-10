@@ -71,6 +71,13 @@ func batchable(target string) (*url.URL, bool) {
 		!strings.HasPrefix(u.Path, "/api/v1/") || path.Clean(u.Path) != u.Path || u.Path == "/api/v1/batch" {
 		return nil, false
 	}
+	// What the gateway refuses in a path (rule 124), which a batch's
+	// targets, in its body, never pass: an escaped slash or backslash, a
+	// backslash, a control character.
+	if e := strings.ToLower(u.EscapedPath()); strings.Contains(e, "%2f") || strings.Contains(e, "%5c") ||
+		strings.ContainsFunc(u.Path, func(c rune) bool { return c == '\\' || c < 0x20 || c == 0x7f }) {
+		return nil, false
+	}
 	for _, p := range notBatched {
 		if strings.HasPrefix(u.Path, p) {
 			return nil, false
