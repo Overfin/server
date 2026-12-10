@@ -27,6 +27,12 @@ func hidden(root, path string, d fs.DirEntry) bool {
 	return path != root && strings.HasPrefix(d.Name(), ".")
 }
 
+// checkedText are the kinds of text file checked: the code, the site's
+// with it, scripts, templates and configuration.
+var checkedText = map[string]bool{".go": true, ".sql": true, ".md": true, ".yaml": true, ".yml": true, ".toml": true,
+	".js": true, ".ts": true, ".svelte": true, ".html": true, ".css": true, ".json": true, ".sh": true, ".txt": true,
+	".service": true, ".svg": true, ".example": true}
+
 func TestNoInvisibleCharactersInSource(t *testing.T) {
 	root := filepath.Join("..", "..")
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -35,12 +41,11 @@ func TestNoInvisibleCharactersInSource(t *testing.T) {
 		}
 		// Vendored third-party files are checked against their published
 		// hashes instead.
-		if d.IsDir() && (hidden(root, path, d) || d.Name() == "node_modules" || d.Name() == "vendor") {
+		// .github's workflows are source too.
+		if d.IsDir() && (hidden(root, path, d) && d.Name() != ".github" || d.Name() == "node_modules" || d.Name() == "vendor") {
 			return filepath.SkipDir
 		}
-		if d.IsDir() || !(strings.HasSuffix(path, ".go") || strings.HasSuffix(path, ".sql") ||
-			strings.HasSuffix(path, ".md") || strings.HasSuffix(path, ".yaml") || strings.HasSuffix(path, ".toml") ||
-			strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".html") || strings.HasSuffix(path, ".css")) {
+		if d.IsDir() || !checkedText[filepath.Ext(path)] {
 			return nil
 		}
 		b, err := os.ReadFile(path)
