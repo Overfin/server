@@ -847,6 +847,16 @@ func (g *gateway) SetTMDBToken(ctx context.Context, token string) (string, error
 	old := g.sh.tmdb
 	g.sh.tmdb = client
 	b, err := build(g.cfg, g.sh)
+	// Removing it: TMDB's data goes first, so a failure there leaves the
+	// token in use and kept (and the panel's Remove, to try again); the
+	// keepers can't fetch meanwhile, waiting for the lock held here.
+	if err == nil && client == nil {
+		if err = g.forgetTMDB(ctx); err != nil {
+			g.sh.tmdb = old
+			g.sh.logger.Error("TMDB's data couldn't all be removed, so its token stays", "err", err)
+			return "", admin.Problem("Not all of TMDB's data kept so far could be removed, so the token stays: try again (the log says why).")
+		}
+	}
 	if err == nil {
 		err = g.sh.db.SetTMDBToken(ctx, token)
 	}
@@ -854,15 +864,7 @@ func (g *gateway) SetTMDBToken(ctx context.Context, token string) (string, error
 		g.sh.tmdb = old
 		return "", err
 	}
-	// The database has the new token (or none) now: what runs follows it,
-	// whatever comes next.
 	g.current.Store(b)
-	if client == nil {
-		if err := g.forgetTMDB(ctx); err != nil {
-			g.sh.logger.Error("TMDB's data couldn't all be removed with its token", "err", err)
-			return "", admin.Problem("The token is removed, but not all of TMDB's data kept so far: remove it again to finish (the log says why).")
-		}
-	}
 	if g.sh.titles != nil {
 		g.sh.titles.Wake()
 	}

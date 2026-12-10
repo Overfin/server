@@ -278,9 +278,9 @@ func TestSetTMDBToken(t *testing.T) {
 		t.Error("TMDB's data kept after removing the token")
 	}
 
-	// TMDB's kept artwork that can't be removed: the token goes all the
-	// same, in the database and in what runs, and removing it again
-	// finishes.
+	// TMDB's kept artwork that can't be removed: the token stays, in the
+	// database and in what runs (the panel's Remove with it), and removing
+	// it again once it can finishes.
 	if _, err := g.SetTMDBToken(ctx, token); err != nil {
 		t.Fatal(err)
 	}
@@ -292,15 +292,21 @@ func TestSetTMDBToken(t *testing.T) {
 	if _, err := g.SetTMDBToken(ctx, ""); err == nil {
 		t.Error("artwork not removed, and no word of it")
 	}
-	if _, ok, _ := db.TMDBToken(ctx); ok {
-		t.Error("the token still kept")
+	if _, ok, _ := db.TMDBToken(ctx); !ok {
+		t.Error("the token forgotten, its data not")
 	}
-	if set, _ := g.TMDBToken(); set || g.tmdbSource() != nil {
-		t.Error("the database has no token, but TMDB is still used")
+	if set, _ := g.TMDBToken(); !set || g.tmdbSource() == nil {
+		t.Error("the database keeps the token, but TMDB isn't used")
 	}
 	os.Chmod(art, 0o700)
 	if _, err := g.SetTMDBToken(ctx, ""); err != nil {
 		t.Errorf("removing again: %v", err)
+	}
+	if _, ok, _ := db.TMDBToken(ctx); ok {
+		t.Error("removed again, still kept")
+	}
+	if set, _ := g.TMDBToken(); set {
+		t.Error("removed again, still used")
 	}
 }
 
