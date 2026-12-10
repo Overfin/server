@@ -198,6 +198,13 @@ func (a *Auth) currentSlid(ctx context.Context, token string) (*store.Login, boo
 		a.Logger.Error("re-checking a login: the provider's new ID token doesn't check out; refusing it", "err", err)
 		return nil, false
 	case err != nil:
+		// The provider answered with a new refresh token, its keys out of
+		// reach: the old token is spent, the new one is kept.
+		if got != nil && got.RefreshToken != "" && got.RefreshToken != l.RefreshToken {
+			if serr := a.Store.SetLoginRefreshToken(ctx, l.ID, got.RefreshToken); serr != nil {
+				a.Logger.Error("keeping a login's new refresh token failed", "err", serr)
+			}
+		}
 		if time.Since(l.Checked) < outageGrace {
 			a.Logger.Warn("re-checking a login failed; still accepting it for now", "err", err)
 			a.failed.Store(l.ID, time.Now())

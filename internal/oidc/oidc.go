@@ -288,6 +288,11 @@ func (p *Provider) Exchange(ctx context.Context, code, verifier, nonce string) (
 // returned login carries the refresh token to use next time, and the
 // current groups when the provider sent a new ID token: none if it doesn't
 // list any. Groups stay nil only without an ID token, when nothing is known.
+//
+// When the provider answered but its signing keys couldn't be read to
+// check the new ID token, the error comes with a login all the same,
+// holding only the refresh token to use next time: a provider that
+// rotates them has spent the old one.
 func (p *Provider) Refresh(ctx context.Context, refreshToken, subject string) (*Login, error) {
 	m, err := p.discover(ctx)
 	if err != nil {
@@ -315,7 +320,7 @@ func (p *Provider) Refresh(ctx context.Context, refreshToken, subject string) (*
 		got, err := p.verify(ctx, m, tok.IDToken, "")
 		if err != nil {
 			if errors.Is(err, errKeys) {
-				return nil, err
+				return &Login{Subject: subject, RefreshToken: login.RefreshToken}, err
 			}
 			return nil, fmt.Errorf("%w: %w", ErrUnverified, err)
 		}

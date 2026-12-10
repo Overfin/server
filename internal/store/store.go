@@ -1015,6 +1015,14 @@ func (s *Store) LoginChecked(ctx context.Context, id string, groups []string, re
 	return oneRow(res, err)
 }
 
+// SetLoginRefreshToken keeps a login's new refresh token (the provider
+// rotated it) without counting it checked.
+func (s *Store) SetLoginRefreshToken(ctx context.Context, id, refreshToken string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE logins SET refresh_token = ? WHERE id = ?`,
+		s.box.Seal([]byte(refreshToken), "login refresh token "+id), id)
+	return oneRow(res, err)
+}
+
 // LoginCheckedUnconfirmed records a re-check that couldn't confirm the
 // login's groups: they stay as they are, and the login ends within atMost
 // at the latest, however often it's checked.
