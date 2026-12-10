@@ -69,8 +69,10 @@ func writeKept(file string, data []byte) error {
 // until its next pass (TMDB unreachable, say).
 const maxFailures = 10
 
-// keepFailedFor is how long an image Keep failed on is left.
-const keepFailedFor = time.Hour
+// keepFailedFor is how long an image Keep failed on is left: past the
+// next pass, which starts an hour after one ends (LibraryArtwork, Every),
+// so those that always fail are left at the next and the rest is reached.
+const keepFailedFor = 3 * time.Hour
 
 // Keep makes sure each image in wanted (type and path; Kind and TMDBID
 // unused; those without a path skipped) has its original kept: those
