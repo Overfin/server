@@ -3,6 +3,7 @@ package catalog
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"slices"
@@ -81,5 +82,35 @@ func TestListsCrossing(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", list, got, want)
 		}
+	}
+}
+
+// trendingFails: TMDB fails on the trending list, always.
+type trendingFails struct{ listSource }
+
+func (s *trendingFails) Discover(ctx context.Context, list, kind string, page int) (*tmdb.Page, error) {
+	if list == "trending" {
+		s.discovered[list]++
+		return nil, errors.New("tmdb: answered 500")
+	}
+	return s.listSource.Discover(ctx, list, kind, page)
+}
+
+// One list TMDB always fails on doesn't keep the others from being read.
+func TestListFailingKeepsTheOthers(t *testing.T) {
+	ctx := context.Background()
+	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
+	st, err := store.Open(ctx, storetest.Path(t), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	src := &trendingFails{listSource{discovered: map[string]int{}}}
+	l := NewLists(func() tmdb.Source { return src }, st, slog.New(slog.DiscardHandler), time.Hour, 1)
+	if err := l.Refresh(ctx); err == nil {
+		t.Error("no error, trending failing")
+	}
+	if src.discovered["popular"] != 2 || src.discovered["upcoming"] != 2 {
+		t.Errorf("read: %v", src.discovered)
 	}
 }

@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -81,14 +82,18 @@ func (l *Lists) Refresh(ctx context.Context) error {
 	if s == nil {
 		return nil
 	}
+	// One list TMDB fails on doesn't keep the others from being read.
+	var errs []error
 	for _, list := range tmdb.Lists {
 		for _, kind := range []string{"movie", "series"} {
-			if err := l.read(ctx, s, list, kind); err != nil {
+			err := l.read(ctx, s, list, kind)
+			if errors.Is(err, tmdb.ErrUnauthorized) || ctx.Err() != nil {
 				return err
 			}
+			errs = append(errs, err)
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (l *Lists) read(ctx context.Context, s tmdb.Source, list, kind string) error {
