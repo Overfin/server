@@ -77,11 +77,37 @@ func inAny(table string, cats []*CategoryFilter) (string, []any) {
 	for _, c := range cats {
 		own, a := c.itemIn(table)
 		ser, b := c.itemIn("ser")
+		// Excepting a category by TMDB's data (genres, tags, languages)
+		// can't be told before the title's page is fetched (a just-added
+		// one): hidden until it is (rule 42), as with hidden tags.
+		if c.exceptsByDetails() {
+			own, ser = "("+own+" AND "+detailsKnown(table)+")", "("+ser+" AND "+detailsKnown("ser")+")"
+		}
 		conds = append(conds, `(CASE WHEN `+table+`.kind IN ('movie', 'series') THEN `+own+`
 			ELSE EXISTS (SELECT 1 FROM catalog_items ser WHERE ser.id = `+table+`.series_id AND `+ser+`) END)`)
 		args = append(append(args, a...), b...)
 	}
 	return "(" + strings.Join(conds, " OR ") + ")", args
+}
+
+// exceptsByDetails says whether the filter excepts a category by TMDB's
+// data of a title.
+func (f *CategoryFilter) exceptsByDetails() bool {
+	for _, x := range f.Except {
+		if len(x.Genres) > 0 || len(x.Tags) > 0 || len(x.Languages) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// detailsKnown is SQL saying TMDB's data of the film or series row named
+// table is known: its page fetched, or asked and nothing kept; or it has
+// no TMDB ID to know it by.
+func detailsKnown(table string) string {
+	return `(` + table + `.tmdb IS NULL
+		OR EXISTS (SELECT 1 FROM catalog_titles t WHERE t.kind = ` + table + `.kind AND t.tmdb = ` + table + `.tmdb AND t.details_at IS NOT NULL)
+		OR EXISTS (SELECT 1 FROM artwork_fetched f WHERE f.key = ` + table + `.kind || '/tmdb/' || ` + table + `.tmdb))`
 }
 
 // AccessOf returns what a profile may see, or nil when it may see
