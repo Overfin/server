@@ -27,6 +27,9 @@ type ValuationFacts struct {
 	// Requests are what accounts wished for: films and seasons on
 	// wishlists, and those that arrived lately, unwatched (wishFacts).
 	Requests []AccountTitle
+	// Arrived are the arrivals among Requests, each its profile's: one its
+	// profile can't see counts no more than a wish it can't see.
+	Arrived []WishArrival
 	// Interests are what profiles keep for later (the watchlist): films,
 	// series, seasons, episodes.
 	Interests []ProfileTitle
@@ -602,6 +605,7 @@ func (s *Store) wishFacts(ctx context.Context, f *ValuationFacts, now time.Time,
 	for _, a := range arrived {
 		if !watched(a.ProfileID, a.Title) {
 			f.Requests = append(f.Requests, AccountTitle{a.AccountID, a.Title})
+			f.Arrived = append(f.Arrived, a)
 		}
 	}
 	return nil

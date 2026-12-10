@@ -67,7 +67,8 @@ func (p *Panel) measuredFacts(ctx context.Context) (*valuation.Measured, *store.
 
 // uncountHiddenWishes takes out of the facts' requests the wishes their
 // profiles can no longer see (made kids or limited since): kept on their
-// wishlists, they wait, and count for nothing meanwhile.
+// wishlists, they wait, and count for nothing meanwhile; and the same once
+// such a title arrived (someone else's wish, or the operator's).
 func (p *Panel) uncountHiddenWishes(ctx context.Context, f *store.ValuationFacts) error {
 	if p.VisibleWishes == nil {
 		return nil
@@ -75,6 +76,9 @@ func (p *Panel) uncountHiddenWishes(ctx context.Context, f *store.ValuationFacts
 	every, err := p.Store.EveryWish(ctx)
 	if err != nil {
 		return err
+	}
+	for _, a := range f.Arrived {
+		every = append(every, store.Wish{AccountID: a.AccountID, ProfileID: a.ProfileID, Title: a.Title})
 	}
 	visible, err := p.VisibleWishes(ctx, every)
 	if err != nil {
