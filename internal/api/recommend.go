@@ -121,7 +121,14 @@ func (l Library) recommend(ctx context.Context, p *store.Profile, recent bool, n
 		}
 	}
 	if recent {
-		slices.SortFunc(keys, func(x, y string) int { return facts[y].Latest.Compare(facts[x].Latest) })
+		// Ties (titles added in the same second) by key: the pool's cut
+		// is the same on every page, read again for each.
+		slices.SortFunc(keys, func(x, y string) int {
+			if c := facts[y].Latest.Compare(facts[x].Latest); c != 0 {
+				return c
+			}
+			return compareStrings(x, y)
+		})
 		keys = keys[:min(len(keys), recentPool)]
 	}
 	tastes, err := st.AccountTastes(ctx, p.AccountID)
