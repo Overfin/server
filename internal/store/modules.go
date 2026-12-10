@@ -227,11 +227,14 @@ type Forgetter interface {
 func (s *Store) SetForgetter(f Forgetter) { s.forget = f }
 
 // forgotten tells the forgetter, if any, that profiles (and an account)
-// are gone.
+// are gone. The core's deletion is committed: the request ending now (its
+// client gone) must not stop the modules' (rules 66, 89).
 func (s *Store) forgotten(ctx context.Context, profileIDs []string, accountID string) {
 	if s.forget == nil {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
 	if len(profileIDs) > 0 {
 		s.forget.ForgetProfiles(ctx, profileIDs)
 	}
