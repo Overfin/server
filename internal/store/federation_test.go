@@ -668,3 +668,22 @@ func TestForgottenKeyRoundTrip(t *testing.T) {
 		return nil
 	})
 }
+
+// A series a paired server keyed by TheTVDB, then by TMDB, is still held
+// after the reading that sends the new key.
+func TestPeerTitleRekeyed(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	p, _ := s.AddPeer(ctx, bytes.Repeat([]byte{4}, 32), "https://a.example.org", "A", nil)
+	if err := s.SetPeerTitles(ctx, p.ID, []PeerTitle{{Key: "series/tvdb/81189", Kind: "series", Library: "x", IDs: map[string]string{"tmdb": "1396"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPeerTitles(ctx, p.ID, []PeerTitle{{Key: "series/tmdb/1396", Kind: "series", Library: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	var peerKey *string
+	s.db.QueryRowContext(ctx, `SELECT count(*), max(peer_key) FROM peer_titles WHERE peer_id = ? AND title_key = 'series/tmdb/1396'`, p.ID).Scan(&n, &peerKey)
+	if n != 1 || peerKey != nil {
+		t.Fatalf("re-keyed series: %d rows, their key %v", n, peerKey)
+	}
+}

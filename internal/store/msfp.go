@@ -489,7 +489,9 @@ func (t *msfpTx) peerKeyOf(peer string, v *msfp.VideoTitle) (string, error) {
 // copies with it (MSFP video section 3.2), its kind from its key. When
 // each arrived is kept for "recently added": a title is new from the day
 // this server first saw it, the first reading's titles counting as old
-// (what the paired server held already isn't new here).
+// (what the paired server held already isn't new here). Two of its keys
+// for the same title in one reading keep the first; a title it keys
+// otherwise since a reading before takes its new key.
 func (t *msfpTx) PutPeerTitles(peer string, reading int64, titles []msfp.Title) error {
 	if len(titles) == 0 {
 		return nil
@@ -498,8 +500,8 @@ func (t *msfpTx) PutPeerTitles(peer string, reading int64, titles []msfp.Title) 
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (peer_id, title_key) DO UPDATE SET kind = excluded.kind, library_id = excluded.library_id,
 			audio = excluded.audio, subtitles = excluded.subtitles, with_keys = excluded.with_keys, ids = excluded.ids,
-			copies = excluded.copies, seen = max(seen, excluded.seen)
-		WHERE peer_titles.peer_key IS excluded.peer_key`)
+			copies = excluded.copies, seen = max(seen, excluded.seen), peer_key = excluded.peer_key
+		WHERE peer_titles.peer_key IS excluded.peer_key OR peer_titles.seen < excluded.seen`)
 	if err != nil {
 		return err
 	}
