@@ -139,7 +139,7 @@ func (a *Auth) Register(r *routes.Registrar) error {
 func (a *Auth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c, err := cookie.Get(r, LoginCookie); err == nil && len(c.Value) <= 64 {
-			if l, slid := a.currentSlid(r.Context(), c.Value); l != nil {
+			if l, slid := a.current(r.Context(), c.Value); l != nil {
 				if slid {
 					// The cookie slides with the login: else the browser drops
 					// it LoginLifetime after the sign-in however it's used.
@@ -153,16 +153,10 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 }
 
 // current returns the login for a cookie value, confirming it again with
-// the provider when the last check is older than Recheck. It returns nil
-// when there is no valid login.
-func (a *Auth) current(ctx context.Context, token string) *store.Login {
-	l, _ := a.currentSlid(ctx, token)
-	return l
-}
-
-// currentSlid is current, and whether the login's lifetime slid: it was
-// confirmed again now.
-func (a *Auth) currentSlid(ctx context.Context, token string) (*store.Login, bool) {
+// the provider when the last check is older than Recheck, and whether its
+// lifetime slid (confirmed again now). It returns nil when there is no
+// valid login.
+func (a *Auth) current(ctx context.Context, token string) (*store.Login, bool) {
 	l, err := a.Store.LoginByToken(ctx, token)
 	if err != nil {
 		return nil, false

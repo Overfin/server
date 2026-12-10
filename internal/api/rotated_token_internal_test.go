@@ -63,10 +63,10 @@ func TestRecheckKeepsARotatedToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if auth().current(ctx, token) == nil {
+	if l, _ := auth().current(ctx, token); l == nil {
 		t.Fatal("refused, the keys out of reach")
 	}
-	if l := auth().current(ctx, token); l == nil {
+	if l, _ := auth().current(ctx, token); l == nil {
 		t.Error("ended at the next re-check: the rotated token was lost")
 	}
 }

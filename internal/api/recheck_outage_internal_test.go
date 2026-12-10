@@ -47,7 +47,7 @@ func TestRecheckRevokedAndOutage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if auth(srv.URL).current(ctx, revoked) != nil {
+	if l, _ := auth(srv.URL).current(ctx, revoked); l != nil {
 		t.Error("a revoked grant accepted")
 	}
 	if _, err := st.LoginByToken(ctx, revoked); err == nil {
@@ -59,7 +59,7 @@ func TestRecheckRevokedAndOutage(t *testing.T) {
 	goneURL := gone.URL
 	gone.Close()
 	_, outage, _ := st.CreateLogin(ctx, "sub", nil, "rt", time.Hour)
-	if l := auth(goneURL).current(ctx, outage); l == nil || l.Subject != "sub" {
+	if l, _ := auth(goneURL).current(ctx, outage); l == nil || l.Subject != "sub" {
 		t.Errorf("checked within the hour, the provider out of reach: %+v", l)
 	}
 	if _, err := st.LoginByToken(ctx, outage); err != nil {

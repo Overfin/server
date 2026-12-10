@@ -64,7 +64,7 @@ func TestRecheckGroups(t *testing.T) {
 			var after *store.Login
 			var first time.Time
 			for i := range 2 {
-				if a.current(ctx, token) == nil {
+				if l, _ := a.current(ctx, token); l == nil {
 					t.Fatal("login refused")
 				}
 				if after, err = st.LoginByToken(ctx, token); err != nil {
@@ -146,7 +146,7 @@ func TestRecheckUnverified(t *testing.T) {
 	}
 	a := &Auth{Store: st, Logger: slog.New(slog.DiscardHandler), LoginLifetime: time.Hour, NeedGroups: true,
 		Provider: &oidc.Provider{Issuer: srv.URL, ClientID: "overfin", ClientSecret: "s", GroupsClaim: "groups", HTTP: srv.Client()}}
-	if a.current(ctx, token) != nil {
+	if l, _ := a.current(ctx, token); l != nil {
 		t.Error("accepted on a token that doesn't check out")
 	}
 }

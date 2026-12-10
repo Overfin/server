@@ -65,7 +65,7 @@ func TestOutageRecheckOnce(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Errorf("%d requests: %d token calls, the last answered after %v; want one", n, calls.Load(), time.Since(start))
 	}
-	if a.current(ctx, tok) == nil {
+	if l, _ := a.current(ctx, tok); l == nil {
 		t.Error("the login refused within the outage grace")
 	}
 }
