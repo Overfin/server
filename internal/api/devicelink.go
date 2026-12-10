@@ -101,14 +101,16 @@ func (m *Managed) deviceStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code, secret := newDeviceCode(), randomToken()
-	if err := m.Store.CreateDeviceCode(r.Context(), code, secret, deviceName(r.UserAgent()), time.Now().Add(deviceCodeFor)); err != nil {
-		m.fail(w, r, err)
-		return
-	}
 	// The code in the address's fragment: it never reaches a server's logs.
+	// Its picture first: an address too long for one (a long Host) leaves
+	// no code behind.
 	address := m.siteAddress(r) + linkPagePath
 	pic, err := qr.Encode(address + "#" + code)
 	if err != nil {
+		m.fail(w, r, err)
+		return
+	}
+	if err := m.Store.CreateDeviceCode(r.Context(), code, secret, deviceName(r.UserAgent()), time.Now().Add(deviceCodeFor)); err != nil {
 		m.fail(w, r, err)
 		return
 	}
