@@ -324,12 +324,16 @@ if (setup && $('setup')) {
 
 // On the screen: a code and its QR code, then asking every few seconds
 // whether someone confirmed it.
-let asking;
+// showing counts the presses (and Back): an earlier press, its code
+// arriving late, starts no second asking that nothing could stop.
+let asking, showing = 0;
 async function showCode() {
   clearInterval(asking);
+  const mine = ++showing;
   $('error').textContent = '';
   try {
     const got = await checked('/api/v1/device/start', {});
+    if (mine !== showing) return;
     $('device-address').textContent = got.address;
     $('device-code').textContent = got.code;
     const qr = $('device-qr');
@@ -359,6 +363,7 @@ async function showCode() {
           body: JSON.stringify({ return: page.return }),
         });
         const answer = await res.json();
+        if (mine !== showing) return; // asked before Back, or before a new code
         if (answer.next) {
           clearInterval(asking);
           go(answer.next);
@@ -375,7 +380,7 @@ async function showCode() {
       }
     }, 3000);
   } catch (err) {
-    $('error').textContent = err.message;
+    if (mine === showing) $('error').textContent = err.message;
   }
 }
 on('device-start', 'click', showCode);
@@ -383,6 +388,7 @@ on('device-again', 'click', showCode);
 // Back to the password: the code stops being asked about.
 on('device-back', 'click', () => {
   clearInterval(asking);
+  showing++;
   const title = $('signin-title');
   title.textContent = title.dataset.title !== undefined ? title.dataset.title : title.textContent;
   title.classList.remove('centered');
