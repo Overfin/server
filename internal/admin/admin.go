@@ -559,8 +559,11 @@ func (p *Panel) signedIn(h func(http.ResponseWriter, *http.Request, *session)) h
 		}
 		// How long the session has left, as of now, for the panel to sign
 		// itself out when it's over instead of finding out on a save.
+		// A request in the background didn't move lastSeen: what's left
+		// counts from the last one that did.
 		p.mu.Lock()
-		left := min(idleFor, s.expires.Sub(p.clock()))
+		now := p.clock()
+		left := min(idleFor-now.Sub(s.lastSeen), s.expires.Sub(now))
 		p.mu.Unlock()
 		w.Header().Set("Overfin-Session-Left", strconv.Itoa(max(0, int(left.Seconds()))))
 		h(w, r, s)

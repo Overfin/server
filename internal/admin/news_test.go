@@ -56,8 +56,13 @@ func TestBackgroundKeepsNoSession(t *testing.T) {
 	bg := map[string]string{backgroundHeader: "1"}
 	for i := 0; i < 4; i++ {
 		step(10 * time.Minute)
-		if rec := b.do("GET", "/admin/api/news", "", bg); i < 2 && rec.Code != 200 {
+		rec := b.do("GET", "/admin/api/news", "", bg)
+		if i < 2 && rec.Code != 200 {
 			t.Fatalf("background ask %d: %d", i, rec.Code)
+		}
+		// What's left counts from the last ask by someone, not this one.
+		if left, _ := strconv.Atoi(rec.Header().Get("Overfin-Session-Left")); i < 2 && (left > 1800-600*(i+1) || left < 1800-600*(i+1)-5) {
+			t.Errorf("background ask %d: %d s left", i, left)
 		}
 	}
 	if rec := b.do("GET", "/admin/api/news", "", nil); rec.Code != http.StatusUnauthorized {
