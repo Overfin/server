@@ -269,6 +269,12 @@ func (k *Keeper) keyframes(ctx context.Context, libs files.Libraries, listed []v
 		if err != nil {
 			continue // unreadable now: the next pass
 		}
+		// Replaced since it was listed (an upgrade during a long pass):
+		// its keyframes aren't the listed fingerprint's. The next pass.
+		if file.Info.Size() != v.size || file.Info.ModTime().Unix() != v.mod {
+			file.Close()
+			continue
+		}
 		times, err := k.Keyframes(ctx, file, file.Info.Size())
 		file.Close()
 		if ctx.Err() != nil {
