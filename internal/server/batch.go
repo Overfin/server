@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -76,7 +77,7 @@ func batchable(target string) (*url.URL, bool) {
 // batch runs each request through api, as the caller, and answers with
 // each one's status and JSON body, in the order asked. Cookies the
 // requests set are passed on.
-func batch(api http.Handler) http.HandlerFunc {
+func batch(api http.Handler, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Requests []string `json:"requests"`
@@ -105,6 +106,16 @@ func batch(api http.Handler) http.HandlerFunc {
 			slots <- struct{}{}
 			go func() {
 				defer func() { <-slots; wg.Done() }()
+				// A crash in one answer is that answer's 500, as a request
+				// on its own (recoverPanics): in this goroutine, nothing
+				// else would catch it, and the process would end.
+				defer func() {
+					if v := recover(); v != nil {
+						logger.Error("panic", "value", v, "route", "batch")
+						answers[i] = batchAnswer{Status: http.StatusInternalServerError}
+						cookies[i] = nil
+					}
+				}()
 				sub := r.Clone(r.Context())
 				sub.Method, sub.URL, sub.RequestURI = http.MethodGet, u, u.RequestURI()
 				sub.Body, sub.ContentLength = http.NoBody, 0

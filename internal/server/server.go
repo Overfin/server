@@ -51,7 +51,7 @@ func New(logger *slog.Logger, identify func(http.Handler) http.Handler, site htt
 	}
 	// A batch's requests run through the same routes, for the identity
 	// the batch itself was checked for.
-	if err := reg.Handle("POST /api/v1/batch", batch(mux)); err != nil {
+	if err := reg.Handle("POST /api/v1/batch", batch(mux, logger)); err != nil {
 		return nil, err
 	}
 	for pattern, owner := range reg.Routes() {

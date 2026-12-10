@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,7 +22,7 @@ func TestBatchAnswerCapped(t *testing.T) {
 	})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/api/v1/batch", strings.NewReader(`{"requests":["/api/v1/huge","/api/v1/small"]}`))
-	batch(api).ServeHTTP(rec, req)
+	batch(api, slog.New(slog.DiscardHandler)).ServeHTTP(rec, req)
 	var out struct {
 		Responses []struct {
 			Status int
