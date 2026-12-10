@@ -40,7 +40,9 @@
   // What the lists last were: a check in the background shows only a change.
   let was = '';
 
-  async function load(id = selected, background = false) {
+  // An account named (id) is selected once the lists are read; none
+  // named, the selection stays whatever it is by then (a click meanwhile).
+  async function load(id?: string, background = false) {
     try {
       const [accounts, tmpl, ppl] = await Promise.all([
         api<{ items: Account[]; directory: string }>('GET', '/admin/api/accounts', undefined, background),
@@ -55,7 +57,7 @@
       directory = accounts.directory;
       templates = tmpl.items;
       people = ppl;
-      selected = id;
+      if (id !== undefined) selected = id;
     } catch (err) {
       if (!background) problem = message(err); // in the background: next time
     }
@@ -80,7 +82,7 @@
   // isn't swept away.
   $effect(() => {
     const timer = setInterval(() => {
-      if (!document.hidden && !document.documentElement.classList.contains('modal-open')) load(selected, true);
+      if (!document.hidden && !document.documentElement.classList.contains('modal-open')) load(undefined, true);
     }, 15000);
     return () => clearInterval(timer);
   });
