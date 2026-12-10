@@ -751,6 +751,10 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 	}
 	var out []entry
 	inProgress := map[string]bool{} // series keys
+	dismissed, err := s.dismissed(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.read.QueryContext(ctx, `SELECT title, coalesce(last_played_at, 0) FROM profile_titles
 		WHERE profile_id = ? AND position_ms > 0 ORDER BY last_played_at DESC LIMIT 500`, profileID)
 	if err != nil {
@@ -762,10 +766,16 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 			rows.Close()
 			return nil, err
 		}
-		out = append(out, e)
 		if r, ok := ParseTitleKey(e.key); ok && r.Kind == "episode" {
-			inProgress[r.Series().Key()] = true
+			// One line a series: its latest in the middle (newest first);
+			// none when taken out of Continue Watching since.
+			sk := r.Series().Key()
+			if inProgress[sk] || (dismissed[sk] > 0 && dismissed[sk] >= e.at) {
+				continue
+			}
+			inProgress[sk] = true
 		}
+		out = append(out, e)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -822,10 +832,6 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 		if !seen || at > l.at || (at == l.at && (r.Season > l.ref.Season || (r.Season == l.ref.Season && r.Episode > l.ref.Episode))) {
 			lasts[sk] = last{r, at}
 		}
-	}
-	dismissed, err := s.dismissed(ctx, profileID)
-	if err != nil {
-		return nil, err
 	}
 	for i, sk := range order {
 		if i == 200 {
