@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/store"
@@ -63,8 +64,10 @@ func TestOneFailingTitleDoesntStopThePass(t *testing.T) {
 	if src.asked[2] != 1 {
 		t.Errorf("the failing title was asked for %d times in one pass", src.asked[2])
 	}
-	// The next pass tries it again, and only it.
+	// The next pass, once it has waited, tries it again, and only it.
 	delete(src.fail, 2)
+	later := time.Now().Add(failedFor)
+	k.now = func() time.Time { return later }
 	if err := k.Once(ctx); err != nil {
 		t.Fatal(err)
 	}

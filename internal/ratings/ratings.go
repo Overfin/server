@@ -69,7 +69,14 @@ type Keeper struct {
 
 	wake chan struct{}
 	now  func() time.Time
+	// Titles TMDB failed on lately (not "unknown"), and when: left
+	// failedFor, so ten that always fail at the head of the list don't
+	// stop every pass before the rest. Once runs alone (Run).
+	failedAt map[store.RatedTitle]time.Time
 }
+
+// failedFor is how long a title TMDB failed on is left.
+const failedFor = time.Hour
 
 // Kept is how long certifications stay without being fetched again: TMDB's
 // terms allow six months at most. They're fetched again after Fresh.
@@ -142,10 +149,20 @@ func (k *Keeper) Once(ctx context.Context) error {
 			k.Logger.Info("ratings: titles' certifications fetched", "titles", fetched)
 		}
 	}()
-	// A title TMDB fails on is left for the next pass, and the others go
-	// on; ten failures in a row mean TMDB itself is unwell, and the pass
-	// stops there.
+	// A title TMDB fails on is left an hour, and the others go on; ten
+	// failures in a row mean TMDB itself is unwell, and the pass stops
+	// there.
+	if k.failedAt == nil {
+		k.failedAt = map[store.RatedTitle]time.Time{}
+	}
 	failed := map[store.RatedTitle]bool{}
+	for t, at := range k.failedAt {
+		if k.clock().Sub(at) < failedFor {
+			failed[t] = true
+		} else {
+			delete(k.failedAt, t)
+		}
+	}
 	var lastErr error
 	for streak := 0; ; {
 		now := k.clock()
@@ -175,6 +192,7 @@ func (k *Keeper) Once(ctx context.Context) error {
 				case errors.Is(err, ErrUnknown):
 				case err != nil:
 					failed[t], lastErr = true, err
+					k.failedAt[t] = k.clock()
 					if streak++; streak == 10 {
 						return err
 					}
