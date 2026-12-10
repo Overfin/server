@@ -50,7 +50,7 @@ func Read(streams []media.Stream) (audio, subtitles, forced []Track) {
 				continue // pictures in a format Overfin can't show (DVD)
 			}
 			t := track(s)
-			t.Forced, t.HearingImpaired, t.Text = s.Forced || mentions(s.Title, "forced", "forcé", "forcés", "forcée", "forcées"), s.HearingImpaired || isSDH(s.Title), s.Text
+			t.Forced, t.HearingImpaired, t.Text = s.Forced || forcedTitle(s.Title), s.HearingImpaired || isSDH(s.Title), s.Text
 			if t.Forced {
 				forced = append(forced, t)
 			} else {
@@ -59,6 +59,14 @@ func Read(streams []media.Stream) (audio, subtitles, forced []Track) {
 		}
 	}
 	return bestAudio(audio), bestSubtitles(subtitles), bestSubtitles(forced)
+}
+
+// forcedTitle says whether a subtitle's title calls it forced: in English,
+// French, Spanish, Portuguese, Italian or German, as audio roles are read.
+func forcedTitle(title string) bool {
+	return mentions(title, "forced", "forcé", "forcés", "forcée", "forcées",
+		"forzado", "forzados", "forzada", "forzadas", "forçado", "forçados", "forçada", "forçadas",
+		"forzato", "forzati", "forzata", "forzate", "erzwungen")
 }
 
 // Audio is one audio stream as Read would list it, before any is merged:
