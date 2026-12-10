@@ -293,9 +293,14 @@ func (b *Builder) index(ctx context.Context, c walk.Change, skip map[string]bool
 		if err != nil {
 			return nil, err
 		}
+		told := map[string]bool{}
+		for _, t := range slices.Concat(c.Waiting, c.Titles) {
+			told[t] = true
+		}
 		for _, t := range had {
-			if _, there := byTitle[t]; !there && !slices.Contains(c.Waiting, t) && !slices.Contains(c.Titles, t) {
+			if _, there := byTitle[t]; !there && !told[t] {
 				c.Titles = append(c.Titles, t)
+				told[t] = true
 			}
 		}
 	}
