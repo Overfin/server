@@ -429,6 +429,15 @@ func (g *gateway) CanMail() bool {
 	return m != nil && m.CanMail()
 }
 
+// site is the site's address, without a final slash; "" when unknown. It
+// reads the configuration under g.mu: a reload or a features change
+// replaces it.
+func (g *gateway) site() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return strings.TrimSuffix(siteURL(g.cfg), "/")
+}
+
 // SendInvitation emails an invitation's link, in the default language.
 func (g *gateway) SendInvitation(ctx context.Context, to, link string) error {
 	// Said to the panel as admin.Problem, which it shows as is.
@@ -437,7 +446,7 @@ func (g *gateway) SendInvitation(ctx context.Context, to, link string) error {
 		return admin.Problem("Email is off: set it up first.")
 	}
 	// Only this site's invitations go out from its address.
-	if site := strings.TrimSuffix(siteURL(g.cfg), "/"); site == "" || !strings.HasPrefix(link, site+"/invite/") {
+	if site := g.site(); site == "" || !strings.HasPrefix(link, site+"/invite/") {
 		return admin.Problem("That isn't one of this site's invitation links.")
 	}
 	_, lang, _, _ := g.sh.db.Languages(ctx)
@@ -1046,7 +1055,7 @@ func (g *gateway) SendSample(ctx context.Context, name, to string) error {
 	}
 	_, lang, _, _ := g.sh.db.Languages(ctx)
 	// A link that leads where the real one would, but works for nobody.
-	site := strings.TrimSuffix(siteURL(g.cfg), "/")
+	site := g.site()
 	v := emails.Vars{Link: map[string]string{
 		"verify": site + "/signin#verify=sample", "reset": site + "/reset#reset=sample", "setup": site + "/setup#setup=sample",
 		"exists": site + "/signin", "invite": site + "/invite/sample", "ending": site + "/",
