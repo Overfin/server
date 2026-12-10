@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -170,14 +171,28 @@ func (g *Gateway) Listen(ctx context.Context, addr string) error {
 		return err
 	}
 	go func() { <-ctx.Done(); ln.Close() }()
+	// A failure to accept (out of file descriptors, say) is waited out, as
+	// net/http does, rather than ending the gateway.
+	var wait time.Duration
 	for {
 		c, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
-			return err
+			if errors.Is(err, net.ErrClosed) {
+				return err
+			}
+			wait = min(max(2*wait, 5*time.Millisecond), time.Second)
+			g.logger.Warn("link: accepting a connection failed", "err", err, "retry in", wait)
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(wait):
+			}
+			continue
 		}
+		wait = 0
 		go g.Serve(c.(*tls.Conn))
 	}
 }
