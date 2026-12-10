@@ -1128,3 +1128,39 @@ func TestStalledStreamDoesntHoldTheLink(t *testing.T) {
 		t.Fatal("the other request waited behind the unread ones")
 	}
 }
+
+// The used codes' file unreadable (its owner changed by a restore, say):
+// nothing pairs, not even with a code never used, and the file is kept.
+// Taken as empty, a spent code paired again, and the others were dropped.
+func TestUnreadableUsedCodesPairNothing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	gdir := t.TempDir()
+	used := filepath.Join(gdir, "used-code")
+	if err := os.WriteFile(used, []byte("00\n"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(used, 0o600) })
+	code := ""
+	g, addr := gatewayOn(t, gdir, "1.0", &code)
+	b, err := NewBackend(t.TempDir(), "1.0", backendHandler, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, err = b.Pair(addr, ""); err != nil {
+		t.Fatal(err)
+	}
+	p := pairing{Address: addr, ServerName: "127.0.0.1", Code: code}
+	// Paired, connect would serve the link until its context ends.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	b.connect(ctx, p)
+	if g.Status().Paired {
+		t.Fatalf("paired with the used codes unreadable: %+v", g.Status())
+	}
+	os.Chmod(used, 0o600)
+	if got, _ := os.ReadFile(used); string(got) != "00\n" {
+		t.Errorf("the used codes were rewritten: %q", got)
+	}
+}

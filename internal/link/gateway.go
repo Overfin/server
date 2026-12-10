@@ -303,7 +303,13 @@ func (g *Gateway) preamble(c io.Reader, pub ed25519.PublicKey) (string, bool) {
 		}
 		sum := sha256.Sum256(code)
 		// Every code used is remembered, by its hash, one a line.
-		used, _ := os.ReadFile(filepath.Join(g.dir, "used-code"))
+		// One that can't be read pairs nothing: taken as none, a spent
+		// code would pair again, and the rewrite would drop the others.
+		used, err := os.ReadFile(filepath.Join(g.dir, "used-code"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			g.logger.Error("link: the used codes couldn't be read, so nothing is paired", "err", err)
+			return "NO error", false
+		}
 		if slices.Contains(strings.Fields(string(used)), hex.EncodeToString(sum[:])) {
 			g.stranger("link: a backend asked to pair with a code already used; make a new one on the backend")
 			return "NO code-used", false
