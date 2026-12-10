@@ -87,6 +87,8 @@ func seasonsOfFiles(tmdb string, files []store.EpisodeFile, n int) []string {
 		rel := f.Path
 		if i := strings.Index(f.Path, "/"+f.Title+"/"); i >= 0 {
 			rel = f.Path[i+1:]
+		} else if strings.HasSuffix(f.Path, "/"+f.Title) {
+			rel = f.Title // a file alone in the library, its own title
 		}
 		entries = append(entries, analyse.Entry{Path: rel, Size: 1})
 		tmdbSeason[rel] = f.Season

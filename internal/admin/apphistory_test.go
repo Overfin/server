@@ -171,7 +171,8 @@ func TestAppDepartures(t *testing.T) {
 
 // A season asked about in TVDB's numbering is the seasons (TMDB's) its
 // files' episodes are in: Frieren's files named S02 are TMDB's season 1,
-// One Piece's S18 TMDB's 17; a season without files, none.
+// One Piece's S18 TMDB's 17; a season without files, none; a file alone
+// in the library too.
 func TestSeasonsOfFiles(t *testing.T) {
 	files := []store.EpisodeFile{
 		{Path: "/media/series/Frieren (2023)/Season 1/Frieren - S01E01 - Journey.mkv", Title: "Frieren (2023)", Season: 1},
@@ -183,5 +184,10 @@ func TestSeasonsOfFiles(t *testing.T) {
 		if got := fmt.Sprint(seasonsOfFiles("9", files, n)); got != want {
 			t.Errorf("season %d: %s, want %s", n, got, want)
 		}
+	}
+	// An episode's file alone in the library, its own title.
+	loose := []store.EpisodeFile{{Path: "/media/series/Frieren - S02E01.mkv", Title: "Frieren - S02E01.mkv", Season: 1}}
+	if got := fmt.Sprint(seasonsOfFiles("9", loose, 2)); got != "[series/tmdb/9/s1]" {
+		t.Errorf("a loose file: %s", got)
 	}
 }
