@@ -39,10 +39,19 @@
 
   // What the lists last were: a check in the background shows only a change.
   let was = '';
+  // Reads made: an older one answering after a newer (a check in the
+  // background, then a change here) is dropped, not shown over it.
+  let reads = 0;
+  // Reads after an action under way: a check in the background waits for
+  // its next turn, so it never drops one (and the account it selects).
+  let acting = 0;
 
   // An account named (id) is selected once the lists are read; none
   // named, the selection stays whatever it is by then (a click meanwhile).
   async function load(id?: string, background = false) {
+    if (background && acting > 0) return;
+    if (!background) acting++;
+    const mine = ++reads;
     try {
       const [accounts, tmpl, ppl] = await Promise.all([
         api<{ items: Account[]; directory: string }>('GET', '/admin/api/accounts', undefined, background),
@@ -50,6 +59,7 @@
         // Only with managed sign-in: who may sign in, by email.
         api<{ items: Person[] }>('GET', '/admin/api/people', undefined, background).then((r) => r.items).catch(() => null),
       ]);
+      if (mine !== reads) return;
       const now = JSON.stringify([accounts, tmpl.items, ppl]);
       if (background && now === was) return;
       was = now;
@@ -59,12 +69,15 @@
       people = ppl;
       if (id !== undefined) selected = id;
     } catch (err) {
+      if (mine !== reads) return;
       // In the background: next time. A reload after an action, with the list
       // shown, says it went wrong and keeps the list.
       if (!background) {
         if (items) toast(message(err), true);
         else problem = message(err);
       }
+    } finally {
+      if (!background) acting--;
     }
   }
 
