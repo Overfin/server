@@ -551,6 +551,30 @@ func (s *Store) TrustedEpisodes(ctx context.Context, refs []TitleRef) (map[strin
 	return out, nil
 }
 
+// SeasonCopies are the library's copies of the episodes of seasons, as
+// they're shown (a chosen order's season), specials only in a specials
+// season, by the seasons' keys: what a season no item of its own has (one
+// only a chosen order makes) is judged by (visibility). Other kinds are
+// left out.
+func (s *Store) SeasonCopies(ctx context.Context, refs []TitleRef) (map[string][]string, error) {
+	out := map[string][]string{}
+	for _, ref := range refs {
+		if ref.Kind != "season" {
+			continue
+		}
+		lo, hi := keyRange(ref.Series().Key() + "/")
+		ids, err := s.ids(ctx, `SELECT id FROM catalog_items WHERE kind = 'episode' AND title_key >= ? AND title_key < ?
+			AND coalesce(shown_season, season_number, 0) = ? ORDER BY id`, lo, hi, ref.Season)
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) > 0 {
+			out[ref.Key()] = ids
+		}
+	}
+	return out, nil
+}
+
 // AllowedEpisodes counts a series' or a season's episodes as countEpisodes
 // does (specials aside but in a specials season), only those of the
 // libraries the access allows, and none a paired server holds: what a

@@ -31,9 +31,29 @@ func Visibility(ctx context.Context, st *store.Store, a *store.Access, titles []
 			return nil, nil, err
 		}
 	}
+	// A season no item of its own has (one only a chosen order makes) is
+	// judged by its episodes' copies, as a season folder is by its own.
+	var bareSeasons []store.TitleRef
+	for _, t := range titles {
+		if t.Ref.Kind == "season" && len(t.Items) == 0 && t.Ref.TMDB() != "" {
+			bareSeasons = append(bareSeasons, t.Ref)
+		}
+	}
+	seasonCopies := map[string][]string{}
+	if len(bareSeasons) > 0 {
+		if seasonCopies, err = st.SeasonCopies(ctx, bareSeasons); err != nil {
+			return nil, nil, err
+		}
+	}
+	items := func(t *store.TitleInfo) []string {
+		if len(t.Items) == 0 && t.Ref.Kind == "season" {
+			return seasonCopies[t.Ref.Key()]
+		}
+		return t.Items
+	}
 	var copies []string
 	for _, t := range titles {
-		copies = append(copies, t.Items...)
+		copies = append(copies, items(t)...)
 	}
 	var allowed map[string]bool
 	if a != nil && len(copies) > 0 {
@@ -51,7 +71,7 @@ func Visibility(ctx context.Context, st *store.Store, a *store.Access, titles []
 	}
 	var bare []string
 	for _, t := range titles {
-		if (len(t.Items) == 0 || len(t.Peers) > 0) && t.Ref.TMDB() != "" {
+		if (len(items(t)) == 0 || len(t.Peers) > 0) && t.Ref.TMDB() != "" {
 			bare = append(bare, key(t))
 		}
 	}
@@ -93,9 +113,9 @@ func Visibility(ctx context.Context, st *store.Store, a *store.Access, titles []
 		// Held for us by a paired server (ROADMAP.md milestone 6): judged
 		// as a title no library has, but out already.
 		held := len(t.Peers) > 0
-		if len(t.Items) > 0 {
+		if own := items(t); len(own) > 0 {
 			out[i] = a == nil
-			for _, id := range t.Items {
+			for _, id := range own {
 				out[i] = out[i] || allowed[id]
 			}
 			if out[i] || !held {
