@@ -346,7 +346,13 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 	p.attempts.reset(id.Subject)
 	p.Logger.Info("account made with a copied history", "user", p.logID(id.Subject),
 		"titles", len(states), "left out", skipped)
-	return acct, owner, nil
+	// Read back whole, as Create does (an invitation's template), and
+	// told like any account made: its "joined" notice.
+	acct, owner, err = p.Find(ctx, id)
+	if err == nil && p.Created != nil {
+		p.Created(acct)
+	}
+	return acct, owner, err
 }
 
 func (p *Provisioner) existing(ctx context.Context, subject string) (*store.Account, *store.Profile, error) {
