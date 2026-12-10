@@ -157,8 +157,9 @@ func (s *Store) SetPassword(ctx context.Context, subject, hash string) error {
 	}
 	// A link to choose a new password, asked before or handed over by an
 	// admin (a setup link), no longer works: whoever finds it later can't
-	// choose another (rule 109).
-	if _, err := tx.ExecContext(ctx, `DELETE FROM email_links WHERE subject = ? AND purpose IN ('reset', 'setup', 'setup-sent')`, subject); err != nil {
+	// choose another (rule 109). Nor one confirming the address, which
+	// signs in too (a login to come).
+	if _, err := tx.ExecContext(ctx, `DELETE FROM email_links WHERE subject = ? AND purpose IN ('reset', 'setup', 'setup-sent', 'verify')`, subject); err != nil {
 		return err
 	}
 	return tx.Commit()
