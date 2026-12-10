@@ -78,8 +78,13 @@ type Auth struct {
 }
 
 // recheckRetry is how long a re-check that failed (the provider out of
-// reach) isn't tried again for that login, within the outage grace.
+// reach) isn't tried again for that login: within the outage grace it's
+// accepted meanwhile, past it refused.
 const recheckRetry = time.Minute
+
+// refreshFor bounds a re-check's refresh, which runs on after its request
+// ends (the provider's client has its own 15 s limit).
+const refreshFor = 20 * time.Second
 
 // pendingAuth is one login or step-up waiting for the provider's answer.
 type pendingAuth struct {
@@ -177,10 +182,20 @@ func (a *Auth) current(ctx context.Context, token string) (*store.Login, bool) {
 	if time.Since(l.Checked) < a.Recheck {
 		return l, false // someone else just did it
 	}
-	if at, ok := a.failed.Load(l.ID); ok && time.Since(at.(time.Time)) < recheckRetry && time.Since(l.Checked) < outageGrace {
-		return l, false // someone else just tried, the provider out of reach
+	if at, ok := a.failed.Load(l.ID); ok && time.Since(at.(time.Time)) < recheckRetry {
+		// Someone else just tried, the provider out of reach: not again
+		// at every request (each would wait for it, one at a time).
+		if time.Since(l.Checked) < outageGrace {
+			return l, false
+		}
+		return nil, false
 	}
 	a.failed.Delete(l.ID)
+	// To its end even if the visitor leaves (a poster scrolled away): a
+	// provider that rotates refresh tokens has spent the old one, and the
+	// new one must be read and kept, or the next check ends the login.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshFor)
+	defer cancel()
 	got, err := a.Provider.Refresh(ctx, l.RefreshToken, l.Subject)
 	switch {
 	case errors.Is(err, oidc.ErrRevoked):
@@ -205,6 +220,7 @@ func (a *Auth) current(ctx context.Context, token string) (*store.Login, bool) {
 			return l, false
 		}
 		a.Logger.Error("re-checking a login failed for too long; refusing it", "err", err)
+		a.failed.Store(l.ID, time.Now())
 		return nil, false
 	}
 	if a.asksGroups() && got.Groups == nil {
