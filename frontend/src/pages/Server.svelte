@@ -23,8 +23,10 @@
   }
 
   let data = $state<Data | null>(null);
-  // Each load makes the cards again, from what the server says now.
-  let version = $state(0);
+  // A load makes again the cards whose settings changed, from what the
+  // server says now; the others stay as they are, with what's being typed
+  // in them.
+  const k = (v: unknown) => JSON.stringify(v);
 
   const get = <T,>(path: string) => api<T>('GET', path).catch(() => null);
 
@@ -38,7 +40,6 @@
       get<Languages>('/admin/api/languages'),
     ]);
     data = { transcoding, previews, marks, catalog, ratings, languages };
-    version++;
   }
 
   const reload = () => void load();
@@ -51,15 +52,13 @@
 {#if !data}
   <Loading />
 {:else}
-  {#key version}
-    <div class="cards">
-      {#if data.transcoding}<TranscodingCard t={data.transcoding} />{/if}
-      {#if data.previews}<PreviewsCard pv={data.previews} {reload} />{/if}
-      {#if data.marks}<MarksCard mk={data.marks} {reload} />{/if}
-      {#if data.catalog}<CatalogCard c={data.catalog} />{/if}
-      {#if data.languages}<LanguagesCard l={data.languages} {reload} />{/if}
-      {#if data.ratings}<TmdbCard rt={data.ratings} {reload} />{/if}
-      {#if data.ratings?.source}<GenresCard />{/if}
-    </div>
-  {/key}
+  <div class="cards">
+    {#if data.transcoding}{#key k(data.transcoding)}<TranscodingCard t={data.transcoding} />{/key}{/if}
+    {#if data.previews}{#key k(data.previews)}<PreviewsCard pv={data.previews} {reload} />{/key}{/if}
+    {#if data.marks}{#key k(data.marks)}<MarksCard mk={data.marks} {reload} />{/key}{/if}
+    {#if data.catalog}{#key k(data.catalog)}<CatalogCard c={data.catalog} />{/key}{/if}
+    {#if data.languages}{#key k(data.languages)}<LanguagesCard l={data.languages} {reload} />{/key}{/if}
+    {#if data.ratings}{#key k(data.ratings)}<TmdbCard rt={data.ratings} {reload} />{/key}{/if}
+    {#if data.ratings?.source}{#key k(data.ratings)}<GenresCard />{/key}{/if}
+  </div>
 {/if}
