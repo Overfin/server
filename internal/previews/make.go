@@ -102,7 +102,13 @@ func (m Maker) Make(ctx context.Context, s *Store, fp string, file *os.File, f F
 
 // errNotMedia is a file whose first bytes aren't a container ffmpeg is
 // let read (a playlist, a concat list, text).
-var errNotMedia = errors.New("previews: not a video file")
+var errNotMedia = fmt.Errorf("%w: not a video file", errFileFailed)
+
+// errFileFailed is a failure that is the file's (ffmpeg read it and gave
+// up, it isn't a video, it has no frame): the file waits a week
+// (Keeper). Any other (ffmpeg couldn't start, or was killed; a disk
+// full) is the pass's, tried again soon.
+var errFileFailed = errors.New("previews: the file failed")
 
 // frames has ffmpeg write one thumbnail every f.IntervalMs into dir, and
 // measure how dark each key frame is, as reelmark does (its credits on
@@ -152,6 +158,12 @@ func (m Maker) frames(ctx context.Context, file *os.File, dir string, f Format, 
 				if len(msg) > 300 {
 					msg = msg[:300]
 				}
+				// Exited with an error of its own: it read the file and
+				// gave up. Killed (out of memory, say): not the file's.
+				var exit *exec.ExitError
+				if errors.As(err, &exit) && exit.ExitCode() > 0 {
+					return nil, fmt.Errorf("%w: ffmpeg: %w: %s", errFileFailed, err, msg)
+				}
 				return nil, fmt.Errorf("ffmpeg: %w: %s", err, msg)
 			}
 			return parseDark(stdout.Bytes()), nil
@@ -190,7 +202,7 @@ func tile(frames, dir string, f Format) (Set, error) {
 	}
 	slices.Sort(names)
 	if len(names) == 0 {
-		return Set{}, errors.New("previews: no frame")
+		return Set{}, fmt.Errorf("%w: no frame", errFileFailed)
 	}
 	if len(names) > 100_000 {
 		names = names[:100_000]

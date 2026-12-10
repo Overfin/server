@@ -2,6 +2,7 @@ package previews
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -223,6 +224,11 @@ func (k *Keeper) pass(ctx context.Context) error {
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			// Not the file's (ffmpeg couldn't start, a disk full): the
+			// pass ends, tried again soon, and no file waits a week for it.
+			if !errors.Is(err, errFileFailed) {
+				return err
 			}
 			k.Logger.Warn("seek-bar previews of a file failed; tried again in a week", "item", t.itemID, "err", err)
 			k.DB.PreviewFailed(ctx, t.fp, k.clock())
