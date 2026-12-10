@@ -11,15 +11,19 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/overfin/server/internal/emails"
@@ -353,19 +357,34 @@ func (n *Notifier) post(ctx context.Context, address string, ev Event, v emails.
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		// The address may hold a token (Discord's do): only the error's
-		// kind is said, not the URL.
-		var uerr *url.Error
-		if errors.As(err, &uerr) {
-			return uerr.Err
-		}
-		return err
+		// The address may hold a token (Discord's do), and is never
+		// logged (rule 68): only the error's kind is said, its host
+		// neither (a name not found, a dial's address, a certificate's).
+		return reachError(err)
 	}
 	resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return fmt.Errorf("it answered %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// reachError is what went wrong reaching a webhook, said without its
+// address.
+func reachError(err error) error {
+	var dns *net.DNSError
+	var cert *tls.CertificateVerificationError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err):
+		return errors.New("it didn't answer in time")
+	case errors.As(err, &dns):
+		return errors.New("its name wasn't found")
+	case errors.As(err, &cert):
+		return errors.New("its certificate isn't valid")
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return errors.New("it refused the connection")
+	}
+	return errors.New("it can't be reached")
 }
 
 // Test sends a test notice where the settings say, now, and says how

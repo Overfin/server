@@ -92,3 +92,24 @@ func TestTestNoticeNoneSent(t *testing.T) {
 		t.Errorf("sending failed: %v", err)
 	}
 }
+
+// A webhook that can't be reached is said by the kind of failure, its
+// address never: not its host, nor the address dialled (rule 68).
+func TestWebhookErrorWithoutAddress(t *testing.T) {
+	ctx := context.Background()
+	n, _, _, _, _ := setup(t)
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closedURL := closed.URL + "/hook"
+	closed.Close()
+	tlsSrv := httptest.NewTLSServer(http.NotFoundHandler())
+	defer tlsSrv.Close()
+	for address, want := range map[string]string{
+		closedURL:            "it refused the connection",
+		tlsSrv.URL + "/hook": "its certificate isn't valid",
+	} {
+		_, err := n.Test(ctx, store.NoticeSettings{Webhook: address})
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "127.0.0.1") {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+}
