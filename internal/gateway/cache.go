@@ -153,7 +153,11 @@ func (c *Cache) Wrap(next http.Handler) http.Handler {
 					h.Set("Content-Type", e.ctype)
 					h.Set("Cache-Control", "private, max-age=604800, immutable")
 					h.Set("Content-Length", strconv.FormatInt(e.size, 10))
+					// The backend's own lock-down, as on everything it
+					// answers (server.securityHeaders).
 					h.Set("X-Content-Type-Options", "nosniff")
+					h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+					h.Set("Referrer-Policy", "no-referrer")
 					_, _ = io.Copy(w, f)
 					return
 				}

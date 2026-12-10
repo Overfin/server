@@ -75,6 +75,11 @@ func TestCacheServesWithCheck(t *testing.T) {
 	if rec.Code != 200 || rec.Body.Len() != 1000 || b.fetches["/api/v1/images/a"] != 1 || b.checks["/api/v1/images/a"] != 1 {
 		t.Fatalf("second: %d, fetched %d, checked %d", rec.Code, b.fetches["/api/v1/images/a"], b.checks["/api/v1/images/a"])
 	}
+	// With the backend's lock-down, as it answers everything.
+	if h := rec.Header(); h.Get("Content-Security-Policy") != "default-src 'none'; frame-ancestors 'none'" ||
+		h.Get("Referrer-Policy") != "no-referrer" || h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("from the cache: %v", h)
+	}
 	// The same session again: its answer is remembered.
 	get(h, "/api/v1/images/a?size=large", "L2")
 	if b.checks["/api/v1/images/a"] != 1 {
