@@ -274,11 +274,20 @@ func (p *Panel) setValuation(w http.ResponseWriter, r *http.Request, s *session)
 		}
 		p.writeValuation(w, r)
 	}
-	if req.IMDb != nil {
-		if p.IMDb == nil {
-			invalid(w, "IMDb's data isn't available here")
+	// Everything checked before anything is saved: a refused change
+	// changes nothing.
+	if req.IMDb != nil && p.IMDb == nil {
+		invalid(w, "IMDb's data isn't available here")
+		return
+	}
+	var weights map[string]int
+	if !req.Reset && (req.Weights != nil || (req.IMDb == nil && req.AskTastes == nil)) {
+		var ok bool
+		if weights, ok = weightsOf(w, req.Weights); !ok {
 			return
 		}
+	}
+	if req.IMDb != nil {
 		if err := p.Store.SetIMDbOn(r.Context(), *req.IMDb); err != nil {
 			p.fail(w, "switching IMDb's data", err)
 			return
@@ -301,13 +310,6 @@ func (p *Panel) setValuation(w http.ResponseWriter, r *http.Request, s *session)
 		p.Logger.Info("asking accounts what they like switched in the control panel", "on", *req.AskTastes, "by", s.logID)
 		if req.Weights == nil && !req.Reset {
 			done()
-			return
-		}
-	}
-	var weights map[string]int
-	if !req.Reset {
-		var ok bool
-		if weights, ok = weightsOf(w, req.Weights); !ok {
 			return
 		}
 	}
