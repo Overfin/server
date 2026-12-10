@@ -367,7 +367,8 @@ func (b *Builder) index(ctx context.Context, c walk.Change, skip map[string]bool
 		}
 	}
 	// Items no file holds any more go, with a series or a season left
-	// with nothing.
+	// with nothing; not one a file in another title folder still holds
+	// (a version that left, found again there).
 	var gone []string
 	if len(oldItems) > 0 {
 		ids := make([]string, 0, len(oldItems))
@@ -395,6 +396,15 @@ func (b *Builder) index(ctx context.Context, c walk.Change, skip map[string]bool
 				gone = append(gone, p)
 			}
 		}
+		titles := make([]string, 0, len(works))
+		for _, w := range works {
+			titles = append(titles, w.title)
+		}
+		held, err := b.DB.HeldElsewhere(ctx, gone, c.Library.ID, titles)
+		if err != nil {
+			return nil, err
+		}
+		gone = slices.DeleteFunc(gone, func(id string) bool { return held[id] })
 	}
 	// Written whole: a write that fails leaves the index as it was, and
 	// the change is indexed again (changed).

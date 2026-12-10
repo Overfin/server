@@ -427,6 +427,32 @@ func (s *Store) VersionFingerprints(ctx context.Context, versions [][2]string) (
 	return out, nil
 }
 
+// HeldElsewhere are those of ids a file outside library's titles still
+// holds: as its item, or as its item's series or season.
+func (s *Store) HeldElsewhere(ctx context.Context, ids []string, library string, titles []string) (map[string]bool, error) {
+	held := map[string]bool{}
+	if len(ids) == 0 {
+		return held, nil
+	}
+	rows, err := s.read.QueryContext(ctx, `SELECT x.value FROM json_each(?) x WHERE EXISTS (
+			SELECT 1 FROM index_files f JOIN catalog_items c ON c.id = f.item_id
+			WHERE (c.id = x.value OR c.series_id = x.value OR c.season_id = x.value)
+				AND NOT (f.library_id = ? AND f.title IN (SELECT value FROM json_each(?))))`,
+		jsonList(ids), library, jsonList(titles))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		held[id] = true
+	}
+	return held, rows.Err()
+}
+
 // ---- One change, written whole ----------------------------------------------
 
 // IndexWrite is what indexing one change writes: its items (seen by the
