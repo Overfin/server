@@ -299,7 +299,7 @@ func TestSpendWishTurns(t *testing.T) {
 	s.AddWish(ctx, a2.ID, "movie/tmdb/1")
 	s.AddWish(ctx, b1.ID, "movie/tmdb/1")
 	s.AddWish(ctx, c1.ID, "movie/tmdb/2")
-	n, err := s.SpendWishTurns(ctx, "movie/tmdb/1", WishTurnOf{})
+	n, err := s.SpendWishTurns(ctx, wishesFor(t, s, "movie/tmdb/1"), WishTurnOf{})
 	if err != nil || n != 2 {
 		t.Fatalf("%d accounts, %v", n, err)
 	}
@@ -312,10 +312,26 @@ func TestSpendWishTurns(t *testing.T) {
 	// next turn goes to the other profile.
 	s.AddWish(ctx, a1.ID, "movie/tmdb/3")
 	s.AddWish(ctx, a2.ID, "movie/tmdb/3")
-	if _, err := s.SpendWishTurns(ctx, "movie/tmdb/3", WishTurnOf{AccountID: ann.ID, ProfileID: a1.ID}); err != nil {
+	if _, err := s.SpendWishTurns(ctx, wishesFor(t, s, "movie/tmdb/3"), WishTurnOf{AccountID: ann.ID, ProfileID: a1.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if turns, _ := s.WishTurns(ctx); turns[ann.ID].ProfileID != a1.ID {
 		t.Errorf("the turn's profile: %+v", turns[ann.ID])
 	}
+}
+
+// wishesFor are the wishes for title turns are taken among.
+func wishesFor(t *testing.T, s *Store, title string) []Wish {
+	t.Helper()
+	all, err := s.AllWishes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []Wish
+	for _, w := range all {
+		if w.Title == title {
+			out = append(out, w)
+		}
+	}
+	return out
 }

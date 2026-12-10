@@ -240,14 +240,13 @@ func (p *Panel) appWishStatus(w http.ResponseWriter, r *http.Request) {
 		p.fail(w, "reading the wishes", err)
 		return
 	}
-	found := false
+	var wished []store.Wish
 	for _, wi := range active {
 		if wi.Title == key {
-			found = true
-			break
+			wished = append(wished, wi)
 		}
 	}
-	if !found {
+	if len(wished) == 0 {
 		notFound(w, "No one wishes for this title")
 		return
 	}
@@ -262,7 +261,7 @@ func (p *Panel) appWishStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, next := range order {
 			if next.Title == key {
-				if _, err := p.Store.SpendWishTurns(ctx, key, store.WishTurnOf{AccountID: next.AccountID, ProfileID: next.ProfileID}); err != nil {
+				if _, err := p.Store.SpendWishTurns(ctx, wished, store.WishTurnOf{AccountID: next.AccountID, ProfileID: next.ProfileID}); err != nil {
 					p.fail(w, "spending the turns", err)
 					return
 				}

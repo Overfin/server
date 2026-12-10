@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -383,31 +384,23 @@ func (s *Store) SpendWishTurn(ctx context.Context, accountID, profileID string) 
 }
 
 // SpendWishTurns spends the turn of every account that wished for a title,
-// when it's fetched: each got it, so the others go next. An account whose
-// profiles wished it spends one turn, on the profile whose wish is highest;
-// the account whose turn it was (turn), on the profile whose turn it was,
-// so its next turn goes to its next profile. It reports how many accounts
-// did.
-func (s *Store) SpendWishTurns(ctx context.Context, title string, turn WishTurnOf) (int, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT p.account_id, w.profile_id FROM wishes w JOIN profiles p ON p.id = w.profile_id
-		WHERE w.title = ? ORDER BY p.account_id, w.position, w.profile_id`, title)
-	if err != nil {
-		return 0, err
-	}
+// when it's fetched: each got it, so the others go next. ws are the wishes
+// for it that turns are taken among (of profiles whose wishing is on, that
+// may see it): an account whose only wishers are off or can't see it was
+// never offered it, and keeps its turn. An account whose profiles wished it
+// spends one turn, on the profile whose wish is highest; the account whose
+// turn it was (turn), on the profile whose turn it was, so its next turn
+// goes to its next profile. It reports how many accounts did.
+func (s *Store) SpendWishTurns(ctx context.Context, ws []Wish, turn WishTurnOf) (int, error) {
+	ws = slices.Clone(ws)
+	slices.SortFunc(ws, func(a, b Wish) int {
+		return cmp.Or(cmp.Compare(a.AccountID, b.AccountID), cmp.Compare(a.Position, b.Position), cmp.Compare(a.ProfileID, b.ProfileID))
+	})
 	var accounts, profiles []string
-	for rows.Next() {
-		var account, profile string
-		if err := rows.Scan(&account, &profile); err != nil {
-			rows.Close()
-			return 0, err
+	for _, w := range ws {
+		if len(accounts) == 0 || accounts[len(accounts)-1] != w.AccountID {
+			accounts, profiles = append(accounts, w.AccountID), append(profiles, w.ProfileID)
 		}
-		if len(accounts) == 0 || accounts[len(accounts)-1] != account {
-			accounts, profiles = append(accounts, account), append(profiles, profile)
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
 	}
 	for i := range accounts {
 		if accounts[i] == turn.AccountID && turn.ProfileID != "" {
