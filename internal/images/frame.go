@@ -28,6 +28,12 @@ func (p *Pipeline) Frame(ctx context.Context, raw []byte) (data []byte, brightne
 	if err != nil {
 		return nil, 0, 0, err
 	}
+	// The worker's answer checked before it's decoded here, in the backend:
+	// a worker taken over could answer a small file saying 12000x12000.
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(outs[1]))
+	if err != nil || cfg.Width <= 0 || cfg.Width > frameSample || cfg.Height <= 0 || cfg.Height > MaxDimension {
+		return nil, 0, 0, ErrUnsafe
+	}
 	small, err := jpeg.Decode(bytes.NewReader(outs[1]))
 	if err != nil {
 		return nil, 0, 0, err
