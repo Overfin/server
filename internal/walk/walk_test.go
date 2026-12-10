@@ -275,3 +275,32 @@ func TestEventFolderGone(t *testing.T) {
 		t.Errorf("a folder gone: %v", got)
 	}
 }
+
+// A library folder set as a link to the real one: walked where it leads,
+// its files named under the folder as set, and an episode added there
+// told by an event.
+func TestLinkedLibraryFolder(t *testing.T) {
+	real := t.TempDir()
+	write(t, filepath.Join(real, "Heat (1995)", "Heat.mkv"), true)
+	root := filepath.Join(t.TempDir(), "films")
+	if err := os.Symlink(real, root); err != nil {
+		t.Fatal(err)
+	}
+	changes := make(chan Change, 10)
+	w := newWalker(root, changes)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.Run(ctx)
+	c := next(t, changes)
+	if got := rels(c.Files); !slices.Equal(got, []string{"Heat (1995)/Heat.mkv"}) {
+		t.Fatalf("first walk: %v", got)
+	}
+	if p := c.Files[0].Path(); p != filepath.Join(root, "Heat (1995)", "Heat.mkv") {
+		t.Errorf("path: %s", p)
+	}
+	write(t, filepath.Join(real, "Heat (1995)", "Heat.srt.mkv"), false)
+	c = next(t, changes)
+	if !slices.Contains(rels(c.Files), "Heat (1995)/Heat.srt.mkv") {
+		t.Fatalf("added: %v", rels(c.Files))
+	}
+}

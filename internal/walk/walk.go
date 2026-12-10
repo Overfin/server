@@ -239,9 +239,25 @@ func (w *Walker) walk(ctx context.Context) error {
 	for _, lib := range libs {
 		for _, root := range lib.Folders {
 			before := len(found)
-			err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			// A library folder that is itself a link is walked where it
+			// leads (WalkDir doesn't follow it), its files still named
+			// under the folder as set.
+			from := root
+			if info, err := os.Lstat(root); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+				if real, err := filepath.EvalSymlinks(root); err == nil {
+					from = real
+				}
+			}
+			err := filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
 				if ctx.Err() != nil {
 					return ctx.Err()
+				}
+				if from != root {
+					rel, rerr := filepath.Rel(from, path)
+					if rerr != nil {
+						return nil
+					}
+					path = filepath.Join(root, rel)
 				}
 				if err != nil {
 					if path == root {
