@@ -22,6 +22,10 @@ func TestParseNames(t *testing.T) {
 		"Multi":                                       {name: "Multi"},
 		"Mission-Impossible":                          {name: "Mission-Impossible"},
 		"[tvdbid-0]":                                  {},
+		// A year right after a name's own year-like number.
+		"Blade.Runner.2049.2017.1080p.BluRay.x264-SPARKS": {name: "Blade Runner 2049", year: 2017},
+		"1917.2019.1080p.BluRay.x264-SPARKS":              {name: "1917", year: 2019},
+		"Blade Runner 2049 2017":                          {name: "Blade Runner 2049", year: 2017},
 	} {
 		if got := parse(in); got != want {
 			t.Errorf("%q: %+v, want %+v", in, got, want)

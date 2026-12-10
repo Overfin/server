@@ -63,12 +63,21 @@ func parse(s string) named {
 	s = strings.TrimSpace(brackets.ReplaceAllString(s, " "))
 	// The year: the last one with a name before it ("1917 (2019)" is
 	// 1917, from 2019; "1917" alone is a name).
+	// Each search goes on right after a year's digits, not after the
+	// separator that follows it: in "Blade.Runner.2049.2017" that dot is
+	// also the one before 2017.
 	cut := len(s)
-	for _, m := range yearIn.FindAllStringSubmatchIndex(s, -1) {
-		if strings.Trim(s[:m[2]], " ._([-") != "" {
-			n.year, _ = strconv.Atoi(s[m[2]:m[3]])
-			cut = m[2]
+	for at := 0; at < len(s); {
+		m := yearIn.FindStringSubmatchIndex(s[at:])
+		if m == nil {
+			break
 		}
+		start, end := at+m[2], at+m[3]
+		if strings.Trim(s[:start], " ._([-") != "" {
+			n.year, _ = strconv.Atoi(s[start:end])
+			cut = start
+		}
+		at = end
 	}
 	words := strings.Fields(strings.NewReplacer(".", " ", "_", " ").Replace(s[:cut]))
 	if n.year == 0 {
