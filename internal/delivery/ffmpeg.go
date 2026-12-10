@@ -118,7 +118,7 @@ type ffmpegDelivery struct {
 	// on at or after a time (nil: not asked). audible and silent bound
 	// where it ends, as segments: a run from audible or before has audio,
 	// none from silent on. d.mu guards them.
-	audioFrom       func(from float64) bool
+	audioFrom       func(ctx context.Context, from float64) bool
 	audible, silent int
 
 	mu       sync.Mutex
@@ -216,8 +216,8 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 		logger: m.Logger, done: map[int]bool{}, lastRead: time.Now()}
 	if a := o.Audio; a != nil && a.Copy && o.Segments == SegmentsMP4 && m.AudioFrom != nil {
 		d.audible, d.silent = 0, len(starts)
-		d.audioFrom = func(from float64) bool {
-			ctx, cancel := context.WithTimeout(context.Background(), audioWait)
+		d.audioFrom = func(ctx context.Context, from float64) bool {
+			ctx, cancel := context.WithTimeout(ctx, audioWait)
 			defer cancel()
 			ok, err := m.AudioFrom(ctx, file, file.Info.Size(), a.Index, from)
 			return ok || err != nil
@@ -233,12 +233,17 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	// first), the run isn't taken as far ahead of it and paused.
 	d.asked = first
 	d.mu.Lock()
-	err = d.run(d.startFor(first))
+	from, err := d.startFor(ctx, first)
+	if err == nil {
+		if err = d.run(from); err != nil {
+			err = busy("maker-failed")
+		}
+	}
 	d.mu.Unlock()
 	if err != nil {
 		file.Close()
 		os.RemoveAll(dir)
-		return nil, busy("maker-failed")
+		return nil, err
 	}
 	m.mu.Lock()
 	if m.runs == nil {
@@ -490,27 +495,49 @@ func playlist(starts []float64, end float64, ext string) []byte {
 // without any audio writes no MP4 header and empty segments (AC-3 and
 // E-AC-3 take theirs from a packet): it starts at the last segment with
 // audio from its start on, and makes the segments up to n again. Found by
-// halves, kept for the delivery's next runs. d.mu is held.
-func (d *ffmpegDelivery) startFor(n int) int {
+// halves, kept for the delivery's next runs. d.mu is held, and let go
+// during each read: a search of many reads, each up to audioWait, held
+// the delivery's other requests, and the watchdog with every delivery's
+// pauses and stops, all along. Another search at once only narrows the
+// same bounds.
+func (d *ffmpegDelivery) startFor(ctx context.Context, n int) (int, error) {
 	if d.audioFrom == nil || n <= d.audible {
-		return n
+		return n, nil
+	}
+	probe := func(i int) (bool, error) {
+		at := d.starts[i]
+		d.mu.Unlock()
+		ok := d.audioFrom(ctx, at)
+		d.mu.Lock()
+		if d.stopped {
+			return false, ErrGone
+		}
+		return ok, ctx.Err()
 	}
 	if n < d.silent {
-		if d.audioFrom(d.starts[n]) {
-			d.audible = n
-			return n
+		ok, err := probe(n)
+		if err != nil {
+			return 0, err
 		}
-		d.silent = n
+		if ok {
+			d.audible = max(d.audible, n)
+			return n, nil
+		}
+		d.silent = min(d.silent, n)
 	}
 	for d.silent-d.audible > 1 {
 		mid := (d.audible + d.silent) / 2
-		if d.audioFrom(d.starts[mid]) {
-			d.audible = mid
+		ok, err := probe(mid)
+		if err != nil {
+			return 0, err
+		}
+		if ok {
+			d.audible = max(d.audible, mid)
 		} else {
-			d.silent = mid
+			d.silent = min(d.silent, mid)
 		}
 	}
-	return d.audible
+	return d.audible, nil
 }
 
 // run starts ffmpeg at segment n, the run before stopped. d.mu is held.
@@ -688,9 +715,15 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 		d.asked = n
 		high := d.refresh()
 		if !d.done[n] && (n < d.runStart || n > high+farAhead) {
+			from, err := d.startFor(ctx, n)
+			if err != nil {
+				return nil, err
+			}
+			// Read again: the lock was let go meanwhile.
+			high = d.refresh()
 			// Unless the run makes the segment it would start at soon,
-			// and goes on to n.
-			if from := d.startFor(n); from < d.runStart || from > high+farAhead {
+			// and goes on to n (another request may have started it).
+			if !d.done[n] && (from < d.runStart || from > high+farAhead) {
 				if err := d.run(from); errors.Is(err, ErrGone) {
 					return nil, err
 				} else if err != nil {

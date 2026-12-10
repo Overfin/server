@@ -828,3 +828,76 @@ func TestFFmpegMakerTranscodeTooLong(t *testing.T) {
 		t.Errorf("made: %d folders", len(entries))
 	}
 }
+
+// A seek's search for where the audio ends (many reads, each up to
+// audioWait) lets go of the delivery meanwhile: its other requests (a
+// Ping here), and the watchdog, aren't held for it; and a request given
+// up stops searching.
+func TestFFmpegMakerAudioSearchHoldsNothing(t *testing.T) {
+	m, o := ffmpegSetup(t)
+	ff, _ := fakeFFmpeg(t)
+	m.FFmpeg = ff
+	var kf []int64
+	for ms := int64(0); ms < 20000; ms += 400 {
+		kf = append(kf, ms)
+	}
+	m.Keyframes = func(context.Context, string) ([]int64, bool, error) { return kf, true, nil }
+	var mu sync.Mutex
+	reads := 0
+	m.AudioFrom = func(ctx context.Context, _ io.ReaderAt, _ int64, _ int, from float64) (bool, error) {
+		mu.Lock()
+		reads++
+		mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+		return from < 10, nil
+	}
+	o.Segments = SegmentsMP4
+	o.Video = &VideoOrder{Copy: true}
+	o.Audio = &AudioOrder{Index: 1, Copy: true}
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+
+	searching := make(chan struct{})
+	go func() {
+		defer close(searching)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		m.Segment(ctx, made.ID, "45.mp4")
+	}()
+	time.Sleep(100 * time.Millisecond)
+	began := time.Now()
+	m.Ping(context.Background(), made.ID)
+	if took := time.Since(began); took > 200*time.Millisecond {
+		t.Errorf("a Ping waited %v for the search", took)
+	}
+	<-searching
+
+	// Another delivery, a seek given up during its search: answered then.
+	made2, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made2.ID)
+	mu.Lock()
+	before := reads
+	mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	began = time.Now()
+	if _, err := m.Segment(ctx, made2.ID, "45.mp4"); err == nil {
+		t.Error("a segment given up was answered")
+	}
+	mu.Lock()
+	more := reads - before
+	mu.Unlock()
+	if took := time.Since(began); took > time.Second || more > 2 {
+		t.Errorf("given up after 400 ms, answered after %v, %d reads", took, more)
+	}
+}
