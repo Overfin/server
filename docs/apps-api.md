@@ -24,7 +24,7 @@ Authorization: Bearer ofapp_…
 {"titles": [{"kind": "season", "name": "Game of Thrones", "tmdbId": "1399", "tvdbId": "121361", "imdbId": "tt0944947",
   "season": 2, "score": 41.5, "inLibrary": true,
   "stats": {"plays": 12, "viewers": 3, "favorites": 2, "lastPlayed": "2026-10-20"}}],
- "next": "100", "generatedAt": "…"}
+ "next": "eyJrIjoibW92aWUvdG1kYi8xIiwibiI6IkFscGhhIiwicCI6MX0", "generatedAt": "…"}
 ```
 
 One row per film and per season (a season carries its series' IDs), with

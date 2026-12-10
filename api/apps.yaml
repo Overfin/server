@@ -100,10 +100,10 @@ paths:
             default: 100
         - name: cursor
           in: query
-          description: The `next` of the previous page, unchanged.
+          description: The `next` of the previous page, unchanged; opaque (base64url).
           schema:
             type: string
-            pattern: "^[0-9]+$"
+            pattern: "^[A-Za-z0-9_-]+$"
       responses:
         "200":
           description: A page of titles.
@@ -685,7 +685,7 @@ components:
         `Authorization: Bearer ofapp_…` (at most 100 characters). The
         operator makes one per app in the control panel's Apps section,
         with a name and its scopes among `watch-stats`, `score`, `stats`,
-        `availability`, `history` and `wishes`; the key is shown once, kept only as a hash, and
+        `availability`, `history`, `wishes` and `catalog`; the key is shown once, kept only as a hash, and
         revoked by deleting it there. A key with `watch-stats` also reads
         `stats`, and the reverse.
 
