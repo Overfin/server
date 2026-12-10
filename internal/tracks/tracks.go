@@ -153,13 +153,19 @@ func IsPGS(codec string) bool {
 }
 
 // mentions says whether title holds one of words, whole, case and
-// punctuation aside ("[VFQ]", "Français - VFQ").
+// punctuation aside ("[VFQ]", "Français - VFQ", "English-Forced"). A
+// hyphen joins words too ("English-SDH"), but words with one of their own
+// ("audio-description", "fr-ca") are found whole.
 func mentions(title string, words ...string) bool {
-	t := " " + strings.Join(strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
-		return r == ' ' || r == '[' || r == ']' || r == '(' || r == ')' || r == ',' || r == ':' || r == '|' || r == '/' || r == '.'
-	}), " ") + " "
+	split := func(hyphen bool) string {
+		return " " + strings.Join(strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
+			return r == ' ' || r == '[' || r == ']' || r == '(' || r == ')' || r == ',' || r == ':' || r == '|' || r == '/' || r == '.' ||
+				hyphen && r == '-'
+		}), " ") + " "
+	}
+	t, apart := split(false), split(true)
 	for _, w := range words {
-		if strings.Contains(t, " "+w+" ") {
+		if strings.Contains(t, " "+w+" ") || strings.Contains(apart, " "+w+" ") {
 			return true
 		}
 	}

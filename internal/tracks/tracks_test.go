@@ -138,3 +138,19 @@ func TestLanguageFromTitle(t *testing.T) {
 		t.Errorf("audio titled fra: %q", got)
 	}
 }
+
+// Words joined by a hyphen count ("English-Forced", "English-SDH"): a
+// forced track without its flag, listed first, no longer stands for the
+// language's full subtitles.
+func TestHyphenatedTitles(t *testing.T) {
+	_, subs, forced := Read([]media.Stream{
+		{Index: 2, Kind: "subtitle", Text: true, Language: "eng", Title: "English-Forced"},
+		{Index: 3, Kind: "subtitle", Text: true, Language: "eng", Title: "English"},
+	})
+	if len(forced) != 1 || len(subs) != 1 || subs[0].Index != 3 {
+		t.Errorf("subtitles %+v, forced %+v", subs, forced)
+	}
+	if !isSDH("English-SDH") || !mentions("Audio-Description", "audio-description") || mentions("Forcedly", "forced") {
+		t.Error("words not found as they are")
+	}
+}
