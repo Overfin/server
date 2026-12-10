@@ -218,10 +218,12 @@ func (w *Walker) takeAgain() bool {
 	return again
 }
 
+// pending says a pass is due: files settling, or gone ones held for
+// them (released by a pass, not left until the next whole walk).
 func (w *Walker) pending() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return len(w.seen) > 0
+	return len(w.seen) > 0 || len(w.held) > 0
 }
 
 func (w *Walker) isOwned(path string) bool {
@@ -557,6 +559,13 @@ func (w *Walker) apply(found map[string]File, looked map[string]bool, full bool)
 		w.files[p] = f
 		mark(f)
 	}
+	// A file that was settling and is gone (a download cancelled) holds
+	// nothing back: forgotten before what's settling is known.
+	for p := range w.seen {
+		if _, ok := found[p]; !ok && (full || looked[filepath.Dir(p)]) {
+			delete(w.seen, p)
+		}
+	}
 	settling := map[[2]string]bool{}
 	for _, s := range w.seen {
 		settling[[2]string{s.file.Library, s.file.Title()}] = true
@@ -588,11 +597,6 @@ func (w *Walker) apply(found map[string]File, looked map[string]bool, full bool)
 			delete(w.held, p)
 			delete(w.files, p)
 			mark(f)
-		}
-	}
-	for p := range w.seen {
-		if _, ok := found[p]; !ok && (full || looked[filepath.Dir(p)]) {
-			delete(w.seen, p)
 		}
 	}
 	return changed
