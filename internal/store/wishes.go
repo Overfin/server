@@ -79,9 +79,11 @@ func (s *Store) AddWish(ctx context.Context, profileID, title string) error {
 		return err
 	}
 	defer tx.Rollback()
-	var n, there int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE title = ?) FROM wishes WHERE profile_id = ?`,
-		title, profileID).Scan(&n, &there); err != nil {
+	// After the last: positions may have a gap (a title TMDB merged into
+	// another wished for too left), so not at the count's.
+	var n, there, last int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE title = ?), coalesce(max(position), 0)
+		FROM wishes WHERE profile_id = ?`, title, profileID).Scan(&n, &there, &last); err != nil {
 		return err
 	}
 	if there > 0 {
@@ -91,7 +93,7 @@ func (s *Store) AddWish(ctx context.Context, profileID, title string) error {
 		return ErrWishlistFull
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO wishes (profile_id, title, position, added_at) VALUES (?, ?, ?, ?)`,
-		profileID, title, n+1, s.now().Unix()); err != nil {
+		profileID, title, last+1, s.now().Unix()); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -57,6 +57,28 @@ func TestWishlistOrder(t *testing.T) {
 	}
 }
 
+// A gap in the positions (a title TMDB merged into another wished for
+// too goes, the ones after it staying): a new wish comes after the last,
+// never beside it.
+func TestWishAfterAGap(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	_, p, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	for _, title := range []string{"movie/tmdb/1", "movie/tmdb/2", "movie/tmdb/3"} {
+		s.AddWish(ctx, p.ID, title)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM wishes WHERE title = 'movie/tmdb/2'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddWish(ctx, p.ID, "movie/tmdb/4"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Wishes(ctx, p.ID)
+	if len(got) != 3 || got[2].Title != "movie/tmdb/4" || got[2].Position <= got[1].Position {
+		t.Errorf("after a gap: %+v", got)
+	}
+}
+
 func TestWishlistFull(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
