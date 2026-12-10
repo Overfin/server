@@ -412,6 +412,11 @@ func (w *Walker) dirty(ctx context.Context) error {
 			}
 			continue
 		}
+		// A library folder that reads as empty (a share unmounted from
+		// it): its files stay, as in the whole walk.
+		if dir == root && len(entries) == 0 {
+			continue
+		}
 		looked[dir] = true
 		// A folder in it that's gone (deleted, or renamed: a move) takes
 		// its files with it now, not at the next walk, so a file moved

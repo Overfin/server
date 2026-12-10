@@ -336,3 +336,28 @@ func TestOwnFoldersLeftOut(t *testing.T) {
 		t.Fatalf("walked: %v", got)
 	}
 }
+
+// An event on a library folder that reads as empty (a share unmounted
+// from it) keeps its files, as the whole walk does.
+func TestEventOnEmptyLibraryFolderKeepsFiles(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "Heat (1995)", "Heat.mkv"), true)
+	write(t, filepath.Join(root, "Loose.mkv"), true)
+	changes := make(chan Change, 10)
+	w := newWalker(root, changes)
+	w.files, w.seen = map[string]File{}, map[string]seenFile{}
+	ctx := context.Background()
+	if err := w.walk(ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-changes
+	os.RemoveAll(filepath.Join(root, "Heat (1995)"))
+	os.Remove(filepath.Join(root, "Loose.mkv"))
+	w.events = &events{fd: -1, byWatch: map[int]string{}, byFolder: map[string]int{}, changed: map[string]bool{root: true}}
+	if err := w.dirty(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(w.Files("films")); n != 2 {
+		t.Fatalf("%d files left, want 2", n)
+	}
+}
