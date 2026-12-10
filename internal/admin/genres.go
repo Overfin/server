@@ -94,8 +94,27 @@ func (p *Panel) setGenres(w http.ResponseWriter, r *http.Request, s *session) {
 	var out genresJSON
 	if err == nil {
 		out, err = p.genresState(ctx)
+		if errors.Is(err, errGenres) {
+			// Saved all the same: TMDB not listing its genres just now
+			// leaves the ones left out shown by number, as those it no
+			// longer lists are, rather than a failure the change didn't have.
+			p.Logger.Warn("TMDB's genres", "err", err)
+			out, err = savedGenres(req), nil
+		}
 	}
 	p.writeGenres(w, out, err)
+}
+
+// savedGenres lists the genres left out by number alone.
+func savedGenres(req store.GenresLeftOut) genresJSON {
+	out := genresJSON{Movie: []genreJSON{}, Series: []genreJSON{}}
+	for _, id := range req.Movie {
+		out.Movie = append(out.Movie, genreJSON{ID: id, Name: "Genre " + strconv.Itoa(id), Left: true})
+	}
+	for _, id := range req.Series {
+		out.Series = append(out.Series, genreJSON{ID: id, Name: "Genre " + strconv.Itoa(id), Left: true})
+	}
+	return out
 }
 
 func (p *Panel) writeGenres(w http.ResponseWriter, out genresJSON, err error) {

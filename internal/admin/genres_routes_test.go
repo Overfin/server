@@ -13,7 +13,8 @@ import (
 // The genres left out, from the panel: TMDB's of each kind, those left
 // out marked; one TMDB no longer lists still shown by number, to take it
 // back; numbers that can't be a genre, or a body that isn't one, refused,
-// nothing saved; without TMDB itself, unavailable; TMDB failing, said so.
+// nothing saved; without TMDB itself, unavailable; TMDB failing, said so,
+// though a change saved meanwhile is answered as saved.
 func TestGenresLeftOutRoutes(t *testing.T) {
 	p, b, db, _ := signedInPanel(t)
 	failing := false
@@ -60,6 +61,14 @@ func TestGenresLeftOutRoutes(t *testing.T) {
 	failing = true
 	if rec := b.do("GET", "/admin/api/genres-left-out", "", nil); rec.Code != http.StatusBadGateway {
 		t.Errorf("TMDB failing: %d", rec.Code)
+	}
+	// A change saved while TMDB fails is answered as saved, by number.
+	rec = b.do("PUT", "/admin/api/genres-left-out", `{"movie":[35],"series":[]}`, nil)
+	if read(rec); rec.Code != 200 || mustJSON(got) != `{"movie":[{"id":35,"name":"Genre 35","left":true}],"series":[]}` {
+		t.Errorf("saved while TMDB fails: %d %s", rec.Code, mustJSON(got))
+	}
+	if left, _ := db.GenresLeftOut(context.Background()); len(left.Movie) != 1 || left.Movie[0] != 35 {
+		t.Errorf("saved while TMDB fails: %+v", left)
 	}
 	p.TMDBGenres = nil
 	b.h = p.Handler()
