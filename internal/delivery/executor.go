@@ -194,6 +194,7 @@ func (e *Executor) Plan(ctx context.Context, c store.IndexedCopy, r Request) (*P
 			if t := track(facts, audio); t != nil && t.Channels > 0 {
 				a.Channels = min(a.Channels, t.Channels)
 			}
+			a.Channels = encoderChannels(a.Codec, a.Channels)
 		}
 		o.Audio = a
 	}

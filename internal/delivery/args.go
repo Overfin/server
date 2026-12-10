@@ -416,6 +416,23 @@ func sdrParams(v *wire.VideoStream) string {
 // converts to (registry tokens).
 var audioEncoders = map[string]string{"aac": "libfdk_aac", "ac3": "ac3", "eac3": "eac3", "mp3": "libmp3lame", "opus": "libopus", "flac": "flac"}
 
+// encoderChannels is the most channels, up to n, codec's encoder takes:
+// ffmpeg gives -ac its default layout, which some refuse (AC-3 and E-AC-3
+// past 5.1, MP3 past stereo, Opus at 2.1 and 4.0), failing every segment.
+func encoderChannels(codec string, n int) int {
+	switch codec {
+	case "ac3", "eac3":
+		return min(n, 6)
+	case "mp3":
+		return min(n, 2)
+	case "opus":
+		if n == 3 || n == 4 {
+			return 2
+		}
+	}
+	return n
+}
+
 // audioBitrate is a converted audio stream's rate, bits a second: the
 // one audioArgs asks; FLAC, lossless, is asked none, and takes at most
 // what uncompressed 16-bit 48 kHz sound does.
