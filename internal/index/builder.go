@@ -213,13 +213,17 @@ type work struct {
 }
 
 // staying are the items of the folder's files from before that are still
-// here: a file of theirs the walk found again.
+// here: a file of theirs the walk found again, where it was or renamed
+// (found again by fingerprint), so that none is taken for a departed one.
 func (w *work) staying() map[string]bool {
 	here := make(map[string]bool, len(w.files))
+	out := map[string]bool{}
 	for _, f := range w.files {
 		here[f.Path()] = true
+		if s, ok := w.moved[f.Path()]; ok {
+			out[s.item] = true
+		}
 	}
-	out := map[string]bool{}
 	for p, o := range w.old {
 		if here[p] {
 			out[o.ItemID] = true
