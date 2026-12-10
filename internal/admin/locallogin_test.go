@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/overfin/server/internal/config"
@@ -102,6 +103,34 @@ func TestLocalLoginTries(t *testing.T) {
 	}
 	if rec := localSignInTry(h, "10.20.30.8:1", "operator", "Panel-pass-2026!", ""); rec.Code != http.StatusSeeOther {
 		t.Errorf("another address: %d", rec.Code)
+	}
+}
+
+// Wrong tries sent together are counted as they come, not once their
+// password is checked: no more than five are checked. Signing in counts
+// for nothing.
+func TestLocalLoginTriesTogether(t *testing.T) {
+	h := localPanel(t)
+	for i := 0; i < localPerAddress+2; i++ {
+		if rec := localSignInTry(h, "10.20.30.9:1", "operator", "Panel-pass-2026!", ""); rec.Code != http.StatusSeeOther {
+			t.Fatalf("signing in, %d: %d", i, rec.Code)
+		}
+	}
+	var wg sync.WaitGroup
+	codes := make(chan int, 4*localPerAddress)
+	for i := 0; i < 4*localPerAddress; i++ {
+		wg.Go(func() { codes <- localSignInTry(h, "10.20.30.7:1", "operator", "nope-nope-2026!", "").Code })
+	}
+	wg.Wait()
+	close(codes)
+	checked := 0
+	for c := range codes {
+		if c == http.StatusUnauthorized {
+			checked++
+		}
+	}
+	if checked > localPerAddress {
+		t.Errorf("%d tries checked, at most %d", checked, localPerAddress)
 	}
 }
 

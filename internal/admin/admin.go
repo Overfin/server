@@ -193,7 +193,7 @@ type Panel struct {
 
 	mu         sync.Mutex
 	sessions   map[string]*session // by token hash
-	localTries localTries          // the panel's own login: failed tries
+	localTries localTries          // the panel's own login: its tries, failed or being checked
 	now        func() time.Time
 }
 

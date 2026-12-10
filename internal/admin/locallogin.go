@@ -46,8 +46,10 @@ func recent(ts []time.Time, now time.Time) []time.Time {
 	return out
 }
 
-// allowed says whether addr may try again now.
-func (l *localTries) allowed(addr netip.Addr, now time.Time) bool {
+// take counts a try from addr now, before its password is checked, and
+// says whether it may be made: counted only after, tries sent together
+// would all pass while the first was being checked.
+func (l *localTries) take(addr netip.Addr, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.by == nil {
@@ -55,14 +57,30 @@ func (l *localTries) allowed(addr netip.Addr, now time.Time) bool {
 	}
 	l.by[addr] = recent(l.by[addr], now)
 	l.every = recent(l.every, now)
-	return len(l.by[addr]) < localPerAddress && len(l.every) < localEveryone
-}
-
-func (l *localTries) failed(addr netip.Addr, now time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	if len(l.by[addr]) >= localPerAddress || len(l.every) >= localEveryone {
+		return false
+	}
 	l.by[addr] = append(l.by[addr], now)
 	l.every = append(l.every, now)
+	return true
+}
+
+// giveBack uncounts a try take counted at now that signed in.
+func (l *localTries) giveBack(addr netip.Addr, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.by[addr] = dropOne(l.by[addr], now)
+	l.every = dropOne(l.every, now)
+}
+
+// dropOne takes the last t out of ts.
+func dropOne(ts []time.Time, t time.Time) []time.Time {
+	for i := len(ts) - 1; i >= 0; i-- {
+		if ts[i].Equal(t) {
+			return append(ts[:i], ts[i+1:]...)
+		}
+	}
+	return ts
 }
 
 var localPage = template.Must(template.New("login").Parse(`<!doctype html>
@@ -133,7 +151,7 @@ func (p *Panel) localSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 	addr := clientAddr(r)
 	now := p.clock()
-	if !p.localTries.allowed(addr, now) {
+	if !p.localTries.take(addr, now) {
 		p.Logger.Warn("control panel sign-in: too many tries", "from", addr.String())
 		showLocal(w, http.StatusTooManyRequests, localForm{Error: "Too many tries. Wait 15 minutes, then try again.", Username: username, Return: ret})
 		return
@@ -148,11 +166,11 @@ func (p *Panel) localSignIn(w http.ResponseWriter, r *http.Request) {
 	// doesn't tell which was wrong.
 	good := ok && password.Check(hash, pw)
 	if !ok || subtle.ConstantTimeCompare([]byte(username), []byte(want)) != 1 || !good {
-		p.localTries.failed(addr, now)
 		p.Logger.Warn("control panel sign-in: wrong username or password", "from", addr.String())
 		showLocal(w, http.StatusUnauthorized, localForm{Error: "Wrong username or password.", Username: username, Return: ret})
 		return
 	}
+	p.localTries.giveBack(addr, now)
 	// The panel's own login has no identity provider's subject: logs name
 	// it by a keyed hash of its username, as they name everyone else.
 	p.startSession(w, r, username, "panel:"+username)
