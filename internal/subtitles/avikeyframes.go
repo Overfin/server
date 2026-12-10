@@ -2,6 +2,7 @@ package subtitles
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -45,7 +46,7 @@ func isAVI(r io.ReaderAt) bool {
 
 // aviKeyframes reads the keyframes of an AVI file, in milliseconds from
 // its start, sorted.
-func aviKeyframes(r io.ReaderAt, size int64) ([]int64, error) {
+func aviKeyframes(ctx context.Context, r io.ReaderAt, size int64) ([]int64, error) {
 	var hdrl, idx1 []byte
 	var head [12]byte
 	movi := int64(-1) // where the movi list's own id is
@@ -62,8 +63,12 @@ func aviKeyframes(r io.ReaderAt, size int64) ([]int64, error) {
 			return nil, errNotRead
 		}
 	}
-	// The chunks of the first RIFF: hdrl, movi, idx1.
-	for pos := int64(12); pos+8 <= size && (hdrl == nil || idx1 == nil); {
+	// The chunks of the first RIFF: hdrl, movi, idx1. ctx ends it: a file
+	// of millions of empty chunks is as many reads.
+	for pos, i := int64(12), 0; pos+8 <= size && (hdrl == nil || idx1 == nil); i++ {
+		if i%1024 == 1023 && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if _, err := r.ReadAt(head[:], pos); err != nil && !errors.Is(err, io.EOF) {
 			return nil, err
 		}

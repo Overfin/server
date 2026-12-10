@@ -1,6 +1,7 @@
 package subtitles
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -33,8 +34,8 @@ func isMP4(r io.ReaderAt) bool {
 // mp4Keyframes reads the keyframes of an MP4 file, in milliseconds from its
 // start, sorted. A fragmented file (its samples in moof boxes, none in its
 // moov) has none here.
-func mp4Keyframes(r io.ReaderAt, size int64) ([]int64, error) {
-	moov, err := mp4Moov(r, size)
+func mp4Keyframes(ctx context.Context, r io.ReaderAt, size int64) ([]int64, error) {
+	moov, err := mp4Moov(ctx, r, size)
 	if err != nil {
 		return nil, err
 	}
@@ -65,9 +66,13 @@ func mp4Keyframes(r io.ReaderAt, size int64) ([]int64, error) {
 }
 
 // mp4Moov reads the file's moov, wherever it is among its top-level boxes.
-func mp4Moov(r io.ReaderAt, size int64) ([]byte, error) {
+// ctx ends it: a file of millions of tiny boxes is as many reads.
+func mp4Moov(ctx context.Context, r io.ReaderAt, size int64) ([]byte, error) {
 	var head [16]byte
-	for pos := int64(0); pos+8 <= size; {
+	for pos, i := int64(0), 0; pos+8 <= size; i++ {
+		if i%1024 == 1023 && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if _, err := r.ReadAt(head[:8], pos); err != nil {
 			return nil, err
 		}

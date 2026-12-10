@@ -55,9 +55,9 @@ func Keyframes(ctx context.Context, file io.ReaderAt, size int64) ([]int64, erro
 		}
 	case isMP4(file) || isAVI(file):
 		if isAVI(file) {
-			times, err = aviKeyframes(file, size)
+			times, err = aviKeyframes(ctx, file, size)
 		} else {
-			times, err = mp4Keyframes(file, size)
+			times, err = mp4Keyframes(ctx, file, size)
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
