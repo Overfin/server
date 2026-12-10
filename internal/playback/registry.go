@@ -380,7 +380,9 @@ func (t *Tickets) Begin(s *Stream, d *delivery.Started, media []byte, now time.T
 		}
 		return nil, &e
 	}
-	s.starting = false
+	// Its start counts as activity: one slower than IdleLimit isn't born
+	// expired.
+	s.starting, s.lastSeen = false, now
 	if d != nil {
 		s.Delivery, s.MediaPlaylist = d, media
 	}
