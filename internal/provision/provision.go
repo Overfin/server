@@ -59,6 +59,17 @@ type Provisioner struct {
 	// Created, when set, is told of each account made (notices). It must
 	// not block.
 	Created func(acct *store.Account)
+	// Shared are the locks and limits every Provisioner of the run holds
+	// in common: a rebuild (a reload, a setting saved in the panel) makes a
+	// new one, which mustn't lift them, nor make a second account for one
+	// person beside the first one's. Nil: its own.
+	Shared *Shared
+	own    Shared
+}
+
+// Shared is what Provisioners hold in common: creation's lock and rate,
+// history copies' lock and failed tries.
+type Shared struct {
 	// mu serializes account creation (a new account with a copied history
 	// too). It rules out two accounts for one person.
 	mu sync.Mutex
@@ -69,6 +80,14 @@ type Provisioner struct {
 	copying  sync.Mutex
 	limiter  bucket
 	attempts failures
+}
+
+// shared is the Provisioner's Shared, or its own.
+func (p *Provisioner) shared() *Shared {
+	if p.Shared != nil {
+		return p.Shared
+	}
+	return &p.own
 }
 
 // Find returns the account and owner profile for id, or ErrNoAccount.
@@ -132,8 +151,8 @@ func (p *Provisioner) Create(ctx context.Context, id identity.Identity, hooks *H
 	if err := p.allowed(id); err != nil {
 		return nil, nil, err
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.shared().mu.Lock()
+	defer p.shared().mu.Unlock()
 
 	// Checked under the lock: someone may have just created it.
 	if _, _, err := p.Find(ctx, id); !errors.Is(err, ErrNoAccount) {
@@ -142,17 +161,17 @@ func (p *Provisioner) Create(ctx context.Context, id identity.Identity, hooks *H
 		}
 		return nil, nil, err
 	}
-	if !p.limiter.allow(time.Now()) {
+	if !p.shared().limiter.allow(time.Now()) {
 		return nil, nil, ErrRateLimited
 	}
 	// Refused (no invitation, say): no account made, none counted.
 	if err := hooks.before(ctx); err != nil {
-		p.limiter.giveBack()
+		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
 	acct, owner, err := p.create(ctx, id.Subject)
 	if err != nil {
-		p.limiter.giveBack()
+		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
 	if err := hooks.after(ctx, acct, owner); err != nil {
@@ -195,7 +214,7 @@ const copyTimeout = 5 * time.Minute
 
 // fetch signs in to the other server as the person (subject, for limiting
 // failed tries), checks that their account there wasn't copied already,
-// reads their history and signs out. Callers hold p.copying.
+// reads their history and signs out. Callers hold p.shared().copying.
 func (p *Provisioner) fetch(ctx context.Context, from *personal.Server, username, password string, history History,
 	subject string, now time.Time) (copied, error) {
 	// Another server: bounded (a new account's copy holds sign-ups meanwhile).
@@ -210,7 +229,7 @@ func (p *Provisioner) fetch(ctx context.Context, from *personal.Server, username
 	if err != nil {
 		if personal.IsStatus(err, http.StatusUnauthorized) || personal.IsStatus(err, http.StatusForbidden) ||
 			personal.IsStatus(err, http.StatusNotFound) || personal.IsStatus(err, http.StatusBadRequest) {
-			p.attempts.fail(subject, now)
+			p.shared().attempts.fail(subject, now)
 			p.Logger.Info("history copy failed: wrong credentials", "user", p.logID(subject))
 			return copied{}, ErrClaimFailed
 		}
@@ -246,17 +265,17 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 		return ErrClaimNotAllowed
 	}
 	now := time.Now()
-	if !p.attempts.allow(subject, now) {
+	if !p.shared().attempts.allow(subject, now) {
 		return ErrRateLimited
 	}
-	p.copying.Lock()
-	defer p.copying.Unlock()
+	p.shared().copying.Lock()
+	defer p.shared().copying.Unlock()
 	// The time again: another copy may have held the lock minutes, and a
 	// failure stamped that much earlier would leave the count early.
 	now = time.Now()
 	// Again under the lock: tries sent together all passed the first check
 	// while none had failed yet (fetch counts a failure under the lock).
-	if !p.attempts.allow(subject, now) {
+	if !p.shared().attempts.allow(subject, now) {
 		return ErrRateLimited
 	}
 	if _, done, err := p.Store.AccountCopy(ctx, accountID); err != nil {
@@ -278,7 +297,7 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 	if err := p.Store.RecordCopy(context.WithoutCancel(ctx), got.server, got.user, accountID); err != nil {
 		return err
 	}
-	p.attempts.reset(subject)
+	p.shared().attempts.reset(subject)
 	p.Logger.Info("a history was copied into an account", "user", p.logID(subject),
 		"titles", len(got.states), "left out", got.skipped)
 	return nil
@@ -300,19 +319,19 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		return nil, nil, err
 	}
 	now := time.Now()
-	if !p.attempts.allow(id.Subject, now) {
+	if !p.shared().attempts.allow(id.Subject, now) {
 		return nil, nil, ErrRateLimited
 	}
 
 	// copying first: waiting for another copy (CopyInto's) holds up
 	// nobody's sign-up.
-	p.copying.Lock()
-	defer p.copying.Unlock()
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.shared().copying.Lock()
+	defer p.shared().copying.Unlock()
+	p.shared().mu.Lock()
+	defer p.shared().mu.Unlock()
 	now = time.Now() // as CopyInto does
 	// Again under the lock, as CopyInto does.
-	if !p.attempts.allow(id.Subject, now) {
+	if !p.shared().attempts.allow(id.Subject, now) {
 		return nil, nil, ErrRateLimited
 	}
 
@@ -322,7 +341,7 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		}
 		return nil, nil, err
 	}
-	if !p.limiter.allow(now) {
+	if !p.shared().limiter.allow(now) {
 		return nil, nil, ErrRateLimited
 	}
 	// Features have their say first (an invitation, say), before the old
@@ -330,19 +349,19 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 	// Refused, or the old server said no: no account made, none counted
 	// (wrong passwords have their own limit, attempts).
 	if err := hooks.before(ctx); err != nil {
-		p.limiter.giveBack()
+		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
 
 	got, err := p.fetch(ctx, from, username, password, history, id.Subject, now)
 	if err != nil {
-		p.limiter.giveBack()
+		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
 
 	acct, owner, err := p.create(ctx, id.Subject)
 	if err != nil {
-		p.limiter.giveBack()
+		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
 	err = p.Store.RecordCopy(ctx, got.server, got.user, acct.ID)
@@ -360,7 +379,7 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		}
 		return nil, nil, err
 	}
-	p.attempts.reset(id.Subject)
+	p.shared().attempts.reset(id.Subject)
 	p.Logger.Info("account made with a copied history", "user", p.logID(id.Subject),
 		"titles", len(states), "left out", skipped)
 	// Read back whole, as Create does (an invitation's template), and

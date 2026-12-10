@@ -93,6 +93,13 @@ type shared struct {
 	titles *catalog.Titles
 	// texts keeps titles' texts in the other languages offered.
 	texts *catalog.Texts
+	// signIn and accounts are the sign-in's limits, and account creation's
+	// locks and limits, for the whole run: each build's sign-in and
+	// Provisioner use them, so a rebuild (a reload, a setting saved in the
+	// panel, TMDB's token) lifts none (rules 23, 48, 87, 103). Made by
+	// newGateway.
+	signIn   *api.SignInLimits
+	accounts *provision.Shared
 	// searches limits searches per account, across reloads.
 	searches *api.AccountLimiter
 	lookups  *api.AccountLimiter
@@ -133,6 +140,7 @@ func newProvisioner(cfg *config.Config, sh *shared) *provision.Provisioner {
 		AdminGroup:    adminGroup(cfg),
 		LogKey:        sh.keys.LogID,
 		Logger:        sh.logger,
+		Shared:        sh.accounts,
 	}
 	if sh.notices != nil {
 		p.Created = sh.notices.Joined
@@ -200,7 +208,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	var managed *api.Managed
 	if cfg.Identity.Mode == "managed" {
 		managed = &api.Managed{Sessions: sessions, Store: db, Provisioner: prov, CodeKey: k.EmailLink, DeviceKey: k.Device,
-			Proof: sh.proof, Mail: sh.mailer, Emails: sh.emails, SiteURL: siteURL(cfg),
+			Proof: sh.proof, Limits: sh.signIn, Mail: sh.mailer, Emails: sh.emails, SiteURL: siteURL(cfg),
 			LoginLifetime: 30 * 24 * time.Hour, FreshFor: 5 * time.Minute, Logger: logger}
 		if cfg.Site.Demo {
 			managed.DemoEmail, managed.DemoPassword = cfg.Site.DemoEmail, cfg.Site.DemoPassword
@@ -413,6 +421,12 @@ type gateway struct {
 }
 
 func newGateway(path string, cfg *config.Config, sh *shared) (*gateway, error) {
+	if sh.signIn == nil {
+		sh.signIn = api.NewSignInLimits()
+	}
+	if sh.accounts == nil {
+		sh.accounts = &provision.Shared{}
+	}
 	cfg, err := effective(context.Background(), cfg, sh.db, sh.logger)
 	if err != nil {
 		return nil, err

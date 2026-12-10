@@ -103,6 +103,10 @@ type Managed struct {
 	// demo's shared account (site.demo_email, site.demo_password, set in
 	// demo mode only).
 	DemoEmail, DemoPassword string
+	// Limits are the sign-in's limits, kept for the whole run: a rebuild
+	// (a reload, a setting saved in the panel) makes a new Managed, and
+	// mustn't lift them. Nil: its own.
+	Limits *SignInLimits
 
 	once     sync.Once
 	byIP     *windowLimiter
@@ -119,19 +123,42 @@ type Managed struct {
 
 func (*Managed) Name() string { return "signin" }
 
+// SignInLimits are the sign-in's limits (SECURITY.md rules 48, 103):
+// password tries, screens' codes, password checks at once.
+type SignInLimits struct {
+	byIP, byEmail, tries, triesAll, deviceStarts, deviceChecks *windowLimiter
+	codesBySubject, codesByClient                              *windowLimiter
+	hashing                                                    chan struct{}
+}
+
+// NewSignInLimits returns limits with nothing counted yet.
+func NewSignInLimits() *SignInLimits {
+	return &SignInLimits{
+		byIP:     &windowLimiter{max: 20, window: time.Minute},
+		byEmail:  &windowLimiter{max: passwordTries, window: 15 * time.Minute},
+		tries:    &windowLimiter{max: passwordTries, window: 15 * time.Minute},
+		triesAll: &windowLimiter{max: passwordTriesAll, window: 15 * time.Minute},
+		// New screen codes per address.
+		deviceStarts: &windowLimiter{max: 10, window: 10 * time.Minute},
+		// A screen asks every 3 seconds: room for a few at once.
+		deviceChecks:   &windowLimiter{max: 60, window: time.Minute},
+		codesBySubject: &windowLimiter{max: wrongCodes, window: 15 * time.Minute},
+		codesByClient:  &windowLimiter{max: wrongCodes, window: 15 * time.Minute},
+		// Password checks are slow on purpose: a few at a time.
+		hashing: make(chan struct{}, 2),
+	}
+}
+
 func (m *Managed) init() {
 	m.once.Do(func() {
-		m.byIP = &windowLimiter{max: 20, window: time.Minute}
-		m.byEmail = &windowLimiter{max: passwordTries, window: 15 * time.Minute}
-		m.tries = &windowLimiter{max: passwordTries, window: 15 * time.Minute}
-		m.triesAll = &windowLimiter{max: passwordTriesAll, window: 15 * time.Minute}
-		m.deviceStarts = &windowLimiter{max: 10, window: 10 * time.Minute}
-		// A screen asks every 3 seconds: room for a few at once.
-		m.deviceChecks = &windowLimiter{max: 60, window: time.Minute}
-		m.codesBySubject = &windowLimiter{max: wrongCodes, window: 15 * time.Minute}
-		m.codesByClient = &windowLimiter{max: wrongCodes, window: 15 * time.Minute}
-		// Password checks are slow on purpose: a few at a time.
-		m.hashing = make(chan struct{}, 2)
+		l := m.Limits
+		if l == nil {
+			l = NewSignInLimits()
+		}
+		m.byIP, m.byEmail, m.tries, m.triesAll = l.byIP, l.byEmail, l.tries, l.triesAll
+		m.deviceStarts, m.deviceChecks = l.deviceStarts, l.deviceChecks
+		m.codesBySubject, m.codesByClient = l.codesBySubject, l.codesByClient
+		m.hashing = l.hashing
 	})
 }
 
