@@ -929,6 +929,20 @@ func restartOnly(old, new *config.Config) []string {
 	if !bytes.Equal(old.Secrets.Key, new.Secrets.Key) {
 		changed = append(changed, "OVERFIN_SECRET_KEY")
 	}
+	// Federation's, read once when it starts (its engine, the outbound
+	// dialer's loopback rule, plain http for tests).
+	if !slices.Equal(old.Site.Certificates, new.Site.Certificates) {
+		changed = append(changed, "site.certificates")
+	}
+	if old.Federation.AllowLoopback != new.Federation.AllowLoopback {
+		changed = append(changed, "federation.allow_loopback")
+	}
+	if old.Federation.TestPlainHTTP != new.Federation.TestPlainHTTP {
+		changed = append(changed, "federation.test_plain_http")
+	}
+	if old.Federation.BurnIn != new.Federation.BurnIn {
+		changed = append(changed, "federation.burn_in")
+	}
 	return changed
 }
 
