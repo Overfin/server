@@ -44,11 +44,13 @@ func (s *Store) SeriesUpNext(ctx context.Context, profileID string, series Title
 	if err := rows.Err(); err != nil || len(episodes) == 0 {
 		return "", 0, err
 	}
-	// The one in the middle, the latest first.
+	// The one in the middle, the latest first: watched before and started
+	// again too, as Continue Watching has it (finishing one, or marking it
+	// watched, puts its position back to 0).
 	var title string
 	var pos int64
 	err = s.read.QueryRowContext(ctx, `SELECT title, position_ms FROM profile_titles
-		WHERE profile_id = ? AND title >= ? AND title < ? AND position_ms > 0 AND played = 0
+		WHERE profile_id = ? AND title >= ? AND title < ? AND position_ms > 0
 		ORDER BY last_played_at DESC LIMIT 1`, profileID, lo, hi).Scan(&title, &pos)
 	if err == nil {
 		if at[title] {

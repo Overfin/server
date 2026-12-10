@@ -40,6 +40,9 @@ func TestSeriesUpNext(t *testing.T) {
 	check("into the next season", "series/tmdb/1/s2/e1", 0)
 	s.RecordPlay(ctx, prof.ID, "series/tmdb/1/s2/e1", id(4), 0, true, now.Add(-time.Minute))
 	check("the end: the first again", "series/tmdb/1/s1/e1", 0)
+	// Watched before and started again: that one, where it stopped.
+	s.RecordPlay(ctx, prof.ID, "series/tmdb/1/s1/e1", id(2), 500_000, false, now)
+	check("a rewatch in the middle", "series/tmdb/1/s1/e1", 500_000)
 	if key, _, err := s.SeriesUpNext(ctx, prof.ID, TitleRef{Kind: "series", Source: "tmdb", ID: "2"}, nil); key != "" || err != nil {
 		t.Errorf("no episodes: %q %v", key, err)
 	}
