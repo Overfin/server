@@ -262,7 +262,9 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 		if !peerTicket(st) {
 			r.Header.Del("Range")
 		}
-		http.ServeContent(w, r, "", time.Time{}, f)
+		// Read until the playback ends (keepInUse cancels ctx then): the
+		// rest of the segment doesn't go (rules 45, 49).
+		http.ServeContent(w, r, "", time.Time{}, delivery.Stoppable(f, ctx.Done()))
 	}
 }
 

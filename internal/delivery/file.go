@@ -69,6 +69,12 @@ func ServeFile(w http.ResponseWriter, r *http.Request, s *Started, f *files.File
 	http.ServeContent(w, r, "", time.Time{}, stoppable{f: f, done: done})
 }
 
+// Stoppable is f read until done closes: a response that ends with its
+// playback (rules 45, 49), as ServeFile's.
+func Stoppable(f io.ReadSeeker, done <-chan struct{}) io.ReadSeeker {
+	return stoppable{f: f, done: done}
+}
+
 // stoppable is a file read until done closes.
 type stoppable struct {
 	f    io.ReadSeeker

@@ -1,13 +1,16 @@
 package api_test
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/delivery"
+	"github.com/overfin/server/internal/playback"
 )
 
 // A delivery's segments come from its Maker by the names in Overfin's
@@ -141,4 +144,36 @@ func live0Ticket(t *testing.T, x *twoServers) string {
 		t.Fatalf("B's playbacks: %d", len(live))
 	}
 	return live[0].Ticket
+}
+
+// A playback that ends (an administrator's stop, a sign-out, a takeover)
+// takes the segment being sent along (rules 45, 49): the rest of it
+// doesn't go. The whole segment went.
+func TestSegmentStopsWithItsPlayback(t *testing.T) {
+	p := playedServer(t, options{})
+	big := bytes.Repeat([]byte("x"), 64<<20)
+	p.maker.mu.Lock()
+	p.maker.segBody = big
+	p.maker.mu.Unlock()
+	code, a, raw := play(t, p.srv, `{"titleId":"title_movie_tmdb_949","versionId":"`+heatCopy+`","delivery":"remux","mediaType":"video/mp2t"}`)
+	if code != 201 {
+		t.Fatalf("play: %d %s", code, raw)
+	}
+	req, _ := http.NewRequest("GET", p.srv.URL+"/api/v1/stream/"+a.Ticket+"/seg0.ts", nil)
+	req.Header.Set("Remote-User", subject)
+	res, err := client(p.srv, subject).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if _, err := io.ReadFull(res.Body, make([]byte, 64<<10)); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range p.tickets.Where(func(*playback.Stream) bool { return true }) {
+		p.tickets.Remove(s, "stopped", "admin", time.Now())
+	}
+	n, _ := io.Copy(io.Discard, res.Body)
+	if got := n + 64<<10; got >= int64(len(big)) {
+		t.Errorf("the whole segment went after its playback ended: %d bytes", got)
+	}
 }

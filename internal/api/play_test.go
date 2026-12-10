@@ -45,6 +45,8 @@ type testMaker struct {
 	// segment of 6 s.
 	playlist []byte
 	segErr   error
+	// segBody, when set, is what every segment holds.
+	segBody []byte
 }
 
 func (m *testMaker) Encoders(context.Context) (delivery.Encoders, error) { return m.enc, nil }
@@ -104,7 +106,7 @@ func segmentBody(name string) string {
 // the Maker does; segErr, when set, is what it answers instead.
 func (m *testMaker) Segment(_ context.Context, id, name string) (*os.File, error) {
 	m.mu.Lock()
-	err := m.segErr
+	err, body := m.segErr, m.segBody
 	m.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -114,7 +116,11 @@ func (m *testMaker) Segment(_ context.Context, id, name string) (*os.File, error
 		return nil, err
 	}
 	os.Remove(f.Name())
-	f.WriteString(segmentBody(name))
+	if body != nil {
+		f.Write(body)
+	} else {
+		f.WriteString(segmentBody(name))
+	}
 	f.Seek(0, 0)
 	return f, nil
 }
