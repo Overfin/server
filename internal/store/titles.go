@@ -380,8 +380,10 @@ func (s *Store) PurgeTitles(ctx context.Context, before time.Time) (int64, error
 	return res.RowsAffected()
 }
 
-// ForgetTMDB deletes every title, list, certification and text: Overfin no
-// longer uses TMDB's data, and its terms ask for it to be deleted then.
+// ForgetTMDB deletes every title, list, certification, text and
+// collection: Overfin no longer uses TMDB's data, and its terms ask for it
+// to be deleted then. IDs alone stay (own_episodes, episode_imdb): what
+// profiles watched is keyed by them.
 func (s *Store) ForgetTMDB(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -392,7 +394,7 @@ func (s *Store) ForgetTMDB(ctx context.Context) error {
 		`DELETE FROM rating_scales`, `DELETE FROM title_ratings`, `DELETE FROM title_ratings_fetched`, `DELETE FROM title_ages`,
 		`DELETE FROM artwork`, `DELETE FROM artwork_fetched`, `DELETE FROM catalog_episodes`, `DELETE FROM catalog_seasons`, `DELETE FROM tmdb_people`,
 		`DELETE FROM catalog_title_texts`, `DELETE FROM catalog_season_texts`, `DELETE FROM catalog_episode_texts`, `DELETE FROM tmdb_found`,
-		`DELETE FROM tmdb_genre_names`} {
+		`DELETE FROM tmdb_genre_names`, `DELETE FROM collections`, `DELETE FROM collections_to_find`} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}
