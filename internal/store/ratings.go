@@ -63,10 +63,6 @@ func (s *Store) CountryRatingsCountry(ctx context.Context) (string, error) {
 // to follow the server's country, and works titles' ages out again when
 // the country that applies changes: they go by its ratings first.
 func (s *Store) SetRatingsCountry(ctx context.Context, country string) error {
-	old, err := s.RatingsCountry(ctx)
-	if err != nil {
-		return err
-	}
 	chosen, ok, err := s.ChosenRatingsCountry(ctx)
 	if err != nil {
 		return err
@@ -81,15 +77,24 @@ func (s *Store) SetRatingsCountry(ctx context.Context, country string) error {
 	if err != nil {
 		return err
 	}
-	return s.refreshAgesIfMoved(ctx, old)
+	return s.refreshAgesIfMoved(ctx)
 }
 
 // refreshAgesIfMoved works titles' ages out again when the ratings country
-// is no longer old.
-func (s *Store) refreshAgesIfMoved(ctx context.Context, old string) error {
+// isn't the one they were worked out for: also after a refresh that
+// failed, the next change of settings tries again.
+func (s *Store) refreshAgesIfMoved(ctx context.Context) error {
 	now, err := s.RatingsCountry(ctx)
-	if err != nil || now == old {
+	if err != nil {
 		return err
+	}
+	var v []byte
+	err = s.read.QueryRowContext(ctx, `SELECT value FROM meta WHERE name = 'ages-country'`).Scan(&v)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil && string(v) == now {
+		return nil
 	}
 	return s.RefreshTitleAges(ctx)
 }
@@ -188,6 +193,9 @@ func (s *Store) TitlesToRate(ctx context.Context, before, pendingBefore time.Tim
 // SetTitleRatings replaces a title's certifications, by country (none:
 // TMDB has none), and when it came out (see TitleRelease; "" unknown).
 func (s *Store) SetTitleRatings(ctx context.Context, t RatedTitle, ratings map[string][]string, released, atHome string, at time.Time) error {
+	// The country read and the age written with no refresh in between.
+	s.ages.Lock()
+	defer s.ages.Unlock()
 	country, err := s.RatingsCountry(ctx)
 	if err != nil {
 		return err

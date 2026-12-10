@@ -62,10 +62,6 @@ func (s *Store) SetCountryLanguages(ctx context.Context, country string, offered
 	if err != nil {
 		return false, err
 	}
-	oldCountry, err := s.RatingsCountry(ctx)
-	if err != nil {
-		return false, err
-	}
 	values := map[string]string{"languages": strings.Join(offered, ","), "default-language": def}
 	if country != "" {
 		values["server-country"] = country
@@ -76,7 +72,7 @@ func (s *Store) SetCountryLanguages(ctx context.Context, country string, offered
 			return false, err
 		}
 	}
-	if err := s.refreshAgesIfMoved(ctx, oldCountry); err != nil {
+	if err := s.refreshAgesIfMoved(ctx); err != nil {
 		return false, err
 	}
 	if def != old {

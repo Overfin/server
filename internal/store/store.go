@@ -19,6 +19,7 @@ import (
 	"io/fs"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/overfin/server/internal/ids"
@@ -47,6 +48,9 @@ type Store struct {
 	details detailsCache
 	// gone is the keys of TMDB IDs TMDB removed (gone.go).
 	gone goneCache
+	// ages is held while titles' ages are worked out (ages.go): the
+	// ratings country read, and the ages written with it, by one at a time.
+	ages sync.Mutex
 	// path is the database's file ("" for one opened without, in tests);
 	// backup is the copy made of it before migrating, if one was
 	// (backup.go).

@@ -150,13 +150,22 @@ func setTitleAge(ctx context.Context, ex execer, kind, tmdb string, ratings map[
 
 // RefreshTitleAges works every title's age out again from its ratings:
 // at start (the table of ages may have changed with Overfin), and when
-// the ratings country changes.
+// the ratings country changes. The ratings are read in its transaction,
+// so ratings kept meanwhile aren't overwritten by older ones; the country
+// the ages were worked out for is kept with them (refreshAgesIfMoved).
 func (s *Store) RefreshTitleAges(ctx context.Context) error {
+	s.ages.Lock()
+	defer s.ages.Unlock()
 	country, err := s.RatingsCountry(ctx)
 	if err != nil {
 		return err
 	}
-	rows, err := s.read.QueryContext(ctx, `SELECT kind, tmdb, country, certification FROM title_ratings ORDER BY kind, tmdb`)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT kind, tmdb, country, certification FROM title_ratings ORDER BY kind, tmdb`)
 	if err != nil {
 		return err
 	}
@@ -178,11 +187,6 @@ func (s *Store) RefreshTitleAges(ctx context.Context) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `DELETE FROM title_ages`); err != nil {
 		return err
 	}
@@ -190,6 +194,10 @@ func (s *Store) RefreshTitleAges(ctx context.Context) error {
 		if err := setTitleAge(ctx, tx, k.kind, k.tmdb, ratings, country); err != nil {
 			return err
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO meta (name, value) VALUES ('ages-country', ?)
+		ON CONFLICT (name) DO UPDATE SET value = excluded.value`, []byte(country)); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
