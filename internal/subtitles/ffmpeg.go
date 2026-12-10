@@ -98,8 +98,9 @@ func runFFmpeg(ctx context.Context, ffmpeg string, args []string, file *os.File,
 // textCharset is the character set ffmpeg is told a subtitle file is in:
 // none when it reads as UTF-8 (or starts with a byte order mark, which
 // ffmpeg reads), else Windows-1252, the usual one of the others (French
-// .srt files often are), whose every byte is a character: no line is
-// dropped. Its start is enough to tell.
+// .srt files often are). Five bytes aren't Windows-1252 characters
+// (0x81, 0x8D, 0x8F, 0x90, 0x9D): ffmpeg drops a line holding one, as a
+// file in another code page may. Its start is enough to tell.
 func textCharset(f io.ReaderAt) string {
 	buf := make([]byte, 256<<10)
 	n, err := f.ReadAt(buf, 0)
