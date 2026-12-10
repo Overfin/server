@@ -74,12 +74,15 @@ type Plan struct {
 	order *Order
 }
 
-// Method is the play answer's method: direct, remux or transcode.
+// Method is the play answer's method: direct, remux or transcode. A
+// transcode asked with both streams copied is still one (MSFP's method is
+// the delivery's, as wire.Serve gives it; the engine refuses another);
+// what counts as converting is VideoConverted.
 func (p *Plan) Method() string {
 	switch {
 	case p.Kind == KindFile:
 		return wire.MethodDirect
-	case p.VideoConverted || p.AudioConverted:
+	case p.VideoConverted || p.AudioConverted || p.Served.Method == wire.MethodTranscode:
 		return wire.MethodTranscode
 	}
 	return wire.MethodRemux
