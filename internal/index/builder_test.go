@@ -261,7 +261,9 @@ func TestBuildKeepsBesideNewFilm(t *testing.T) {
 func TestRematch(t *testing.T) {
 	ctx := context.Background()
 	b, st := setup(t)
-	b.Changed(ctx, change(file("Heat (1995)/Heat (1995) Bluray-1080p.mkv")))
+	heat := file("Heat (1995)/Heat (1995) Bluray-1080p.mkv")
+	b.Files = func(string) []walk.File { return []walk.File{heat} }
+	b.Changed(ctx, change(heat))
 	files, _ := st.IndexFiles(ctx, "", "")
 	film := files[root+"/Heat (1995)/Heat (1995) Bluray-1080p.mkv"].ItemID
 	if m, ok, err := st.MatchOf(ctx, film); err != nil || !ok || m.TMDB != "949" || len(m.Candidates) == 0 {

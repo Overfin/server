@@ -770,6 +770,7 @@ func run(logger *slog.Logger) error {
 			}
 			return out, nil
 		}}
+	cat.Files = sh.walker.Files
 	go sh.walker.Run(ctx)
 	// Titles' certifications (sh.ratings, made before the gateway).
 	go sh.ratings.Run(ctx)

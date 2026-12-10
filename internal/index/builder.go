@@ -45,7 +45,10 @@ type Builder struct {
 	Source TMDB
 	// Built is told after each change was indexed: the catalog's keepers
 	// (titles, wishes) look at what arrived.
-	Built  func()
+	Built func()
+	// Files are a library's files as the walk counts them now
+	// (Walker.Files): what Rematch indexes again.
+	Files  func(library string) []walk.File
 	Logger *slog.Logger
 
 	mu sync.Mutex
@@ -129,10 +132,16 @@ func (b *Builder) Prune(ctx context.Context) error {
 	return nil
 }
 
-// Rematch indexes again the title folders of items, as they are on disk,
-// their titles matched afresh: for titles TMDB removed (an ID it removed
-// is never a hint). It says which items it couldn't find a folder of.
+// Rematch indexes again the title folders of items, as they are on disk
+// (the walk's files, subtitles with them), their titles matched afresh:
+// for titles TMDB removed (an ID it removed is never a hint). A folder
+// the walk doesn't hold (none yet, before its first walk) is left as it
+// is.
 func (b *Builder) Rematch(ctx context.Context, items []string) error {
+	// Locked before the index is read: a change indexed meanwhile isn't
+	// undone from a stale reading.
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	libs, err := b.DB.MediaLibraries(ctx)
 	if err != nil {
 		return err
@@ -155,43 +164,28 @@ func (b *Builder) Rematch(ctx context.Context, items []string) error {
 			titles[f.Library][f.Title] = true
 		}
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	for _, l := range libs {
-		if len(titles[l.ID]) == 0 {
+		if len(titles[l.ID]) == 0 || b.Files == nil {
 			continue
 		}
-		c := walk.Change{Library: walk.Library{ID: l.ID, Folders: l.Folders}}
-		for t := range titles[l.ID] {
-			c.Titles = append(c.Titles, t)
+		c := walk.Change{Library: walk.Library{ID: l.ID, Folders: l.Folders}, Files: b.Files(l.ID)}
+		held := map[string]bool{}
+		for _, f := range c.Files {
+			held[f.Title()] = true
 		}
-		for p, f := range files {
-			if f.Library != l.ID || !titles[l.ID][f.Title] {
-				continue
+		for t := range titles[l.ID] {
+			if held[t] {
+				c.Titles = append(c.Titles, t)
 			}
-			root := rootOf(p, l.Folders)
-			if root == "" {
-				continue
-			}
-			c.Files = append(c.Files, walk.File{Library: l.ID, Root: root, Rel: strings.TrimPrefix(p, root+"/"), Size: f.Size, Mod: f.Modified})
+		}
+		if len(c.Titles) == 0 {
+			continue
 		}
 		if err := b.changed(ctx, c); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// rootOf is the library folder a path is in (the deepest), "" for none.
-func rootOf(p string, folders []string) string {
-	root := ""
-	for _, f := range folders {
-		f = strings.TrimSuffix(f, "/")
-		if strings.HasPrefix(p, f+"/") && len(f) > len(root) {
-			root = f
-		}
-	}
-	return root
 }
 
 // work is one title folder being indexed.
