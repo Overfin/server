@@ -102,6 +102,9 @@ type exportProfileJSON struct {
 	// OutOfContinue are the series it took out of Continue Watching (by
 	// title key), and when.
 	OutOfContinue map[string]string `json:"outOfContinueWatching,omitempty"`
+	// NotInterested are the films and series it said it isn't interested
+	// in (by title key), and when.
+	NotInterested map[string]string `json:"notInterested,omitempty"`
 	// Wishlist is its wished titles (by title key), first the one wanted
 	// most; WishesOff, that its owner switched its wishing off.
 	Wishlist  []string `json:"wishlist,omitempty"`
@@ -277,6 +280,16 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 		for k, at := range came {
 			arrived[k] = at.Format(time.RFC3339)
 		}
+		uninterested, err := a.Sessions.Store.NotInterestedSince(ctx, p.ID)
+		if err != nil {
+			a.Logger.Error("reading what a profile isn't interested in for an export failed", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
+		notInterested := map[string]string{}
+		for k, at := range uninterested {
+			notInterested[k] = at.Format(time.RFC3339)
+		}
 		wishesOff, err := a.Sessions.Store.WishesOff(ctx, p.ID)
 		if err != nil {
 			a.Logger.Error("reading a profile's wishing for an export failed", "err", err)
@@ -296,7 +309,7 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 			AudioLanguage: p.AudioLanguage, SubtitleLanguage: p.SubtitleLanguage, Tracks: trackChoices,
 			MaxAge: p.MaxAge, Categories: p.Categories, Libraries: p.Libraries, BlockedTags: p.BlockedTags,
 			KidsTitles: p.KidsTitles, Theme: p.Theme, HasPIN: p.HasPIN, CreatedAt: p.Created.Format(time.RFC3339),
-			Titles: titles, Modules: mods, OutOfContinue: hidden,
+			Titles: titles, Modules: mods, OutOfContinue: hidden, NotInterested: notInterested,
 			Wishlist: wishlist, WishesOff: wishesOff, WishesArrived: arrived,
 		})
 	}
