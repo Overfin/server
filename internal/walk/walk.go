@@ -6,9 +6,11 @@
 //
 // A file still being written (its size or date changed in the last
 // Settle) waits until it's still; partial downloads (.part, .!qB) and
-// hidden files are left out. A file a walk no longer finds is removed only
-// once a second walk confirms it: a network share's hiccup can make a
-// folder look empty.
+// hidden files are left out. A file a walk no longer finds where it read
+// is gone at once (a rename seen by a walk alone is then one change); a
+// folder that can't be read keeps its files, and a library folder that
+// reads as empty keeps its titles until it holds some again: a network
+// share's hiccup can make a folder look empty.
 package walk
 
 import (
