@@ -284,9 +284,9 @@ func (l Library) image(w http.ResponseWriter, r *http.Request) {
 
 // cursorBinding describes the query canonically: route, profile and every
 // parameter except the cursor itself and a shuffle's seed, in a fixed
-// order. The seed is in the cursor (a seed given beside it must be the
-// same): a client keeps the seed the first page chose and sends it with
-// the next, as the SDK's pages() does.
+// order (a parameter's values in theirs). The seed is in the cursor (a
+// seed given beside it must be the same): a client keeps the seed the
+// first page chose and sends it with the next, as the SDK's pages() does.
 func cursorBinding(r *http.Request, profileID string) string {
 	q := r.URL.Query()
 	q.Del("cursor")
@@ -299,9 +299,9 @@ func cursorBinding(r *http.Request, profileID string) string {
 	var b strings.Builder
 	b.WriteString(r.URL.Path + "\n" + profileID)
 	for _, k := range keys {
-		vals := slices.Clone(q[k])
-		sort.Strings(vals)
-		b.WriteString("\n" + k + "=" + strings.Join(vals, "\x1f"))
+		// Values as given: a handler reads a repeated one's first, so
+		// "order=asc&order=desc" isn't "order=desc&order=asc" (rule 56).
+		b.WriteString("\n" + k + "=" + strings.Join(q[k], "\x1f"))
 	}
 	return b.String()
 }
