@@ -665,6 +665,10 @@ func run(logger *slog.Logger) error {
 		}
 		return b.playback, true
 	}
+	// Titles' certifications, for kids profiles: looked for every 10
+	// minutes, a tenth of a second apart. Made before the gateway, whose
+	// federation engine may wake it (sh.fed.titles) as soon as it runs.
+	sh.ratings = ratings.NewKeeper(func() ratings.Source { return gw.ratingSource() }, db, logger, 10*time.Minute, 100*time.Millisecond)
 	sh.fed.titles = func() { sh.titles.Wake(); sh.ratings.Wake() }
 	gw, err = newGateway(*configPath, cfg, sh)
 	if err != nil {
@@ -767,9 +771,7 @@ func run(logger *slog.Logger) error {
 			return out, nil
 		}}
 	go sh.walker.Run(ctx)
-	// Titles' certifications, for kids profiles: looked for every 10
-	// minutes, a tenth of a second apart.
-	sh.ratings = ratings.NewKeeper(gw.ratingSource, db, logger, 10*time.Minute, 100*time.Millisecond)
+	// Titles' certifications (sh.ratings, made before the gateway).
 	go sh.ratings.Run(ctx)
 	// IMDb's data, while the operator has it on: downloaded once a day,
 	// beside the database (rule 115).
