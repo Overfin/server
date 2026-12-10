@@ -474,14 +474,18 @@ func (s *Store) ForgetProgress(ctx context.Context, profileID, title string) err
 
 // ClearPersonal forgets everything kept about a profile's titles.
 func (s *Store) ClearPersonal(ctx context.Context, profileID string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM continue_dismissed WHERE profile_id = ?`, profileID); err != nil {
+	// All or nothing: a clearing cut short isn't half done.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM not_interested WHERE profile_id = ?`, profileID); err != nil {
-		return err
+	defer tx.Rollback()
+	for _, table := range []string{"continue_dismissed", "not_interested", "profile_titles"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE profile_id = ?`, profileID); err != nil {
+			return err
+		}
 	}
-	_, err := s.db.ExecContext(ctx, `DELETE FROM profile_titles WHERE profile_id = ?`, profileID)
-	return err
+	return tx.Commit()
 }
 
 // CopiedInto is the Overfin account a user of another Jellyfin server had
