@@ -38,8 +38,9 @@ type Hardware struct {
 	Decodes, Encodes []string
 }
 
-// decodes says whether the GPU decodes a picture: its codec, and for HEVC
-// and VP9 deeper than 8 bits, their 10-bit decoder ("hevc10", "vp910").
+// decodes says whether the GPU decodes a picture: its codec, and deeper
+// than 8 bits, its 10-bit decoder ("hevc10", "vp910"; "h26410", which no
+// GPU has: NVDEC and Intel's don't decode 10-bit H.264, Hi10P).
 // A rotated picture is decoded on the processor, which turns it (on the
 // GPU, -noautorotate: it came out sideways, its size wrong).
 func (h Hardware) decodes(v *wire.VideoStream) bool {
@@ -50,7 +51,7 @@ func (h Hardware) decodes(v *wire.VideoStream) bool {
 		return false
 	}
 	codec := v.Codec
-	if v.BitDepth > 8 && (codec == "hevc" || codec == "vp9") {
+	if v.BitDepth > 8 && (codec == "hevc" || codec == "vp9" || codec == "h264") {
 		codec += "10"
 	}
 	return slices.Contains(h.Decodes, codec)

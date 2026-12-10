@@ -41,3 +41,16 @@ func TestRotatedPicture(t *testing.T) {
 		t.Error("an unrotated H.264 picture not decoded on the GPU")
 	}
 }
+
+// 10-bit H.264 (Hi10P) is decoded on the processor: no GPU's decoder takes
+// it, and the GPU's scaler then failed on the frames it fell back to.
+func TestHi10PNotDecodedOnTheGPU(t *testing.T) {
+	for _, hw := range []Hardware{nvidia, intel} {
+		if hw.decodes(&wire.VideoStream{Codec: "h264", BitDepth: 10}) {
+			t.Errorf("%s: Hi10P decoded on the GPU", hw.API)
+		}
+		if !hw.decodes(&wire.VideoStream{Codec: "h264", BitDepth: 8}) || !hw.decodes(&wire.VideoStream{Codec: "hevc", BitDepth: 10}) {
+			t.Errorf("%s: 8-bit H.264 or 10-bit HEVC no longer decoded on the GPU", hw.API)
+		}
+	}
+}
