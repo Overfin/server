@@ -417,7 +417,7 @@ func (p *Panel) createPairingCode(w http.ResponseWriter, r *http.Request, s *ses
 		// is said beside it.
 		group := ""
 		if c.Group != "" {
-			if g, err := p.engine().Group(r.Context(), c.Group); err == nil {
+			if g, err := eng.Group(r.Context(), c.Group); err == nil {
 				group = g.Name
 			}
 		}
