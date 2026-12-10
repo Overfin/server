@@ -132,6 +132,7 @@ func (p *Panel) uploadBrandingFile(w http.ResponseWriter, r *http.Request, s *se
 			"detail": fmt.Sprintf("A file is %d MB at most.", maxBrandingFile>>20)})
 		return
 	case err != nil:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "The file didn't arrive whole: send it again."})
 		return
 	case len(data) == 0:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "That file is empty."})

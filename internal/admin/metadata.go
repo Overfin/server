@@ -332,6 +332,7 @@ func (p *Panel) uploadMetadataImage(w http.ResponseWriter, r *http.Request, s *s
 			"detail": fmt.Sprintf("An image is %d MB at most.", maxTitleUpload>>20)})
 		return
 	case err != nil:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "The image didn't arrive whole: send it again."})
 		return
 	}
 	contentType := "image/jpeg"

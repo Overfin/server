@@ -118,3 +118,25 @@ func TestPrepareBranding(t *testing.T) {
 		t.Errorf("a prepared logo was made again: %v", logo.Updated)
 	}
 }
+
+type brokenBody struct{}
+
+func (brokenBody) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+
+// An upload whose body breaks off is refused, said: not an empty answer.
+func TestUploadBrokenOff(t *testing.T) {
+	p, b, _, _ := signedInPanel(t)
+	for method, path := range map[string]string{"PUT": brandingFiles + "banner-dark", "POST": metadataUploads + "poster"} {
+		req := httptest.NewRequest(method, path, io.MultiReader(strings.NewReader("\x89PNG"), brokenBody{}))
+		req.RemoteAddr = "127.0.0.1:50000"
+		req.Header.Set("Content-Type", "image/png")
+		for k, v := range b.cookies {
+			req.Header.Add("Cookie", k+"="+v)
+		}
+		rec := httptest.NewRecorder()
+		p.Handler().ServeHTTP(rec, req)
+		if rec.Code != 400 || !strings.Contains(rec.Body.String(), "didn't arrive whole") {
+			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+	}
+}
