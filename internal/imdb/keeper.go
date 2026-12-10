@@ -212,6 +212,11 @@ func (k *Keeper) refresh(ctx context.Context, path string) (int, error) {
 			os.Remove(f)
 		}
 	}
+	// Stopped meanwhile (Overfin stopping): the build, a long read of
+	// about 1 GB, isn't started.
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	tmp := path + ".new"
 	n, err := BuildFiles(tmp, local[0], local[1], local[2], k.clock())
 	if err != nil {
@@ -225,6 +230,11 @@ func (k *Keeper) refresh(ctx context.Context, path string) (int, error) {
 	// does.
 	d, err := Open(tmp)
 	if err != nil {
+		os.Remove(tmp)
+		return 0, err
+	}
+	if err := ctx.Err(); err != nil {
+		d.Close()
 		os.Remove(tmp)
 		return 0, err
 	}
