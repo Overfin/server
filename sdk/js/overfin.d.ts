@@ -708,6 +708,8 @@ export interface PGSCue {
   height: number;
   forced: boolean;
   pictures: PGSPicture[];
+  /** A picture or palette it shows came before the bytes read (a stretch read from the middle of a line). */
+  partial?: boolean;
 }
 
 /**
