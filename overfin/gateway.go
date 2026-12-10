@@ -938,7 +938,8 @@ func restartOnly(old, new *config.Config) []string {
 	if old.Admin != new.Admin {
 		changed = append(changed, "admin")
 	}
-	if old.HTTPS != new.HTTPS || old.Site.URL != new.Site.URL {
+	// The site's address, from oidc.redirect_url too when neither says.
+	if old.HTTPS != new.HTTPS || old.Site.URL != new.Site.URL || siteURL(old) != siteURL(new) {
 		changed = append(changed, "https, site.url")
 	}
 	if old.Site.Demo != new.Site.Demo || old.Site.DemoEmail != new.Site.DemoEmail || old.Site.DemoPassword != new.Site.DemoPassword {
@@ -946,6 +947,14 @@ func restartOnly(old, new *config.Config) []string {
 	}
 	if old.Connector != new.Connector || old.Secrets.ConnectorToken != new.Secrets.ConnectorToken {
 		changed = append(changed, "connector")
+	}
+	// Pocket ID is given Overfin's client and groups once, at start
+	// (setUpPocketID): changed on a reload, Overfin would use what Pocket ID
+	// doesn't have.
+	if new.Connector.Kind == "pocketid" && (old.OIDC.ClientID != new.OIDC.ClientID ||
+		old.Secrets.OIDCClientSecret != new.Secrets.OIDCClientSecret || old.OIDC.RedirectURL != new.OIDC.RedirectURL ||
+		old.Identity.RequiredGroup != new.Identity.RequiredGroup) {
+		changed = append(changed, "oidc.client_id, OVERFIN_OIDC_CLIENT_SECRET, oidc.redirect_url, identity.required_group (with Pocket ID)")
 	}
 	if !bytes.Equal(old.Secrets.Key, new.Secrets.Key) {
 		changed = append(changed, "OVERFIN_SECRET_KEY")
