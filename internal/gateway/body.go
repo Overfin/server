@@ -35,6 +35,7 @@ func wholeBody(next http.Handler) http.Handler {
 			if !errors.Is(err, os.ErrDeadlineExceeded) {
 				return
 			}
+			lockDown(w)
 			w.Header().Set("Content-Type", "application/problem+json")
 			if r.ProtoMajor == 1 {
 				w.Header().Set("Connection", "close") // HTTP/2 would close the visitor's other streams too

@@ -646,4 +646,16 @@ func TestNotFoundIsTheBackends(t *testing.T) {
 	if rec.Code != 404 || rec.Body.String() != want.Body.String() || rec.Header().Get("Content-Type") != want.Header().Get("Content-Type") {
 		t.Errorf("%d %q %q, want %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String(), want.Header().Get("Content-Type"), want.Body.String())
 	}
+	// Its headers too: those the backend sets on all it answers
+	// (server.securityHeaders).
+	for name, v := range map[string]string{
+		"Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+		"X-Content-Type-Options":  "nosniff",
+		"Referrer-Policy":         "no-referrer",
+		"Cache-Control":           "no-store",
+	} {
+		if got := rec.Header().Get(name); got != v {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
 }

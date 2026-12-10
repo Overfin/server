@@ -135,6 +135,7 @@ func (s *streams) Wrap(next http.Handler) http.Handler {
 }
 
 func tooMany(w http.ResponseWriter) {
+	lockDown(w)
 	w.Header().Set("Retry-After", "5")
 	http.Error(w, "Too many requests. Try again in a moment.", http.StatusTooManyRequests)
 }

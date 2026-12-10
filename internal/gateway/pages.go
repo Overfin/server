@@ -47,6 +47,7 @@ func down(w http.ResponseWriter, r *http.Request, st link.Status, version string
 	w.Header().Set("Retry-After", "20")
 	w.Header().Set("Cache-Control", "no-store")
 	if strings.HasPrefix(r.URL.Path, "/api/") {
+		lockDown(w)
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_ = json.NewEncoder(w).Encode(map[string]any{"type": "server-" + kind, "title": downTexts[kind]["en"].Title, "status": 503})

@@ -165,6 +165,7 @@ func requireSession(b Backend, revoked *Revocations, next http.Handler) http.Han
 		login, token, ok := edge.Pair(r)
 		key := b.BackendKey()
 		if !ok || key == nil || !edge.Verify(key, login, token) || revoked.Revoked(login) {
+			lockDown(w)
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"type":"not-authenticated","title":"Not logged in","status":401}` + "\n"))
@@ -189,13 +190,23 @@ func refused(p string) bool {
 	return false
 }
 
+// lockDown sets the headers the backend puts on everything it answers
+// (server.securityHeaders), on an answer of the gateway's own.
+func lockDown(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Cache-Control", "no-store")
+}
+
 func notFound(w http.ResponseWriter) {
-	// The backend's own 404, byte for byte: a path refused here can't be
-	// told from one the backend refused, a federation call whose
-	// signature failed among them (MSFP core sections 3 and 14, "Probing").
+	// The backend's own 404, byte for byte, headers too: a path refused
+	// here can't be told from one the backend refused, a federation call
+	// whose signature failed among them (MSFP core sections 3 and 14,
+	// "Probing").
+	lockDown(w)
 	w.Header().Set("Content-Type", "application/problem+json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusNotFound)
 	_, _ = w.Write([]byte(notFoundBody))
 }
