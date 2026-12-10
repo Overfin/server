@@ -127,7 +127,7 @@
     if (!imdb?.on || (imdb.built && !imdb.working)) return;
     const timer = setInterval(async () => {
       try {
-        imdb = (await api<Valuation>('GET', '/admin/api/valuation')).imdb;
+        imdb = (await api<Valuation>('GET', '/admin/api/valuation', undefined, true)).imdb;
       } catch {
         // asked again next time
       }

@@ -172,7 +172,11 @@
   // action waits for that.
   let running: Promise<void> | null = null;
   let again = false;
-  async function load() {
+  // A reload for a change seen in the background is asked in the
+  // background too (rule 81); one asked for someone isn't.
+  let forSomeone = false;
+  async function load(background = false) {
+    if (!background) forSomeone = true;
     if (running) {
       again = true;
       return running;
@@ -180,8 +184,10 @@
     running = (async () => {
       do {
         again = false;
+        const quiet = !forSomeone;
+        forSomeone = false;
         try {
-          s = await api<State>('GET', '/admin/api/federation');
+          s = await api<State>('GET', '/admin/api/federation', undefined, quiet);
           problem = '';
         } catch (err) {
           problem = message(err);
@@ -206,11 +212,11 @@
   (async () => {
     while (alive) {
       try {
-        const r = await api<{ seq: number }>('GET', `/admin/api/federation/changes?after=${seen}`);
+        const r = await api<{ seq: number }>('GET', `/admin/api/federation/changes?after=${seen}`, undefined, true);
         if (r.seq !== seen) {
           const first = seen === 0;
           seen = r.seq;
-          if (!first) await load();
+          if (!first) await load(true);
         }
       } catch {
         await new Promise((ok) => setTimeout(ok, 5000));

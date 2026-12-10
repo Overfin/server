@@ -57,16 +57,23 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
 
-  async function load() {
+  // The page's own refreshes are asked in the background: they don't keep
+  // a forgotten tab signed in (rule 81).
+  let runs = 0;
+  async function load(background = false) {
     clearTimeout(timer);
+    const run = ++runs;
     try {
-      data = await api('GET', '/admin/api/playing');
+      const next = await api('GET', '/admin/api/playing', undefined, background);
+      if (run !== runs) return; // a newer load answers, and sets the timer
+      data = next;
       problem = '';
     } catch (err) {
+      if (run !== runs) return;
       problem = message(err);
     }
     // One refresh at a time, however the page was opened again.
-    if (!gone) timer = setTimeout(load, document.hidden ? 30000 : 5000);
+    if (!gone) timer = setTimeout(() => load(true), document.hidden ? 30000 : 5000);
   }
 
   $effect(() => {
