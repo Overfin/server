@@ -109,6 +109,13 @@ func (a *Titles) remember(id string, named []tmdb.Named) {
 	a.answers[id] = answer{named: named, at: now}
 }
 
+// forget drops what was kept about id.
+func (a *Titles) forget(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.answers, id)
+}
+
 // Finder is TMDB, asked what an IMDb or TVDB ID names.
 type Finder interface {
 	FindAll(ctx context.Context, source, id string) ([]tmdb.Named, error)
@@ -524,23 +531,32 @@ func matching(ctx context.Context) bool {
 // yet. Its images are kept too when no library has it; for those a library
 // has, the next pass brings them. A title TMDB doesn't know is retired,
 // but not while the index matches (Matching): retiring matches its files
-// again, through the index's lock it holds; the next pass retires it.
+// again, through the index's lock it holds; the next fetch outside it, or
+// the titles' next pass, retires it.
 func (a *Titles) FetchTitle(ctx context.Context, kind, tmdbID string) error {
 	src := a.Source()
 	id, err := strconv.Atoi(tmdbID)
 	if src == nil || err != nil {
 		return tmdb.ErrNotFound
 	}
-	// One TMDB said it doesn't have, a moment ago, isn't asked again.
+	// One TMDB said it doesn't have, a moment ago, isn't asked again; if
+	// it was while the index matched, it's retired now that it doesn't.
 	missing := kind + "/" + tmdbID
+	unretired := "unretired:" + missing
 	if _, ok := a.recalled(missing); ok {
+		if _, waits := a.recalled(unretired); waits && !matching(ctx) {
+			a.forget(unretired)
+			a.retired(ctx, src, kind, tmdbID)
+		}
 		return tmdb.ErrNotFound
 	}
 	images := map[string]map[string]string{}
 	if _, err := a.page(ctx, src, kind, id, images); err != nil {
 		if errors.Is(err, tmdb.ErrNotFound) {
 			a.remember(missing, nil)
-			if !matching(ctx) {
+			if matching(ctx) {
+				a.remember(unretired, nil)
+			} else {
 				a.retired(ctx, src, kind, tmdbID)
 			}
 		}

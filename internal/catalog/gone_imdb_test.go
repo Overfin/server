@@ -155,6 +155,16 @@ func TestFetchWhileMatchingDoesntRetire(t *testing.T) {
 	if *asked != 0 {
 		t.Error("matched again while matching")
 	}
+	// Opened later (not matching), within the day TMDB's answer is
+	// kept: retired then, not left for the titles' pass.
+	k.FetchTitle(ctx, "movie", "100")
+	if *asked != 1 {
+		t.Errorf("not retired on the next fetch: matched again %d times", *asked)
+	}
+	k.FetchTitle(ctx, "movie", "100")
+	if *asked != 1 {
+		t.Errorf("retired twice: matched again %d times", *asked)
+	}
 	k, asked = newTitles()
 	k.FetchTitle(ctx, "movie", "100")
 	if *asked != 1 {
