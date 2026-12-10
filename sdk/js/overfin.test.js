@@ -2000,3 +2000,18 @@ test("a picture line's fade, in a stretch that starts after the line did, doesn'
     assert.equal(cueAt(ps.cues, 113_500).pictures.length, 0);
   }
 });
+
+test("a title that can't be read for want of the server (the network, a 502) says so, not that it can't be played", async () => {
+  for (const name of ['network', '502']) {
+    if (name === '502') fakeServer({ 'GET /api/v1/titles/title_movie_tmdb_1': () => [502, { type: 'bad-gateway', status: 502 }] });
+    else globalThis.fetch = () => Promise.reject(new TypeError('Failed to fetch'));
+    const errors = [];
+    await assert.rejects(new Overfin().play(fakeVideo(), 'title_movie_tmdb_1', { startMs: 5000, env: chrome(), onError: (e) => errors.push(e) }),
+      (err) => err?.type !== 'not-playable', name);
+    assert.equal(errors.length, 1, name);
+    assert.notEqual(errors[0]?.type, 'not-playable', name);
+  }
+  // One the server answers it doesn't have stays "can't be played".
+  fakeServer({});
+  await assert.rejects(new Overfin().play(fakeVideo(), 'title_movie_tmdb_1', { startMs: 5000, env: chrome() }), (err) => err.type === 'not-playable');
+});

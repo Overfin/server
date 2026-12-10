@@ -1553,6 +1553,14 @@ export class Player {
         page = await this.client.title(this.titleId);
       } catch (err) {
         if (startMs === undefined) throw err;
+        // The server out of reach: said as such, not as a title that
+        // can't be played.
+        if (unreachable(err)) {
+          if (overtaken()) return null;
+          this.dropReplaced();
+          this.options.onError?.(err);
+          throw err;
+        }
         page = {};
       }
       if (overtaken()) return null;
