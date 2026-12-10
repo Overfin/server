@@ -326,8 +326,12 @@ func (s *Store) WishStates(ctx context.Context) (map[string]WishState, error) {
 // SetWishState keeps what the fetcher said of a title; an empty state
 // makes it waiting again.
 func (s *Store) SetWishState(ctx context.Context, st WishState) error {
+	return s.setWishState(ctx, s.db, st)
+}
+
+func (s *Store) setWishState(ctx context.Context, db execer, st WishState) error {
 	if st.State == "" {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM wish_states WHERE title = ?`, st.Title)
+		_, err := db.ExecContext(ctx, `DELETE FROM wish_states WHERE title = ?`, st.Title)
 		return err
 	}
 	var release, next any
@@ -337,7 +341,7 @@ func (s *Store) SetWishState(ctx context.Context, st WishState) error {
 	if !st.NextTry.IsZero() {
 		next = st.NextTry.Unix()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO wish_states (title, state, release_on, next_try, updated_at) VALUES (?, ?, ?, ?, ?)
+	_, err := db.ExecContext(ctx, `INSERT INTO wish_states (title, state, release_on, next_try, updated_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (title) DO UPDATE SET state = excluded.state, release_on = excluded.release_on,
 			next_try = excluded.next_try, updated_at = excluded.updated_at`,
 		st.Title, st.State, release, next, s.now().Unix())
@@ -377,7 +381,11 @@ type WishTurnOf struct{ AccountID, ProfileID string }
 
 // SpendWishTurn records that an account's turn went, on a profile's wish.
 func (s *Store) SpendWishTurn(ctx context.Context, accountID, profileID string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO wish_turns (account_id, turn_at, profile_id) VALUES (?, ?, ?)
+	return s.spendWishTurn(ctx, s.db, accountID, profileID)
+}
+
+func (s *Store) spendWishTurn(ctx context.Context, db execer, accountID, profileID string) error {
+	_, err := db.ExecContext(ctx, `INSERT INTO wish_turns (account_id, turn_at, profile_id) VALUES (?, ?, ?)
 		ON CONFLICT (account_id) DO UPDATE SET turn_at = excluded.turn_at, profile_id = excluded.profile_id`,
 		accountID, s.now().UnixNano(), profileID)
 	return err
@@ -390,8 +398,9 @@ func (s *Store) SpendWishTurn(ctx context.Context, accountID, profileID string) 
 // never offered it, and keeps its turn. An account whose profiles wished it
 // spends one turn, on the profile whose wish is highest; the account whose
 // turn it was (turn), on the profile whose turn it was, so its next turn
-// goes to its next profile. It reports how many accounts did.
-func (s *Store) SpendWishTurns(ctx context.Context, ws []Wish, turn WishTurnOf) (int, error) {
+// goes to its next profile. The title's new state, st, is kept with them,
+// in one transaction: all or nothing. It reports how many accounts did.
+func (s *Store) SpendWishTurns(ctx context.Context, ws []Wish, turn WishTurnOf, st WishState) (int, error) {
 	ws = slices.Clone(ws)
 	slices.SortFunc(ws, func(a, b Wish) int {
 		return cmp.Or(cmp.Compare(a.AccountID, b.AccountID), cmp.Compare(a.Position, b.Position), cmp.Compare(a.ProfileID, b.ProfileID))
@@ -402,13 +411,19 @@ func (s *Store) SpendWishTurns(ctx context.Context, ws []Wish, turn WishTurnOf) 
 			accounts, profiles = append(accounts, w.AccountID), append(profiles, w.ProfileID)
 		}
 	}
-	for i := range accounts {
-		if accounts[i] == turn.AccountID && turn.ProfileID != "" {
-			profiles[i] = turn.ProfileID
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		for i := range accounts {
+			if accounts[i] == turn.AccountID && turn.ProfileID != "" {
+				profiles[i] = turn.ProfileID
+			}
+			if err := s.spendWishTurn(ctx, tx, accounts[i], profiles[i]); err != nil {
+				return err
+			}
 		}
-		if err := s.SpendWishTurn(ctx, accounts[i], profiles[i]); err != nil {
-			return i, err
-		}
+		return s.setWishState(ctx, tx, st)
+	})
+	if err != nil {
+		return 0, err
 	}
 	return len(accounts), nil
 }

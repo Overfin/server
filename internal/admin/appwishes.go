@@ -261,11 +261,14 @@ func (p *Panel) appWishStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, next := range order {
 			if next.Title == key {
-				if _, err := p.Store.SpendWishTurns(ctx, wished, store.WishTurnOf{AccountID: next.AccountID, ProfileID: next.ProfileID}); err != nil {
+				// Spent with the state kept, in one: a failure spends
+				// nothing.
+				if _, err := p.Store.SpendWishTurns(ctx, wished, store.WishTurnOf{AccountID: next.AccountID, ProfileID: next.ProfileID}, st); err != nil {
 					p.fail(w, "spending the turns", err)
 					return
 				}
-				break
+				w.WriteHeader(http.StatusNoContent)
+				return
 			}
 		}
 	}
