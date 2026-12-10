@@ -20,8 +20,10 @@
   let st = $state<Line>({ text: t.family ? 'In use.' : 'Not chosen yet: the processor converts.', kind: '' });
   let tested = '';
   const chosen = $derived(families.find((f) => f.id === choose));
+  // The family in use: the one used since, once "Use it" went through.
   // svelte-ignore state_referenced_locally
-  const current = families.find((f) => f.id === t.family);
+  let inUse = $state(t.family || '');
+  const current = $derived(families.find((f) => f.id === inUse));
   const fail = (err: Error) => (st = { text: message(err), kind: 'error' });
   const body = () => ({ family: choose, device });
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -59,6 +61,7 @@
     }
     if (tested !== choose + ' ' + device && !(await ask('Use it without a test that worked? Playbacks may fail if it doesn\'t suit your GPU.', { yes: 'Use it' }))) return;
     await api('PUT', '/admin/api/transcoding', body());
+    inUse = choose;
     st = { text: 'In use.', kind: 'ok' };
     toast('New playbacks use it.');
   }
