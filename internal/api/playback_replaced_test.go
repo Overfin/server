@@ -135,3 +135,42 @@ func TestProgressAfterStopKeepsTheStop(t *testing.T) {
 		t.Errorf("%+v: a finished title back in Continue Watching", got)
 	}
 }
+
+// A renewal starts where the buffer ends, ahead of the viewer: until its
+// first report it stands where the one it replaced was. Ended before one,
+// or replaced again (a track switch at once), it isn't watched there.
+func TestRenewalBeforeItsFirstReport(t *testing.T) {
+	for _, then := range []string{"lapses", "switched", "switched, to the end"} {
+		t.Run(then, func(t *testing.T) {
+			pb, st, acct, prof, film := replacedSetup(t)
+			now := time.Now()
+			a := replacedStream(acct, prof, film, 0)
+			pb.Tickets.Add(a, 0, now)
+			pb.Tickets.Progress(a, 88_000*10_000, false, now)
+			b := replacedStream(acct, prof, film, 1)
+			pb.Tickets.Add(b, 92_000*10_000, now) // the buffer's end
+			pb.replacedBy(a, b)
+			replacedWait(t, st, prof, film, func(p store.Personal) bool { return p.PositionMs > 0 })
+			want := store.Personal{PositionMs: 88_000}
+			if then == "lapses" {
+				pb.end(b, "expired", "")
+			} else {
+				c := replacedStream(acct, prof, film, 2)
+				pb.Tickets.Add(c, 88_500*10_000, now) // where the viewer is
+				pb.replacedBy(b, c)
+				if then == "switched, to the end" {
+					time.Sleep(200 * time.Millisecond) // b's stop written, as minutes of watching would
+					pb.Tickets.Progress(c, 100_000*10_000, false, now)
+					pb.end(c, "stopped", "")
+					want = store.Personal{Played: true, PlayCount: 1}
+				}
+			}
+			time.Sleep(300 * time.Millisecond)
+			states, _ := st.PersonalStates(context.Background(), prof, []string{film})
+			got := states[film]
+			if got.Played != want.Played || got.PlayCount != want.PlayCount || got.PositionMs != want.PositionMs {
+				t.Errorf("%+v, want played %v, count %d, resume at %d", got, want.Played, want.PlayCount, want.PositionMs)
+			}
+		})
+	}
+}

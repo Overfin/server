@@ -144,7 +144,9 @@ func (pb Playback) end(s *playback.Stream, reason, by string) {
 func (pb Playback) replacedBy(old, s *playback.Stream) {
 	same := old.ItemID != "" && old.ItemID == s.ItemID
 	if old.Remote != nil && s.Remote != nil {
-		same = old.Remote.PeerID == s.Remote.PeerID && old.Remote.Key == s.Remote.Key
+		// The same version there: another has its own length, and mark.
+		same = old.Remote.PeerID == s.Remote.PeerID && old.Remote.Key == s.Remote.Key &&
+			old.Remote.Copy.ID == s.Remote.Copy.ID
 	}
 	pb.end(old, "replaced", "")
 	if watched, ok := watchedMs(old); same && ok {

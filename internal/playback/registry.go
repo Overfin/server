@@ -74,7 +74,9 @@ type Stream struct {
 	// earliestTicks is the earliest position it was at: its start, or a
 	// report before it.
 	earliestTicks int64
-	paused        bool
+	// reported: a progress report came; before one, it is at its start.
+	reported bool
+	paused   bool
 	// pausedSince is when its reports started saying paused; zero while
 	// they say playing (the pause limit, PauseLimit).
 	pausedSince time.Time
@@ -582,7 +584,7 @@ func (t *Tickets) Progress(s *Stream, positionTicks int64, paused bool, now time
 	if t.byID[s.ID] != s {
 		return false
 	}
-	s.positionTicks, s.paused, s.lastSeen = positionTicks, paused, now
+	s.positionTicks, s.paused, s.lastSeen, s.reported = positionTicks, paused, now, true
 	switch {
 	case !paused:
 		s.pausedSince = time.Time{}
@@ -595,12 +597,18 @@ func (t *Tickets) Progress(s *Stream, positionTicks int64, paused bool, now time
 
 // Inherit makes s, which replaced the ended from, start where from did,
 // unless from ended at or past belowTicks (its title's watched mark): the
-// two count as one playback, watched once.
+// two count as one playback, watched once. Until its first report, s is
+// where from was: its own start may be ahead of the viewer (a renewal
+// starts where the buffer ends), and ended or replaced before a report,
+// it ends there.
 func (t *Tickets) Inherit(s, from *Stream, belowTicks int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if from.positionTicks < belowTicks {
 		s.earliestTicks = min(s.earliestTicks, from.earliestTicks)
+		if !s.reported {
+			s.positionTicks = from.positionTicks
+		}
 	}
 }
 
