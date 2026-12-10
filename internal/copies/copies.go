@@ -147,7 +147,9 @@ func Shape(pr *describe.Probe, f media.VideoFile) (wire.Copy, map[string]int, *s
 	byKind := map[string][]describe.Stream{}
 	for _, s := range pr.Streams {
 		switch {
-		case s.CodecType == "video" && s.Disposition.AttachedPic == 0 && s.Disposition.StillImage == 0:
+		// The picture as describe.Shape picks it (its first with a size):
+		// "v" is the stream its facts describe.
+		case s.CodecType == "video" && s.Disposition.AttachedPic == 0 && s.Disposition.StillImage == 0 && s.Width > 0 && s.Height > 0:
 			byKind["Video"] = append(byKind["Video"], s)
 		case s.CodecType == "audio":
 			byKind["Audio"] = append(byKind["Audio"], s)
