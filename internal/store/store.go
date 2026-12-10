@@ -1221,10 +1221,25 @@ func (s *Store) deleteAccount(ctx context.Context, accountID string, keepPerson 
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	// With managed sign-in, the person's email and password go too.
+	// With managed sign-in, the person's email and password go too; never
+	// the last admin's (ErrLastAdmin: the server would start on its setup
+	// again), checked in the same statement, as DeleteUser does.
 	if !keepPerson {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE subject = ?`, subject); err != nil {
+		res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE subject = ?
+			AND (admin = 0 OR (SELECT count(*) FROM users WHERE admin = 1) > 1)`, subject)
+		if err != nil {
 			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			var last bool
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) > 0 FROM users WHERE subject = ? AND admin = 1`, subject).Scan(&last); err != nil {
+				return err
+			}
+			if last {
+				return ErrLastAdmin
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM logins WHERE subject = ?`, subject); err != nil {
 			return err

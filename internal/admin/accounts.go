@@ -245,6 +245,9 @@ func (p *Panel) deleteAccount(w http.ResponseWriter, r *http.Request, s *session
 	if errors.Is(err, store.ErrNotFound) {
 		notFound(w, "No such account")
 		return
+	} else if errors.Is(err, store.ErrLastAdmin) {
+		invalid(w, lastAdmin)
+		return
 	} else if err != nil {
 		p.fail(w, "deleting an account", err)
 		return
