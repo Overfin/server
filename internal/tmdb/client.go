@@ -886,7 +886,7 @@ func (c *Client) Logo(ctx context.Context, kind string, tmdbID int) (string, err
 	} else if err != nil {
 		return "", err
 	}
-	logo, err := c.originalLogo(ctx, path, lang, title.Original)
+	logo, err := c.originalLogo(ctx, path, lang, title.Original, false)
 	if errors.Is(err, ErrNotFound) {
 		return "", nil
 	}
@@ -1090,9 +1090,10 @@ func (c *Client) imageLanguages(lang string, english bool) string {
 }
 
 // originalLogo is a title's logo in its original language (ISO 639-1),
-// when it's none of those already asked for; "" when there's none.
-func (c *Client) originalLogo(ctx context.Context, path, lang, original string) (string, error) {
-	if !isoLanguage.MatchString(original) || slices.Contains(strings.Split(c.imageLanguages(lang, true), ","), original) {
+// when it's none of those the caller asked for and chose among already
+// (imageLanguages(lang, english)); "" when there's none.
+func (c *Client) originalLogo(ctx context.Context, path, lang, original string, english bool) (string, error) {
+	if !isoLanguage.MatchString(original) || slices.Contains(strings.Split(c.imageLanguages(lang, english), ","), original) {
 		return "", nil
 	}
 	var raw struct {

@@ -110,3 +110,32 @@ func TestTrailer(t *testing.T) {
 		}
 	}
 }
+
+// An English original on a server in French alone: none in French nor
+// without text, its English logo, among the images its page brought
+// (English is always asked for there), without asking again.
+func TestTitleOriginalEnglishLogo(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/3/movie/11":
+			io.WriteString(w, `{"id":11,"title":"Film","original_language":"en","release_date":"2001-01-01",
+				"images":{"logos":[{"file_path":"/enlogo1111.png","iso_639_1":"en"}]}}`)
+		default:
+			t.Errorf("asked for %s %s", r.URL.Path, r.URL.RawQuery)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL+"/3", testToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Language = func() string { return "fr-CA" }
+	film, err := c.Title(context.Background(), "movie", 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if film.Artwork.Logo != "/enlogo1111.png" {
+		t.Errorf("logo %q", film.Artwork.Logo)
+	}
+}

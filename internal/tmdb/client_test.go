@@ -472,6 +472,13 @@ func TestLogo(t *testing.T) {
 			io.WriteString(w, `{"id":8,"original_language":"ko"}`)
 		case r.URL.Path == "/3/movie/8/images" && lang == "ko":
 			io.WriteString(w, `{"id":8,"logos":[{"file_path":"/kologo1234.png","iso_639_1":"ko"}]}`)
+		// An English original on a French server: its English logo.
+		case r.URL.Path == "/3/movie/9/images" && lang == "fr,null":
+			io.WriteString(w, `{"id":9,"logos":[]}`)
+		case r.URL.Path == "/3/movie/9":
+			io.WriteString(w, `{"id":9,"original_language":"en"}`)
+		case r.URL.Path == "/3/movie/9/images" && lang == "en":
+			io.WriteString(w, `{"id":9,"logos":[{"file_path":"/enlogo9999.png","iso_639_1":"en"}]}`)
 		case r.URL.Path == "/3/movie/1/images":
 			io.WriteString(w, `{"id":2,"logos":[{"file_path":"/frlogo1234.png","iso_639_1":"fr"}]}`)
 		default:
@@ -503,6 +510,7 @@ func TestLogo(t *testing.T) {
 		{"fr-CA", "season", 1399, "", ErrNotFound}, // not a kind
 		{"fr-CA en", "movie", 7, "/enlogo1234.png", nil},
 		{"fr-CA en", "movie", 8, "/kologo1234.png", nil},
+		{"fr-CA", "movie", 9, "/enlogo9999.png", nil},
 	} {
 		lang, others, _ := strings.Cut(tc.lang, " ")
 		cl := in(lang)

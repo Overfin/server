@@ -322,12 +322,15 @@ func (c *Client) Title(ctx context.Context, kind string, tmdbID int) (*Full, err
 	}
 	out.Trailer = trailer(raw.Videos.Results, lang)
 	// The poster TMDB picks for the language, else the best one listed.
-	out.Artwork = Artwork{Poster: t.Poster, Backdrop: t.Backdrop, Logo: pickLogo(raw.Images.Logos, lang, c.languages()...)}
+	// Its logo: in the languages asked for, else in its original
+	// language, from those images when they hold it (English, always
+	// asked for here), else asked for apart. A failure leaves it without:
+	// its name is shown, until next time.
+	out.Artwork = Artwork{Poster: t.Poster, Backdrop: t.Backdrop,
+		Logo: pickLogo(raw.Images.Logos, lang, append(c.languages(), t.Language)...)}
 	out.Artwork.Textless = pickTextless(raw.Images.Posters)
 	if out.Artwork.Logo == "" {
-		// None in the languages asked: one in its original language. A
-		// failure leaves it without: its name is shown, until next time.
-		out.Artwork.Logo, _ = c.originalLogo(ctx, path, lang, t.Language)
+		out.Artwork.Logo, _ = c.originalLogo(ctx, path, lang, t.Language, true)
 	}
 	if out.Artwork.Poster == "" {
 		out.Artwork.Poster = pick(raw.Images.Posters, lang)
