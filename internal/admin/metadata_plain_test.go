@@ -17,8 +17,8 @@ func TestMetadataEditsPlain(t *testing.T) {
 		t.Fatal(err)
 	}
 	for field, value := range map[string]string{
-		"name":     "Evil‮gnp.exe\x07​<img src=x onerror=alert(1)>\nline2",
-		"overview": "First‮ line.\x07 <b>Bold</b>",
+		"name":     "Evil\u202egnp.exe\x07\u200b<img src=x onerror=alert(1)>\nline2",
+		"overview": "First\u202e line.\x07 <b>Bold</b>",
 	} {
 		v, _ := json.Marshal(value)
 		if rec := b.do("PUT", "/admin/api/metadata/movie/603", `{"field":"`+field+`","language":"en-US","value":`+string(v)+`}`, nil); rec.Code != 204 {
@@ -30,7 +30,7 @@ func TestMetadataEditsPlain(t *testing.T) {
 		t.Fatalf("edits: %+v", edits)
 	}
 	for _, e := range edits {
-		if strings.ContainsAny(e.Value, "‮\x07​<>") || (e.Field == "name" && strings.Contains(e.Value, "\n")) {
+		if strings.ContainsAny(e.Value, "\u202e\x07\u200b<>") || (e.Field == "name" && strings.Contains(e.Value, "\n")) {
 			t.Errorf("%s kept as %q", e.Field, e.Value)
 		}
 	}
