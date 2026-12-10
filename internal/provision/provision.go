@@ -148,8 +148,8 @@ func (p *Provisioner) Create(ctx context.Context, id identity.Identity, hooks *H
 		return nil, nil, err
 	}
 	if err := hooks.after(ctx, acct, owner); err != nil {
-		// Undone whole.
-		if _, derr := p.DeleteAccount(ctx, acct.ID); derr != nil {
+		// Undone: the account goes; the person behind it stays.
+		if derr := p.Store.UndoAccount(ctx, acct.ID); derr != nil {
 			p.Logger.Error("undoing an account failed", "account", p.logID(acct.ID), "err", derr)
 		}
 		return nil, nil, err
@@ -331,8 +331,8 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		err = hooks.after(ctx, acct, owner)
 	}
 	if err != nil {
-		// Undone whole: the account and what was copied go.
-		if _, derr := p.DeleteAccount(ctx, acct.ID); derr != nil {
+		// Undone: the account and what was copied go; the person stays.
+		if derr := p.Store.UndoAccount(ctx, acct.ID); derr != nil {
 			p.Logger.Error("undoing an account failed", "account", p.logID(acct.ID), "err", derr)
 		}
 		return nil, nil, err

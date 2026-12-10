@@ -1152,6 +1152,17 @@ func (s *Store) ForgetSealed(ctx context.Context) (pins, logins, peers int64, er
 // DeleteAccount deletes an account and everything the database holds about
 // it: profiles, sessions, PINs (by cascade), and the logins of its identity.
 func (s *Store) DeleteAccount(ctx context.Context, accountID string) error {
+	return s.deleteAccount(ctx, accountID, false)
+}
+
+// UndoAccount deletes an account just made whose making failed, as
+// DeleteAccount does, but keeps the person behind it: with managed
+// sign-in, their email, password and logins stay, to try again.
+func (s *Store) UndoAccount(ctx context.Context, accountID string) error {
+	return s.deleteAccount(ctx, accountID, true)
+}
+
+func (s *Store) deleteAccount(ctx context.Context, accountID string, keepPerson bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1182,11 +1193,13 @@ func (s *Store) DeleteAccount(ctx context.Context, accountID string) error {
 		return err
 	}
 	// With managed sign-in, the person's email and password go too.
-	if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE subject = ?`, subject); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM logins WHERE subject = ?`, subject); err != nil {
-		return err
+	if !keepPerson {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE subject = ?`, subject); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM logins WHERE subject = ?`, subject); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM accounts WHERE id = ?`, accountID); err != nil {
 		return err
