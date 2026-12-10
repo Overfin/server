@@ -122,8 +122,10 @@ func numberID(tag *regexp.Regexp, s string) string {
 }
 
 // episodeMark is where an episode's numbers are in its file's name:
-// "S01E02", "s1e2-e3", "S01E01E02", "1x02".
-var episodeMark = regexp.MustCompile(`(?i)(?:^|[\s._-])(?:s\d{1,4}[\s._-]?e\d{1,4}(?:[\s._-]?-?[\s._-]?e\d{1,4})*|\d{1,2}x\d{2,4})(?:$|[\s._-])`)
+// "S01E02", "s1e2-e3", "S01E01E02", "1x02", and the ranges "S01E01-02"
+// and "1x01-1x02" (a hyphen straight after the number: "S01E01 - 24
+// Hours" keeps its title's number).
+var episodeMark = regexp.MustCompile(`(?i)(?:^|[\s._-])(?:s\d{1,4}[\s._-]?e\d{1,4}(?:[\s._-]?-?[\s._-]?e\d{1,4}|-\d{1,4})*|\d{1,2}x\d{2,4}(?:-(?:\d{1,2}x)?\d{2,4})*)(?:$|[\s._-])`)
 
 // Title is the name and year people see a film, a series or an episode by
 // while it isn't identified, read by Overfin from its folder's and its

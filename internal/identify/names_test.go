@@ -63,6 +63,11 @@ func TestTitle(t *testing.T) {
 		{"episode", "", "Dark - S01E02 - Lies [WEBDL-1080p].mkv", want{"Lies", 0}},
 		{"episode", "", "dark_s01e01-e02_secrets_2017.mkv", want{"secrets", 0}},
 		{"episode", "", "Dark 1x03 Past and Present.mkv", want{"Past and Present", 0}},
+		// Sonarr's ranges; a title starting with a number keeps it.
+		{"episode", "", "Show - S01E01-02 - The Pilot.mkv", want{"The Pilot", 0}},
+		{"episode", "", "Show 1x01-1x02 The Pilot.mkv", want{"The Pilot", 0}},
+		{"episode", "", "Show 1x01-02 The Pilot.mkv", want{"The Pilot", 0}},
+		{"episode", "", "Show - S01E01 - 24 Hours.mkv", want{"24 Hours", 0}},
 		{"episode", "", "Dark.S01E04.1080p.WEB.mkv", want{"", 0}},
 		// An episode's name ending in a short word keeps it.
 		{"episode", "", "Show.S01E02.The.End.mkv", want{"The End", 0}},
