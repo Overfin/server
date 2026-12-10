@@ -296,6 +296,9 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 	lim, err := pb.limitsOf(ctx, caller.Account.Template, p.AccountID)
 	if err != nil {
 		stop()
+		if replaces != "" {
+			pb.end(old, "stopped", "") // over there already
+		}
 		problem.Send(w, problem.Internal, "")
 		return nil, msfp.RemotePlayback{}, false
 	}
