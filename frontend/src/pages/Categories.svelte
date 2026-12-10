@@ -54,7 +54,12 @@
     }
   }
 
+  // One move at a time: a second, from the list before the first's reload,
+  // would undo it.
+  let moving = false;
   async function move(i: number, by: number) {
+    if (moving) return;
+    moving = true;
     const order = data!.items.map((c) => c.id);
     [order[i], order[i + by]] = [order[i + by], order[i]];
     try {
@@ -62,7 +67,11 @@
     } catch (err) {
       toast(message(err), true);
     }
-    await load();
+    try {
+      await load();
+    } finally {
+      moving = false;
+    }
   }
 
   async function remove(c: Category) {

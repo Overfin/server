@@ -94,10 +94,12 @@
     preview();
   }
 
+  // What's saved is what was sent: a slider moved meanwhile stays unsaved.
   async function save() {
-    await api('PUT', '/admin/api/valuation', { weights });
-    saved = { ...weights };
-    status = { text: 'Saved.', kind: 'ok' };
+    const sent = { ...weights };
+    await api('PUT', '/admin/api/valuation', { weights: sent });
+    saved = sent;
+    status = changed ? { text: 'Not saved yet.', kind: '' } : { text: 'Saved.', kind: 'ok' };
   }
 
   async function reset() {
