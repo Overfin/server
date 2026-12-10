@@ -569,10 +569,15 @@ func (t *Tickets) Touch(s *Stream, now time.Time) {
 	}
 }
 
-// Progress records a progress report.
-func (t *Tickets) Progress(s *Stream, positionTicks int64, paused bool, now time.Time) {
+// Progress records a progress report: false, and nothing kept, for a
+// playback that has ended.
+func (t *Tickets) Progress(s *Stream, positionTicks int64, paused bool, now time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	// One ended meanwhile (a stop answered first) keeps where it ended.
+	if t.byID[s.ID] != s {
+		return false
+	}
 	s.positionTicks, s.paused, s.lastSeen = positionTicks, paused, now
 	switch {
 	case !paused:
@@ -581,6 +586,7 @@ func (t *Tickets) Progress(s *Stream, positionTicks int64, paused bool, now time
 		s.pausedSince = now
 	}
 	s.earliestTicks = min(s.earliestTicks, positionTicks)
+	return true
 }
 
 // Snapshot returns a stream's latest activity.

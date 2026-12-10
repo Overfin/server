@@ -301,7 +301,14 @@ func (pb Playback) progress(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		return
 	}
-	pb.Tickets.Progress(s, req.PositionMs*10_000, req.Paused, time.Now())
+	if !pb.Tickets.Progress(s, req.PositionMs*10_000, req.Paused, time.Now()) {
+		// Stopped since it was found: answered as ended, its place kept
+		// as the stop left it.
+		if pb.find(w, r) != nil {
+			w.WriteHeader(http.StatusNoContent)
+		}
+		return
+	}
 	pb.record(r.Context(), s, req.PositionMs, false)
 	if rm := s.Remote; rm != nil {
 		// Played on a paired server: its stream's use keeps it alive

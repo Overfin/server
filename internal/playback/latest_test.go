@@ -29,3 +29,23 @@ func TestLatestSkipsStarting(t *testing.T) {
 		t.Fatalf("answered: %+v", got)
 	}
 }
+
+// A progress report that comes after its playback ended (a stop answered
+// first) changes nothing: the place it ended at stays.
+func TestProgressAfterEnd(t *testing.T) {
+	tk := NewTickets(24 * time.Hour)
+	now := time.Unix(1_000_000, 0)
+	s := &Stream{AccountID: "a", ProfileID: "p", SessionID: "s"}
+	tk.Admit(s, 0, now, Limits{}, "")
+	tk.Begin(s, nil, nil, now)
+	if !tk.Progress(s, 920_000, false, now) {
+		t.Fatal("live: not kept")
+	}
+	tk.Remove(s, "stopped", "", now)
+	if tk.Progress(s, 850_000, true, now.Add(time.Second)) {
+		t.Error("ended: kept")
+	}
+	if got := tk.Snapshot(s); got.PositionTicks != 920_000 || got.Paused {
+		t.Errorf("after the stop: %+v", got)
+	}
+}
