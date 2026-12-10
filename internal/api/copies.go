@@ -53,8 +53,8 @@ func playable(ref store.TitleRef) bool {
 // see: the caller checked), in Overfin's order: its items' (the title's
 // own order), each item's by their place; a file in several places
 // once, through the first the profile may see. Paired servers' come after
-// (peerCopies). A copy MSFP's bounds leave out
-// (past 16) isn't offered.
+// (peerCopies), while the 16 MSFP's bounds allow aren't reached: a copy
+// past them isn't offered.
 func (l Library) titleCopies(ctx context.Context, p *store.Profile, t *store.TitleInfo) ([]store.IndexedCopy, error) {
 	if t == nil || len(t.Items) == 0 {
 		return nil, nil
@@ -126,7 +126,12 @@ func (l Library) copiesPage(ctx context.Context, p *store.Profile, t *store.Titl
 	if err != nil {
 		l.Logger.Warn("could not list paired servers' copies", "err", err)
 	}
+	// 16 at most in all (the page's specification): theirs while there's
+	// room after this server's.
 	for _, pc := range theirs {
+		if len(out.Copies) >= wire.MaxCopies {
+			break
+		}
 		out.Copies = append(out.Copies, pc.playerCopy())
 		out.Peers = append(out.Peers, pc.ID)
 	}
