@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -874,7 +875,7 @@ func (l Library) nextEpisode(ctx context.Context, p *store.Profile, ep store.Tit
 			return err
 		}
 		for _, n := range numbers {
-			if n > after && len(keys) < 10 {
+			if n > after {
 				keys = append(keys, store.TitleRef{Kind: "episode", Source: ep.Source, ID: ep.ID, Season: season, Episode: n}.Key())
 			}
 		}
@@ -903,16 +904,19 @@ func (l Library) nextEpisode(ctx context.Context, p *store.Profile, ep store.Tit
 		return nil
 	}
 	// The first the profile may see (one not out yet, or one no library
-	// has with only the library's titles shown, isn't shown).
+	// has with only the library's titles shown, isn't shown), ten at a
+	// time: ten hidden ones don't hide the season's next one it may see.
 	visible := func() (*library.TitleSummary, error) {
-		if len(keys) == 0 {
-			return nil, nil
+		for chunk := range slices.Chunk(keys, 10) {
+			sums, err := l.titleSummaries(ctx, p, chunk)
+			if err != nil {
+				return nil, err
+			}
+			if len(sums) > 0 {
+				return &sums[0], nil
+			}
 		}
-		sums, err := l.titleSummaries(ctx, p, keys)
-		if err != nil || len(sums) == 0 {
-			return nil, err
-		}
-		return &sums[0], nil
+		return nil, nil
 	}
 	if err := add(ep.Season, ep.Episode); err != nil {
 		return nil, err
