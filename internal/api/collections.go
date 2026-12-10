@@ -120,7 +120,8 @@ func (l Library) collectionFilms(ctx context.Context, p *store.Profile, cs []sto
 		return out, nil
 	}
 	// Only what visibility looks at: a film's copies, here and on paired
-	// servers (its page reads the rest).
+	// servers, and for one a paired server holds, whether TMDB's page of
+	// it is kept (its page reads the rest).
 	copies, err := l.Provisioner.Store.TitleCopies(ctx, keys)
 	if err != nil {
 		return nil, err
@@ -128,6 +129,18 @@ func (l Library) collectionFilms(ctx context.Context, p *store.Profile, cs []sto
 	peers, err := l.Provisioner.Store.TitlePeers(ctx, keys)
 	if err != nil {
 		return nil, err
+	}
+	var held []string
+	for _, k := range keys {
+		if len(peers[k]) > 0 {
+			held = append(held, k)
+		}
+	}
+	known := map[string]*store.TitleInfo{}
+	if len(held) > 0 {
+		if known, err = l.Provisioner.Store.TitleInfos(ctx, held, today(), ""); err != nil {
+			return nil, err
+		}
 	}
 	var list []*store.TitleInfo
 	index := map[string]int{}
@@ -137,7 +150,7 @@ func (l Library) collectionFilms(ctx context.Context, p *store.Profile, cs []sto
 			continue
 		}
 		index[k] = len(list)
-		list = append(list, &store.TitleInfo{Ref: r, Items: copies[k], Peers: peers[k]})
+		list = append(list, &store.TitleInfo{Ref: r, Items: copies[k], Peers: peers[k], Known: known[k] != nil && known[k].Known})
 	}
 	visible, _, err := l.visibility(ctx, p, list, true)
 	if err != nil {
