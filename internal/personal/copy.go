@@ -90,7 +90,9 @@ func FromServer(ctx context.Context, jf *Server, a Auth, userID string) (states 
 			return nil, 0, err
 		}
 		for _, s := range page {
-			if id, err := NormalizeID(s.Id); err == nil {
+			// A series only: another server answering with a film would
+			// put its episodes under a film's TMDB ID, another show's.
+			if id, err := NormalizeID(s.Id); err == nil && s.Type == "Series" {
 				shows[id] = showKey(s.ProviderIds)
 			}
 		}
@@ -109,7 +111,9 @@ func FromServer(ctx context.Context, jf *Server, a Auth, userID string) (states 
 				key = shows[id] + "/s" + strconv.Itoa(*it.ParentIndexNumber) + "/e" + strconv.Itoa(*it.IndexNumber)
 			}
 		}
-		if key == "" {
+		// Only a key Overfin reads (numbers another server sends may be -1
+		// or 123456): never a row nothing can find again.
+		if _, ok := store.ParseTitleKey(key); key == "" || !ok {
 			skipped++
 			continue
 		}

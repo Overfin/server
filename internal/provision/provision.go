@@ -59,9 +59,13 @@ type Provisioner struct {
 	// Created, when set, is told of each account made (notices). It must
 	// not block.
 	Created func(acct *store.Account)
-	// mu serializes account creation and history copies. Both are rare, and
-	// serializing them rules out two accounts for one person.
-	mu       sync.Mutex
+	// mu serializes account creation (a new account with a copied history
+	// too). It rules out two accounts for one person.
+	mu sync.Mutex
+	// copying serializes history copies, so one old account is copied
+	// once: taken after mu (CopyIn), or alone (CopyInto), whose talking
+	// to another server (up to copyTimeout) then never holds up sign-ups.
+	copying  sync.Mutex
 	limiter  bucket
 	attempts failures
 }
@@ -187,10 +191,10 @@ const copyTimeout = 5 * time.Minute
 
 // fetch signs in to the other server as the person (subject, for limiting
 // failed tries), checks that their account there wasn't copied already,
-// reads their history and signs out. Callers hold p.mu.
+// reads their history and signs out. Callers hold p.copying.
 func (p *Provisioner) fetch(ctx context.Context, from *personal.Server, username, password string, history History,
 	subject string, now time.Time) (copied, error) {
-	// Another server, holding the lock on accounts: never for long.
+	// Another server: bounded (a new account's copy holds sign-ups meanwhile).
 	ctx, cancel := context.WithTimeout(ctx, copyTimeout)
 	defer cancel()
 	// Its ID keys the one-copy rule, whatever address it's reached at.
@@ -241,8 +245,8 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 	if !p.attempts.allow(subject, now) {
 		return ErrRateLimited
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.copying.Lock()
+	defer p.copying.Unlock()
 	// Again under the lock: tries sent together all passed the first check
 	// while none had failed yet (fetch counts a failure under the lock).
 	if !p.attempts.allow(subject, now) {
@@ -313,6 +317,8 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		return nil, nil, err
 	}
 
+	p.copying.Lock()
+	defer p.copying.Unlock()
 	got, err := p.fetch(ctx, from, username, password, history, id.Subject, now)
 	if err != nil {
 		return nil, nil, err
