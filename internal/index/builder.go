@@ -603,12 +603,12 @@ func (b *Builder) film(library string, w *work, t *analyse.Title, byRel map[stri
 }
 
 // versions gives an item's videos their versions: a file's version kept,
-// or a new one; a film's parts after the
-// first are its first part's version.
+// or a new one; a film's parts after the first are their first part's
+// version, the one with the same label (a 720p cd2 joins the 720p cd1).
 func (b *Builder) versions(w *work, item string, videos []*analyse.Video, byRel map[string]walk.File,
 	known map[string]store.IndexedItem, added time.Time) {
 	taken := map[string]bool{}
-	var firstPart string
+	firstPart := map[string]string{} // by version label
 	sorted := slices.Clone(videos)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Part < sorted[j].Part })
 	for _, v := range sorted {
@@ -617,13 +617,19 @@ func (b *Builder) versions(w *work, item string, videos []*analyse.Video, byRel 
 		if s, ok := b.seedOf(w, f, known); ok && s.item == item && !taken[s.source] {
 			source = s.source
 		}
-		if v.Part > 1 && firstPart != "" {
-			source = firstPart
+		first, ok := firstPart[v.Version]
+		if !ok && len(firstPart) == 1 {
+			for _, only := range firstPart { // labels written differently, one version
+				first, ok = only, true
+			}
+		}
+		if v.Part > 1 && ok {
+			source = first
 		} else if source == "" || taken[source] {
 			source = newID()
 		}
 		if v.Part == 1 {
-			firstPart = source
+			firstPart[v.Version] = source
 		}
 		taken[source] = true
 		var subs []store.IndexSubtitle
