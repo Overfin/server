@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -173,5 +174,27 @@ func TestWorkerAnswerBounded(t *testing.T) {
 	writeAnswer(&b, statusMade, 10, [][]byte{half, half})
 	if _, _, err := readAnswer(&b); err == nil {
 		t.Error("an answer past maxRaw in all was read")
+	}
+}
+
+// A worker that died while idle (killed: by the kernel short of memory,
+// say) doesn't get the next image refused, for days, as the image's fault:
+// a new worker takes it.
+func TestIdleWorkerDeadImageNotRefused(t *testing.T) {
+	p, err := Workers(1, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	raw := testPicture(t, 20, 20)
+	if _, _, err := p.Transform(raw, []int{0}, "image/png"); err != nil {
+		t.Fatal(err)
+	}
+	w := <-p.idle
+	w.cmd.Process.Signal(syscall.SIGKILL)
+	w.cmd.Wait()
+	p.idle <- w
+	if _, _, err := p.Transform(raw, []int{0}, "image/png"); err != nil {
+		t.Errorf("a good image after the idle worker died: %v", err)
 	}
 }

@@ -284,28 +284,43 @@ func (p *Pool) Transform(raw []byte, widths []int, contentType string) ([][]byte
 	}
 	p.slots <- struct{}{}
 	defer func() { <-p.slots }()
-	var w *worker
-	select {
-	case w = <-p.idle:
-	default:
-		var err error
-		if w, err = p.start(); err != nil {
-			return nil, 0, fmt.Errorf("images: starting a worker: %w", err)
+	for {
+		w, reused := (*worker)(nil), false
+		select {
+		case w = <-p.idle:
+			reused = true
+		default:
+			var err error
+			if w, err = p.start(); err != nil {
+				return nil, 0, fmt.Errorf("images: starting a worker: %w", err)
+			}
+		}
+		outs, width, err, again := p.transformIn(w, reused, raw, widths, contentType)
+		if !again {
+			return outs, width, err
 		}
 	}
+}
+
+// transformIn makes images in worker w. With again, w had died while
+// idle (killed, say: the request couldn't be written to a worker taken
+// from the idle ones), and the image is tried in a new one: it isn't the
+// image's fault, which would be refused for days.
+func (p *Pool) transformIn(w *worker, reused bool, raw []byte, widths []int, contentType string) (outs [][]byte, width int, err error, again bool) {
 	type result struct {
-		outs  [][]byte
-		width int
-		err   error
+		outs    [][]byte
+		width   int
+		err     error
+		unwrote bool
 	}
 	done := make(chan result, 1)
 	go func() {
 		if err := writeRequest(w.in, widths, contentType, raw); err != nil {
-			done <- result{err: err}
+			done <- result{err: err, unwrote: true}
 			return
 		}
 		outs, width, err := readAnswer(w.out)
-		done <- result{outs, width, err}
+		done <- result{outs, width, err, false}
 	}()
 	select {
 	case r := <-done:
@@ -313,18 +328,22 @@ func (p *Pool) Transform(raw []byte, widths []int, contentType string) ([][]byte
 			r.err = fmt.Errorf("%d images for %d widths", len(r.outs), len(widths))
 		}
 		if r.err != nil && !errors.Is(r.err, ErrUnsafe) {
+			w.stop()
+			if r.unwrote && reused {
+				p.logger.Warn("an idle image worker had stopped; another takes the image", "err", r.err)
+				return nil, 0, nil, true
+			}
 			// The worker crashed or answered nonsense: it goes, and the
 			// image with it.
-			w.stop()
 			p.logger.Warn("an image worker failed; the image is refused", "err", r.err)
-			return nil, 0, ErrUnsafe
+			return nil, 0, ErrUnsafe, false
 		}
 		p.idle <- w
-		return r.outs, r.width, r.err
+		return r.outs, r.width, r.err, false
 	case <-time.After(p.timeout):
 		w.stop()
 		p.logger.Warn("an image took too long in its worker; the image is refused")
-		return nil, 0, ErrUnsafe
+		return nil, 0, ErrUnsafe, false
 	}
 }
 
