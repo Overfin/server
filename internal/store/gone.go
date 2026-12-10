@@ -257,12 +257,13 @@ func (s *Store) GoneItems(ctx context.Context, kind, tmdb string) ([]MatchTarget
 // looked at, those read before as well: a reading of changes only brings
 // what changed.
 func (s *Store) RefetchIMDbConflicts(ctx context.Context, before time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM artwork_fetched WHERE fetched_at < ? AND key IN (
+	due := s.now().Add(-refetchAge).Unix()
+	res, err := s.db.ExecContext(ctx, `UPDATE artwork_fetched SET fetched_at = min(fetched_at, ?) WHERE fetched_at < ? AND key IN (
 			SELECT i.kind || '/tmdb/' || i.tmdb FROM peer_titles p
 			JOIN catalog_items i ON i.imdb = json_extract(p.ids, '$.imdb') AND i.kind = p.kind
 			WHERE p.kind IN ('movie', 'series') AND p.ids IS NOT NULL
 				AND p.title_key LIKE p.kind || '/tmdb/%' AND i.tmdb IS NOT NULL
-				AND p.title_key != i.kind || '/tmdb/' || i.tmdb)`, before.Unix())
+				AND p.title_key != i.kind || '/tmdb/' || i.tmdb)`, due, before.Unix())
 	if err != nil {
 		return 0, err
 	}

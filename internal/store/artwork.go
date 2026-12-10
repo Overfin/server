@@ -198,6 +198,14 @@ func (s *Store) SetTextless(ctx context.Context, t ArtworkTarget, path string) e
 	return tx.Commit()
 }
 
+// refetchAge is how far back a fetch is dated to have it made again soon
+// (as migration 171 does): older than catalog.TitlesFresh, so the next
+// pass fetches it, younger than catalog.Kept, so its artwork stays
+// meanwhile. Its row stays: deleted, PurgeArtwork would no longer find
+// the artwork of a title not fetched again (one no longer held), kept
+// past TMDB's six months.
+const refetchAge = 121 * 24 * time.Hour
+
 // PurgeArtwork deletes the artwork not fetched again since before.
 func (s *Store) PurgeArtwork(ctx context.Context, before time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -257,10 +265,11 @@ func (s *Store) SetTMDBLanguage(ctx context.Context, lang string) error {
 	// another title's page the next time it's opened. Seasons keep their
 	// time: an old one is deleted, not fetched again (PurgeSeasons), and
 	// the library's come with their series anyway.
-	for _, q := range []string{`DELETE FROM artwork_fetched`, `UPDATE catalog_titles SET details_at = 0`} {
-		if _, err := tx.ExecContext(ctx, q); err != nil {
-			return err
-		}
+	if _, err := tx.ExecContext(ctx, `UPDATE artwork_fetched SET fetched_at = min(fetched_at, ?)`, s.now().Add(-refetchAge).Unix()); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE catalog_titles SET details_at = 0`); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

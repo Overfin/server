@@ -218,13 +218,14 @@ func TestPeerKeyFollows(t *testing.T) {
 	if n, err := s.RefetchIMDbConflicts(ctx, at.Add(time.Second)); err != nil || n != 1 {
 		t.Fatalf("refetched: %d %v", n, err)
 	}
-	var fetched int
-	s.read.QueryRowContext(ctx, `SELECT count(*) FROM artwork_fetched WHERE key = 'movie/tmdb/300'`).Scan(&fetched)
-	if fetched != 0 {
+	// Due again (dated back, its row kept for PurgeArtwork).
+	var fetched int64
+	s.read.QueryRowContext(ctx, `SELECT fetched_at FROM artwork_fetched WHERE key = 'movie/tmdb/300'`).Scan(&fetched)
+	if fetched > s.now().Add(-refetchAge).Unix() {
 		t.Fatal("the library's title isn't fetched again")
 	}
 	// Fetched since: left alone.
-	s.db.ExecContext(ctx, `INSERT INTO artwork_fetched (key, fetched_at) VALUES ('movie/tmdb/300', ?)`, at.Add(time.Hour).Unix())
+	s.db.ExecContext(ctx, `UPDATE artwork_fetched SET fetched_at = ? WHERE key = 'movie/tmdb/300'`, at.Add(time.Hour).Unix())
 	if n, _ := s.RefetchIMDbConflicts(ctx, at.Add(time.Second)); n != 0 {
 		t.Fatalf("fetched lately, refetched again: %d", n)
 	}

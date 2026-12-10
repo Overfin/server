@@ -74,3 +74,31 @@ func TestRatingsCountryRefreshRetried(t *testing.T) {
 		t.Errorf("ratings country FR, but the film's age is %d (the US's)", age)
 	}
 }
+
+// Artwork fetched before a language change, and not fetched again (its
+// title no longer held), is still purged once too old.
+func TestArtworkPurgedAfterLanguageChange(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	old := time.Now().Add(-365 * 24 * time.Hour)
+	target := ArtworkTarget{Kind: "movie", TMDB: "949"}
+	if err := s.SetArtwork(ctx, target, map[string]map[string]string{
+		"movie/tmdb/949": {"poster": "/abcdefgh1234.jpg"},
+	}, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetTMDBLanguage(ctx, "fr"); err != nil {
+		t.Fatal(err)
+	}
+	// Everything fetched before now is too old: purge it.
+	if err := s.PurgeArtwork(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	art, err := s.Artwork(ctx, []string{"movie/tmdb/949"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(art["movie/tmdb/949"]) != 0 {
+		t.Errorf("artwork fetched a year ago survives the purge: %v", art)
+	}
+}
