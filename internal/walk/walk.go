@@ -92,7 +92,12 @@ type Walker struct {
 	files map[string]File // by full path: the files counted
 	// seen are the files found but still changing, by full path, with
 	// when they were last seen to change.
-	seen   map[string]seenFile
+	seen map[string]seenFile
+	// held are counted files gone while a new file of their title is
+	// still settling, by full path, with when first missed: an upgrade
+	// (the old file deleted, the new one still being written or just
+	// copied) is one change, so the new file keeps the item.
+	held   map[string]time.Time
 	events *events
 	wake   chan struct{}
 	// owned says a folder is one of Overfin's own; files.Owned when nil.
@@ -513,6 +518,10 @@ func fileOf(library, root, path string) (File, bool) {
 	return File{Library: library, Root: root, Rel: filepath.ToSlash(rel), Size: info.Size(), Mod: info.ModTime()}, true
 }
 
+// holdFor, in Settles, is the longest a gone file waits for a new file of
+// its title to settle (a download that never ends): an hour by default.
+const holdFor = 60
+
 // apply counts what was found: from a whole walk (full: a file not found
 // is removed once two walks in a row miss it), or from the folders looked
 // at again (looked: a file of theirs not found is gone). New and changed
@@ -548,14 +557,35 @@ func (w *Walker) apply(found map[string]File, looked map[string]bool, full bool)
 		w.files[p] = f
 		mark(f)
 	}
+	settling := map[[2]string]bool{}
+	for _, s := range w.seen {
+		settling[[2]string{s.file.Library, s.file.Title()}] = true
+	}
 	for p, f := range w.files {
 		if _, ok := found[p]; ok {
+			delete(w.held, p)
 			continue
 		}
 		// Not found where it was read: gone (moved or deleted), at once,
 		// so a move seen by a walk alone is one change, the file found
-		// again (by fingerprint) in the same pass it left.
-		if full || looked[filepath.Dir(p)] {
+		// again (by fingerprint) in the same pass it left. Unless a new
+		// file of its title is still settling: then once that one is
+		// counted, in the same change (an upgrade), or after holdFor.
+		_, wasHeld := w.held[p]
+		if full || looked[filepath.Dir(p)] || wasHeld && gone(p) {
+			if settling[[2]string{f.Library, f.Title()}] {
+				if w.held == nil {
+					w.held = map[string]time.Time{}
+				}
+				since, ok := w.held[p]
+				if !ok {
+					w.held[p], since = now, now
+				}
+				if now.Sub(since) < holdFor*w.Settle {
+					continue
+				}
+			}
+			delete(w.held, p)
 			delete(w.files, p)
 			mark(f)
 		}
@@ -566,6 +596,13 @@ func (w *Walker) apply(found map[string]File, looked map[string]bool, full bool)
 		}
 	}
 	return changed
+}
+
+// gone says a held file is still not there (its folder may not be
+// looked at again when its title's new file is: a new season folder).
+func gone(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // tell tells Changed of each library whose titles changed.
