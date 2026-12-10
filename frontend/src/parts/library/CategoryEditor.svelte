@@ -48,15 +48,19 @@
   const rules = () => ({ kinds, genres: genres.map(Number), languages, libraries,
     tags, maxAge: maxAge === '' ? undefined : Number(maxAge), except });
 
-  // What it would hold, asked again a moment after a change.
+  // What it would hold, asked again a moment after a change; an answer to
+  // an earlier change that comes late is left out.
+  let asked = 0;
   $effect(() => {
     const body = { id: c?.id || '', rules: rules() };
     const timer = setTimeout(async () => {
+      const mine = ++asked;
       try {
         const p = await api<{ count: number; sample: string[] }>('POST', '/admin/api/categories/preview', body);
+        if (mine !== asked) return;
         preview = `${plural(p.count, 'title')}${p.sample.length ? `: ${p.sample.join(', ')}${p.count > p.sample.length ? '…' : ''}` : ''}`;
       } catch (err) {
-        preview = message(err);
+        if (mine === asked) preview = message(err);
       }
     }, 300);
     return () => clearTimeout(timer);

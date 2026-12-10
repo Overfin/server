@@ -13,13 +13,17 @@
   let typed = $state('');
   let shown = $state<Folders | null>(null);
 
+  // The folder opened last is the one shown, whichever answers last.
+  let asked = 0;
   async function open(path: string) {
+    const mine = ++asked;
     try {
       const d = await api<Folders>('GET', `/admin/api/folders?path=${encodeURIComponent(path)}`);
+      if (mine !== asked) return;
       typed = d.path;
       shown = d;
     } catch (err) {
-      toast(message(err), true);
+      if (mine === asked) toast(message(err), true);
     }
   }
 
