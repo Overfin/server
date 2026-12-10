@@ -497,6 +497,10 @@ func TestNoFileAndHTTPS(t *testing.T) {
 			t.Errorf("%q: error %v, want %q", file, err, want)
 		}
 	}
+	// A domain's case doesn't matter, the site's address's either.
+	if _, err := Load(writeFile(t, "[site]\nurl = \"https://Media.example.org\"\n[https]\ndomain = \"media.Example.org\"\n"), env(vars)); err != nil {
+		t.Errorf("the same host, in capitals: %v", err)
+	}
 }
 
 func TestManagedPanelListener(t *testing.T) {

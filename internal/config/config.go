@@ -763,7 +763,7 @@ func (c *Config) validate() error {
 		if !domainPattern.MatchString(h.Domain) || len(h.Domain) > 253 {
 			add("https.domain must be a domain name, e.g. \"media.example.org\", got %q", h.Domain)
 		}
-		if u, err := url.Parse(c.Site.URL); err == nil && (u.Scheme != "https" || u.Host != h.Domain) {
+		if u, err := url.Parse(c.Site.URL); err == nil && (u.Scheme != "https" || !strings.EqualFold(u.Host, h.Domain)) {
 			add("site.url must be https://%s, the domain the gateway serves HTTPS for", h.Domain)
 		}
 	}
