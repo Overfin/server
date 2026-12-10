@@ -265,7 +265,19 @@ func (a *Titles) Once(ctx context.Context) error {
 				return nil
 			}
 			progress = true
+			lang, err := a.Store.TMDBLanguage(ctx)
+			if err != nil {
+				return err
+			}
 			images, err := a.fetch(ctx, src, t)
+			// TMDB's language changed meanwhile: what was read is in the
+			// old one, and the title, asked for again, isn't marked
+			// fetched (it's read again in the new one).
+			if now, lerr := a.Store.TMDBLanguage(ctx); lerr != nil {
+				return lerr
+			} else if err == nil && now != lang {
+				continue
+			}
 			switch {
 			case errors.Is(err, tmdb.ErrUnauthorized), ctx.Err() != nil:
 				return err
