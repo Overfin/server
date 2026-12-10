@@ -63,8 +63,9 @@ type Provisioner struct {
 	// too). It rules out two accounts for one person.
 	mu sync.Mutex
 	// copying serializes history copies, so one old account is copied
-	// once: taken after mu (CopyIn), or alone (CopyInto), whose talking
-	// to another server (up to copyTimeout) then never holds up sign-ups.
+	// once: taken before mu (CopyIn), or alone (CopyInto), whose talking
+	// to another server (up to copyTimeout) then never holds up sign-ups,
+	// not even through a CopyIn waiting for it.
 	copying  sync.Mutex
 	limiter  bucket
 	attempts failures
@@ -295,6 +296,10 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		return nil, nil, ErrRateLimited
 	}
 
+	// copying first: waiting for another copy (CopyInto's) holds up
+	// nobody's sign-up.
+	p.copying.Lock()
+	defer p.copying.Unlock()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	// Again under the lock, as CopyInto does.
@@ -317,8 +322,6 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		return nil, nil, err
 	}
 
-	p.copying.Lock()
-	defer p.copying.Unlock()
 	got, err := p.fetch(ctx, from, username, password, history, id.Subject, now)
 	if err != nil {
 		return nil, nil, err
