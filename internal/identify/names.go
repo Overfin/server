@@ -43,8 +43,16 @@ var releaseTags = map[string]bool{
 	"multi": true, "vostfr": true, "truefrench": true, "subfrench": true, "vff": true, "vfq": true,
 }
 
-// parse reads a folder or file name such as "Heat (1995) [tmdbid-949]" or
-// "The.Candidate.2023.1080p.WEB-GROUP.mkv".
+// parseFile reads a file's name: its extension first taken off.
+func parseFile(s string) named {
+	return parse(extension.ReplaceAllString(strings.TrimSpace(s), ""))
+}
+
+// parse reads a folder's name, or a file's without its extension (see
+// parseFile), such as "Heat (1995) [tmdbid-949]" or
+// "The.Candidate.2023.1080p.WEB-GROUP". Nothing is taken off its end as an
+// extension: a folder has none ("Doctor.Who", "Se7en.1995"), and an
+// episode's name may end in a short word ("The.End").
 func parse(s string) named {
 	var n named
 	n.tmdb = numberID(tmdbTag, s)
@@ -52,8 +60,7 @@ func parse(s string) named {
 	if m := imdbTag.FindStringSubmatch(s); m != nil {
 		n.imdb = strings.ToLower(m[1])
 	}
-	s = brackets.ReplaceAllString(s, " ")
-	s = extension.ReplaceAllString(strings.TrimSpace(s), "")
+	s = strings.TrimSpace(brackets.ReplaceAllString(s, " "))
 	// The year: the last one with a name before it ("1917 (2019)" is
 	// 1917, from 2019; "1917" alone is a name).
 	cut := len(s)
@@ -120,7 +127,7 @@ var episodeMark = regexp.MustCompile(`(?i)(?:^|[\s._-])(?:s\d{1,4}[\s._-]?e\d{1,
 func Title(kind, folder, file string) (name string, year int) {
 	switch kind {
 	case "movie":
-		n, f := parse(folder), parse(file)
+		n, f := parse(folder), parseFile(file)
 		if n.name == "" || n.year == 0 && n.tmdb == "" && n.imdb == "" && n.tvdb == "" && f.name != "" {
 			n = f
 		}

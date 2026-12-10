@@ -36,7 +36,7 @@ func Reasons(t store.LibraryTitle) []Reason {
 	}
 	named := parse(t.FolderName)
 	if named.name == "" && t.Kind == "movie" {
-		named = parse(t.FileName)
+		named = parseFile(t.FileName)
 	}
 	if tags := tagsOf(t); len(tags) > 0 {
 		for _, tag := range tags {
@@ -178,8 +178,8 @@ func simple(s string) string {
 // tagsOf are the TMDB IDs a title's folder and file name.
 func tagsOf(t store.LibraryTitle) []string {
 	var tags []string
-	for _, s := range []string{t.FolderName, t.FileName} {
-		if tag := parse(s).tmdb; tag != "" {
+	for _, n := range []named{parse(t.FolderName), parseFile(t.FileName)} {
+		if tag := n.tmdb; tag != "" {
 			tags = append(tags, tag)
 		}
 	}
