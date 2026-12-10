@@ -56,7 +56,7 @@ func (Feature) Setup(h feature.Host) error {
 // Interests lists every profile's watchlist titles, for the title
 // valuation; an entry that isn't a title ID is left out.
 func (Feature) Interests(ctx context.Context, db *sql.DB) ([]feature.Interest, error) {
-	rows, err := db.QueryContext(ctx, `SELECT profile_id, item_id FROM watchlist WHERE item_id LIKE 'title\_%' ESCAPE '\'`)
+	rows, err := db.QueryContext(ctx, `SELECT profile_id, item_id FROM watchlist WHERE `+titles)
 	if err != nil {
 		return nil, err
 	}
@@ -91,11 +91,16 @@ func (Feature) Export(ctx context.Context, h feature.Host, c *feature.Caller) (a
 	return items(ctx, h.DB(), c, true)
 }
 
+// titles are a list's rows that are titles: rows from before title IDs
+// ("item_…", migration 002) can't be shown or removed, so they don't
+// count toward Max.
+const titles = `item_id LIKE 'title\_%' ESCAPE '\'`
+
 // Add puts a title on a profile's watchlist, for the core: a wish that
 // arrived goes there. One already on it, or a full list, changes nothing.
 func Add(ctx context.Context, db *sql.DB, profileID, titleID string) error {
 	_, err := db.ExecContext(ctx, `INSERT INTO watchlist (profile_id, item_id, added_at)
-		SELECT ?, ?, ? WHERE (SELECT count(*) FROM watchlist WHERE profile_id = ?) < ?
+		SELECT ?, ?, ? WHERE (SELECT count(*) FROM watchlist WHERE profile_id = ? AND `+titles+`) < ?
 		ON CONFLICT DO NOTHING`, profileID, titleID, time.Now().Unix(), profileID, Max)
 	return err
 }
@@ -210,7 +215,7 @@ func (w handlers) add(c *feature.Caller, rw http.ResponseWriter, r *http.Request
 	defer tx.Rollback()
 	// A title already on it is fine, full or not: adding it changes nothing.
 	var n, there int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE item_id = ?) FROM watchlist WHERE profile_id = ?`,
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE `+titles+`), count(*) FILTER (WHERE item_id = ?) FROM watchlist WHERE profile_id = ?`,
 		id, c.ProfileID).Scan(&n, &there); err != nil {
 		feature.Problem(rw, feature.Internal, "")
 		return
