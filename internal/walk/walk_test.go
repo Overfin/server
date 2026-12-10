@@ -361,3 +361,30 @@ func TestEventOnEmptyLibraryFolderKeepsFiles(t *testing.T) {
 		t.Fatalf("%d files left, want 2", n)
 	}
 }
+
+// A folder renamed is watched under its new name, it and the folders in
+// it; a new folder under its old name is watched too (a moved folder's
+// watch kept its old name, and a new one there was never watched).
+func TestEventsAfterRename(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "Dark (2017)", "Season 1", "Dark - S01E01.mkv"), true)
+	changes := make(chan Change, 10)
+	w := newWalker(root, changes)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.Run(ctx)
+	next(t, changes)
+
+	os.Rename(filepath.Join(root, "Dark (2017)"), filepath.Join(root, "Dark 2017"))
+	next(t, changes)
+	write(t, filepath.Join(root, "Dark 2017", "Season 1", "Dark - S01E02.mkv"), false)
+	if c := next(t, changes); !slices.Contains(rels(c.Files), "Dark 2017/Season 1/Dark - S01E02.mkv") {
+		t.Fatalf("added under the new name: %v", rels(c.Files))
+	}
+	write(t, filepath.Join(root, "Dark (2017)", "Season 1", "Dark - S01E01.mkv"), false)
+	next(t, changes)
+	write(t, filepath.Join(root, "Dark (2017)", "Season 1", "Dark - S01E03.mkv"), false)
+	if c := next(t, changes); !slices.Contains(rels(c.Files), "Dark (2017)/Season 1/Dark - S01E03.mkv") {
+		t.Fatalf("added under the old name: %v", rels(c.Files))
+	}
+}

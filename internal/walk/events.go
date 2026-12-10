@@ -2,7 +2,9 @@ package walk
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -46,8 +48,25 @@ func (e *events) watch(dirs []string) {
 		if err != nil {
 			continue // gone meanwhile, or the watches' limit: the walks still see it
 		}
+		// The same folder under another name (renamed): one watch per
+		// folder, so the old name is no longer watched.
+		if old, ok := e.byWatch[wd]; ok && old != d {
+			delete(e.byFolder, old)
+		}
 		e.byWatch[wd] = d
 		e.byFolder[d] = wd
+	}
+}
+
+// forget removes the watches of dir and of the folders in it; e.mu is
+// held.
+func (e *events) forget(dir string) {
+	for d, wd := range e.byFolder {
+		if d == dir || strings.HasPrefix(d, dir+string(filepath.Separator)) {
+			_, _ = unix.InotifyRmWatch(e.fd, uint32(wd))
+			delete(e.byFolder, d)
+			delete(e.byWatch, wd)
+		}
 	}
 }
 
@@ -128,6 +147,15 @@ func (e *events) read(ctx context.Context, wake func()) {
 			if ev.Mask&(unix.IN_DELETE_SELF|unix.IN_MOVE_SELF) != 0 {
 				// The folder itself went: its parent says what's left.
 				e.changed[filepath.Dir(dir)] = true
+				if _, err := os.Lstat(dir); ev.Mask&unix.IN_MOVE_SELF != 0 && err != nil {
+					// Moved, its watches and those of the folders in it
+					// would go on under their old names: a new folder
+					// there would never be watched. They go; where it
+					// went, if in a library, is watched as a new folder.
+					// (Its watch already named for where it went, by
+					// watch: it stays.)
+					e.forget(dir)
+				}
 				continue
 			}
 			e.changed[dir] = true
