@@ -14,6 +14,8 @@ func TestPlain(t *testing.T) {
 		{"&lt;script&gt;alert(1)", "alert(1)"}, // decoded markup is stripped too
 		{"a < b and <3", "a < b and <3"},       // a lone < is just text
 		{"<!-- hidden -->shown", "shown"},
+		{"Tom <Special edition", "Tom Special edition"}, // a tag never closed: the text stays
+		{"<<a and", "< a and"},
 		{"Para one.\n\nPara two.", "Para one.\n\nPara two."},
 		{"lots   of \t spaces", "lots of spaces"},
 		{"evil\u202Egnp.exe", "evilgnp.exe"},

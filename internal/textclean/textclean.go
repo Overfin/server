@@ -65,11 +65,13 @@ func Plain(s string, max int) string {
 
 // stripTags drops markup: from a "<" that starts a tag (followed by a letter,
 // "/", "!" or "?") to the next ">". A lone "<", as in "a < b" or "<3", stays.
+// A "<" that would start a tag no ">" closes becomes a space, and the text
+// after it stays: "x <y" isn't markup, and the rest of an overview isn't lost.
 // The output is plain text, so this only has to remove markup, not
 // interpret it.
 func stripTags(s string) string {
 	var b strings.Builder
-	inTag := false
+	inTag, closes := false, strings.Contains(s, ">")
 	for i, r := range s {
 		switch {
 		case inTag:
@@ -78,7 +80,11 @@ func stripTags(s string) string {
 				b.WriteByte(' ') // "a<br>b" reads as "a b"
 			}
 		case r == '<' && startsTag(s[i+1:]):
-			inTag = true
+			if closes = closes && strings.IndexByte(s[i:], '>') >= 0; closes {
+				inTag = true
+			} else {
+				b.WriteByte(' ')
+			}
 		default:
 			b.WriteRune(r)
 		}
