@@ -49,6 +49,19 @@ func aviKeyframes(r io.ReaderAt, size int64) ([]int64, error) {
 	var hdrl, idx1 []byte
 	var head [12]byte
 	movi := int64(-1) // where the movi list's own id is
+	// More RIFFs after the first (OpenDML's AVIX, past 1 GB): its idx1
+	// covers the first's frames alone.
+	if _, err := r.ReadAt(head[:8], 0); err != nil {
+		return nil, err
+	}
+	if end := 8 + int64(binary.LittleEndian.Uint32(head[4:8])); end+8 <= size {
+		if _, err := r.ReadAt(head[:4], end+end&1); err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		if string(head[:4]) == "RIFF" {
+			return nil, errNotRead
+		}
+	}
 	// The chunks of the first RIFF: hdrl, movi, idx1.
 	for pos := int64(12); pos+8 <= size && (hdrl == nil || idx1 == nil); {
 		if _, err := r.ReadAt(head[:], pos); err != nil && !errors.Is(err, io.EOF) {

@@ -135,3 +135,20 @@ func TestAVIKeyframesH264(t *testing.T) {
 		}
 	}
 }
+
+// An AVI of more than one RIFF (OpenDML, past 1 GB): its idx1 covers the
+// first RIFF's frames alone, so its keyframes aren't read.
+func TestAVIOpenDML(t *testing.T) {
+	f := aviFile(0, false)
+	if _, err := aviKeyframes(bytes.NewReader(f), int64(len(f))); err != nil {
+		t.Fatalf("one RIFF: %v", err)
+	}
+	var movi []byte
+	for range 100 {
+		movi = append(movi, chunk("01dc", make([]byte, 8))...)
+	}
+	f = append(f, chunk("RIFF", []byte("AVIX"), chunk("LIST", []byte("movi"), movi))...)
+	if got, err := aviKeyframes(bytes.NewReader(f), int64(len(f))); !errors.Is(err, errNotRead) {
+		t.Errorf("AVIX: %v %v", got, err)
+	}
+}
