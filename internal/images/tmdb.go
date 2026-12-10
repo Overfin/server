@@ -154,7 +154,7 @@ func (p *Pipeline) TMDB(ctx context.Context, ref TMDBRef, width int, check func(
 		return nil, "", err
 	}
 	contentType := contentTypeOf(ref.Type)
-	key := "tmdb/" + ref.Path + "/" + strconv.Itoa(width)
+	key := "tmdb/" + ref.Type + ref.Path + "/" + strconv.Itoa(width) // a logo's a PNG, the rest JPEG
 	if e, ok := p.cache.get(key); ok {
 		routes.Note(ctx, "in memory")
 		return e.data, e.contentType, nil
@@ -201,7 +201,7 @@ func (p *Pipeline) original(ctx context.Context, ref TMDBRef, slots chan struct{
 			return data, true, nil
 		}
 	}
-	key := "tmdb/" + ref.Path + "/original"
+	key := "tmdb/" + ref.Type + ref.Path + "/original"
 	if e, ok := p.cache.get(key); ok {
 		routes.Note(ctx, "original in memory")
 		return e.data, false, nil
@@ -271,6 +271,12 @@ func (p *Pipeline) fetchOriginal(ctx context.Context, ref TMDBRef, slots chan st
 // makeOriginal is fetchOriginal's work, its refusals not remembered.
 func (p *Pipeline) makeOriginal(ctx context.Context, ref TMDBRef, slots chan struct{}) ([]byte, error) {
 	raw, err := p.download(ctx, ref, "original")
+	// One too big to take gives way to the ready-made size, as one Overfin
+	// can't read does.
+	fallback := errors.Is(err, ErrUnsafe)
+	if fallback {
+		raw, err = p.download(ctx, ref, originals[ref.Type].fallback)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +287,7 @@ func (p *Pipeline) makeOriginal(ctx context.Context, ref TMDBRef, slots chan str
 	}
 	defer func() { <-slots }()
 	outs, _, err := transform(raw, []int{0}, contentTypeOf(ref.Type))
-	if errors.Is(err, ErrUnsafe) {
+	if errors.Is(err, ErrUnsafe) && !fallback {
 		if raw, err = p.download(ctx, ref, originals[ref.Type].fallback); err != nil {
 			return nil, err
 		}

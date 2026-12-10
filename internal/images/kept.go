@@ -51,6 +51,13 @@ func writeKept(file string, data []byte) error {
 		os.Remove(tmp.Name())
 		return err
 	}
+	// On disk before it's renamed: after a power cut, a file kept is
+	// whole or isn't there (it's served as it is, never checked again).
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmp.Name())
 		return err
