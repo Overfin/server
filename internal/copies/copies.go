@@ -83,8 +83,9 @@ func ETag(key []byte, fingerprint string) string {
 // shapeVersion is how copies are shaped, folded into the subtitle files'
 // hash: a new one shapes every copy again, from its kept probe (2: track
 // IDs map to ffprobe's stream indexes; 3: a track's
-// language with the variant its title says, "VFQ").
-const shapeVersion = "shape 3"
+// language with the variant its title says, "VFQ"; 4: "v" is the video
+// stream the facts describe, the first with a size).
+const shapeVersion = "shape 4"
 
 // externals are the subtitle files beside a version, in the index's
 // order, and a hash of them and of shapeVersion: when it changes, the
