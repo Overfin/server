@@ -28,6 +28,17 @@ type Tastes struct {
 // genres. People choose the film genres; each counts for its series one.
 var jointGenres = map[int][]int{10759: {28, 12}, 10765: {878, 14}, 10768: {10752}}
 
+// SeriesGenre is the genre TMDB files series of genre g under: the joint
+// series genre a film genre is part of, else g itself.
+func SeriesGenre(g int) int {
+	for joint, films := range jointGenres {
+		if slices.Contains(films, g) {
+			return joint
+		}
+	}
+	return g
+}
+
 // LikedGenres are the genres the tastes count for, with titles: each film
 // genre also as the series genre joining it, and a joint series genre
 // (chosen before they were shown apart) also as its film genres.

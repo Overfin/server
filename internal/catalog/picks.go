@@ -257,8 +257,10 @@ func (k *Picks) liked(ctx context.Context, src PickSource) error {
 		return err
 	}
 	votes := map[int]int{} // genre → accounts that like it
+	// As people choose them (a joint series genre chosen before as its film
+	// genres), so the same liking isn't counted apart.
 	for _, t := range tastes {
-		for _, g := range t.Genres {
+		for _, g := range t.ChosenGenres() {
 			votes[g]++
 		}
 	}
@@ -272,12 +274,24 @@ func (k *Picks) liked(ctx context.Context, src PickSource) error {
 		}
 		return genres[i] < genres[j]
 	})
+	fetched := map[string]bool{}
 	for _, g := range genres[:min(pickGenres, len(genres))] {
-		// TMDB numbers some genres for films only, others for series only:
-		// asking both kinds finds whichever it is.
+		// TMDB numbers some genres for films only, others for series only,
+		// and files series of some film genres under a joint one (science
+		// fiction's under Sci-Fi & Fantasy): asking both kinds, each in its
+		// own numbering, finds whichever it is.
 		for _, kind := range []string{"movie", "series"} {
+			genre := g
+			if kind == "series" {
+				genre = store.SeriesGenre(g)
+			}
+			if key := kind + strconv.Itoa(genre); fetched[key] {
+				continue // Action and Adventure are one for series
+			} else {
+				fetched[key] = true
+			}
 			for page := 1; page <= pickGenrePages; page++ {
-				p, err := src.ByGenre(ctx, kind, g, page)
+				p, err := src.ByGenre(ctx, kind, genre, page)
 				if err != nil {
 					return err
 				}
