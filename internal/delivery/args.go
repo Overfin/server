@@ -40,8 +40,13 @@ type Hardware struct {
 
 // decodes says whether the GPU decodes a picture: its codec, and for HEVC
 // and VP9 deeper than 8 bits, their 10-bit decoder ("hevc10", "vp910").
+// A rotated picture is decoded on the processor, which turns it (on the
+// GPU, -noautorotate: it came out sideways, its size wrong).
 func (h Hardware) decodes(v *wire.VideoStream) bool {
 	if h.API == "" || v == nil {
+		return false
+	}
+	if r := v.Rotation; r != nil && *r != 0 {
 		return false
 	}
 	codec := v.Codec
@@ -76,13 +81,24 @@ type job struct {
 // errArgs is an order Overfin's ffmpeg doesn't make.
 var errArgs = errors.New("delivery: not made by Overfin's ffmpeg")
 
-// outHeight is the height a converted picture is made at: the copy's,
-// capped by the order's (even).
-func outHeight(o *VideoOrder, v *wire.VideoStream) int {
-	h := 0
-	if v != nil {
-		h = v.Height
+// shown is a picture's size as it's shown: turned a quarter (a phone's
+// video), its width and height swap. ffmpeg turns it as it decodes on the
+// processor, before any filter; rotated, it's never decoded on the GPU
+// (Hardware.decodes).
+func shown(v *wire.VideoStream) (w, h int) {
+	if v == nil {
+		return 0, 0
 	}
+	if r := v.Rotation; r != nil && (*r == 90 || *r == 270) {
+		return v.Height, v.Width
+	}
+	return v.Width, v.Height
+}
+
+// outHeight is the height a converted picture is made at: the copy's as
+// shown, capped by the order's (even).
+func outHeight(o *VideoOrder, v *wire.VideoStream) int {
+	_, h := shown(v)
 	if o.MaxHeight > 0 && (h == 0 || o.MaxHeight < h) {
 		h = o.MaxHeight
 	}
@@ -90,15 +106,16 @@ func outHeight(o *VideoOrder, v *wire.VideoStream) int {
 }
 
 // outWidth is the width of a picture made at height h, the copy's shape
-// kept (even).
+// as shown kept (even).
 func outWidth(v *wire.VideoStream, h int) int {
-	if v == nil || v.Height == 0 || v.Width == 0 {
+	sw, sh := shown(v)
+	if sh == 0 || sw == 0 {
 		return 0
 	}
-	if h >= v.Height {
-		return v.Width &^ 1
+	if h >= sh {
+		return sw &^ 1
 	}
-	return (v.Width * h / v.Height) &^ 1
+	return (sw * h / sh) &^ 1
 }
 
 // hdr says whether the copy's picture is HDR (PQ or HLG).
@@ -321,7 +338,8 @@ func videoArgs(j job, hw Hardware, gpuDecode bool) ([]string, error) {
 	}
 	a = append(a, keys...)
 	h := outHeight(v, j.Video)
-	scaled := h > 0 && h < j.Video.Height
+	_, shownHeight := shown(j.Video)
+	scaled := h > 0 && h < shownHeight
 	toneMap := v.ToneMap && hdr(j.Video)
 	var f []string
 	switch {
