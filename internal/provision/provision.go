@@ -243,6 +243,11 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	// Again under the lock: tries sent together all passed the first check
+	// while none had failed yet (fetch counts a failure under the lock).
+	if !p.attempts.allow(subject, now) {
+		return ErrRateLimited
+	}
 	if _, done, err := p.Store.AccountCopy(ctx, accountID); err != nil {
 		return err
 	} else if done {
@@ -288,6 +293,10 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	// Again under the lock, as CopyInto does.
+	if !p.attempts.allow(id.Subject, now) {
+		return nil, nil, ErrRateLimited
+	}
 
 	if _, _, err := p.Find(ctx, id); !errors.Is(err, ErrNoAccount) {
 		if err == nil {

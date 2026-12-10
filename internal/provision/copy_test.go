@@ -144,6 +144,24 @@ func TestCopyAttemptsAreLimited(t *testing.T) {
 	}
 }
 
+// Wrong tries sent together: the other server is asked no more than the
+// limit allows, not once per try.
+func TestCopyAttemptsTogetherAreLimited(t *testing.T) {
+	p, fake, from := copySetup(t, "")
+	id := identity.Identity{Subject: "guesser"}
+	var wg sync.WaitGroup
+	for range 4 * maxFailures {
+		wg.Go(func() { p.CopyIn(context.Background(), id, from, "alice", "wrong", history, nil) })
+	}
+	wg.Wait()
+	fake.mu.Lock()
+	asked := len(fake.logins)
+	fake.mu.Unlock()
+	if asked > maxFailures {
+		t.Errorf("the other server was asked %d times, at most %d", asked, maxFailures)
+	}
+}
+
 func TestCopyRespectsRequiredGroup(t *testing.T) {
 	p, fake, from := copySetup(t, "media")
 	_, _, err := p.CopyIn(context.Background(), identity.Identity{Subject: "s"}, from, "alice", alicePass, history, nil)
