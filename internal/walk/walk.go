@@ -95,6 +95,8 @@ type Walker struct {
 	seen   map[string]seenFile
 	events *events
 	wake   chan struct{}
+	// owned says a folder is one of Overfin's own; files.Owned when nil.
+	owned func(string) bool
 	// unread are the titles, by library, the last walk couldn't read all
 	// of.
 	unread map[string]map[string]bool
@@ -217,6 +219,13 @@ func (w *Walker) pending() bool {
 	return len(w.seen) > 0
 }
 
+func (w *Walker) isOwned(path string) bool {
+	if w.owned != nil {
+		return w.owned(path)
+	}
+	return files.Owned(path)
+}
+
 // skip says a name isn't a file of the library: hidden, or a partial
 // download.
 func skip(name string) bool {
@@ -240,7 +249,7 @@ func (w *Walker) walk(ctx context.Context) error {
 	var unreadable []string
 	for _, lib := range libs {
 		for _, root := range lib.Folders {
-			if files.Owned(root) {
+			if w.isOwned(root) {
 				continue // never a library's: its files leave
 			}
 			before := len(found)
@@ -286,7 +295,7 @@ func (w *Walker) walk(ctx context.Context) error {
 				}
 				if d.IsDir() {
 					// Overfin's own folders are never a library's.
-					if files.Owned(path) {
+					if w.isOwned(path) {
 						return filepath.SkipDir
 					}
 					dirs = append(dirs, path)
@@ -430,7 +439,7 @@ func (w *Walker) dirty(ctx context.Context) error {
 						return nil
 					}
 					if d.IsDir() {
-						if files.Owned(p) {
+						if w.isOwned(p) {
 							return filepath.SkipDir
 						}
 						watch = append(watch, p)

@@ -7,10 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
-
-	"github.com/overfin/server/internal/files"
 )
 
 func write(t *testing.T, path string, old bool) {
@@ -319,19 +318,21 @@ func TestOwnFoldersLeftOut(t *testing.T) {
 	if err := os.Symlink(data, filepath.Join(root, "Data")); err != nil {
 		t.Fatal(err)
 	}
-	was := files.Own
-	files.Own = []string{filepath.Join(root, "overfin"), data}
-	t.Cleanup(func() { files.Own = was })
+	own := []string{filepath.Join(root, "overfin"), data}
 	changes := make(chan Change, 10)
 	w := newWalker(root, changes)
+	// files.Own, for this walker alone: other tests' walkers read it.
+	w.owned = func(p string) bool {
+		real, err := filepath.EvalSymlinks(p)
+		return err == nil && slices.ContainsFunc(own, func(o string) bool {
+			return real == o || strings.HasPrefix(real, o+string(filepath.Separator))
+		})
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go w.Run(ctx)
 	c := next(t, changes)
 	if got := rels(c.Files); !slices.Equal(got, []string{"Heat (1995)/Heat.mkv"}) {
 		t.Fatalf("walked: %v", got)
-	}
-	if !files.Owned(filepath.Join(root, "overfin")) || files.Owned(root) {
-		t.Error("Owned")
 	}
 }

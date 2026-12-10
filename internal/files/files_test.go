@@ -208,3 +208,20 @@ func TestCache(t *testing.T) {
 		t.Error("not taken again after a change of time")
 	}
 }
+
+// Owned: one of Own or a folder under it, links resolved; nothing else.
+func TestOwned(t *testing.T) {
+	root := t.TempDir()
+	own := filepath.Join(root, "data")
+	os.MkdirAll(filepath.Join(own, "sub"), 0o700)
+	os.Symlink(own, filepath.Join(root, "link"))
+	saved := Own
+	Own = []string{own}
+	defer func() { Own = saved }()
+	for path, want := range map[string]bool{own: true, filepath.Join(own, "sub"): true, filepath.Join(root, "link"): true,
+		root: false, filepath.Join(root, "missing"): false} {
+		if Owned(path) != want {
+			t.Errorf("%s: %v", path, !want)
+		}
+	}
+}
