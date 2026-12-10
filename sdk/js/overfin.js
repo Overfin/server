@@ -1543,7 +1543,12 @@ export class Player {
    */
   async start(startMs = this.options.startMs, continuing = false) {
     if (continuing) this.quiet();
-    else this.teardown();
+    else {
+      // Called on a player playing (not through restart): the new play
+      // replaces the one playing, which the server then ends.
+      if (this.playback && !this.replacing && this.attachedRun === this.starts) this.replacing = this.playback.id;
+      this.teardown();
+    }
     const run = ++this.starts;
     const overtaken = () => this.closed || run !== this.starts;
     // The title's page: its copies, and where the profile left off.

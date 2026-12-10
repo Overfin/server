@@ -2061,3 +2061,13 @@ test('a pick that failed while the server was out of reach: once it is back, a n
   assert.ok(player.hls, 'a stream attached');
   await player.close();
 });
+
+test('start() on a player already playing replaces its playback, as a restart does', async () => {
+  const { calls } = playbackServer();
+  const video = fakeVideo();
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', { startMs: 0, env: chrome() });
+  await player.start(300_000);
+  const plays = calls.filter((x) => x.url === '/api/v1/playback').map((x) => x.body.replaces ?? null);
+  assert.deepEqual(plays, [null, 'pb1']);
+  await player.close();
+});
