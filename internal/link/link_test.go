@@ -1164,3 +1164,47 @@ func TestUnreadableUsedCodesPairNothing(t *testing.T) {
 		t.Errorf("the used codes were rewritten: %q", got)
 	}
 }
+
+// The backend's key replaced (deleted after a theft, docs/link-protocol.md),
+// then paired again with the same gateway: the new code pairs it. With the
+// gateway's key still the pinned one, the backend only asked to link, and
+// the gateway, not knowing the new key, refused it for good.
+func TestPairAgainAfterTheBackendsKeyChanged(t *testing.T) {
+	gdir, bdir := t.TempDir(), t.TempDir()
+	code := ""
+	g, addr := gatewayOn(t, gdir, "1.0", &code)
+	_, stop := runBackend(t, bdir, "1.0")
+	b0, err := NewBackend(bdir, "1.0", backendHandler, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code = pairNow(t, b0, addr)
+	waitConnected(t, g, true)
+	stop()
+	waitConnected(t, g, false)
+
+	if err := os.Remove(filepath.Join(bdir, "backend.key")); err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewBackend(bdir, "1.0", backendHandler, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(b.Public(), b0.Public()) {
+		t.Fatal("the backend's key wasn't replaced")
+	}
+	code = pairNow(t, b, addr)
+	p, err := b.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	b.connect(ctx, p)
+	if st := g.Status(); st.Backend != Fingerprint(b.Public()) {
+		t.Fatalf("not paired with the new key: %+v", st)
+	}
+	if p, _ := b.load(); p.Code != "" || p.Gateway == "" {
+		t.Errorf("the pairing saved: %+v", p)
+	}
+}

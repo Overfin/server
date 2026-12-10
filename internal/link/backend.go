@@ -48,6 +48,11 @@ type pairing struct {
 	ServerName string `json:"serverName,omitempty"` // the name sent in TLS (a proxy in front routes on it)
 	Gateway    string `json:"gateway,omitempty"`    // its key, hex, once paired
 	Code       string `json:"code,omitempty"`       // a code waiting to be used
+
+	// repair: pair with the code even though the gateway's key is the
+	// one pinned, which no longer knows this backend's (this backend's
+	// key replaced, as after a theft): never saved.
+	repair bool
 }
 
 // NewBackend loads (or makes) the backend's key from dir.
@@ -236,7 +241,7 @@ func (b *Backend) connect(ctx context.Context, p pairing) error {
 	if err != nil {
 		return err
 	}
-	pairingNow := p.Code != "" && (pinned == nil || !bytes.Equal(gw, pinned))
+	pairingNow := p.Code != "" && (p.repair || pinned == nil || !bytes.Equal(gw, pinned))
 	if !pairingNow && !bytes.Equal(gw, pinned) {
 		return errRefused{"the gateway's key isn't the paired one: pair again (overfin-backend -pair)"}
 	}
@@ -257,6 +262,14 @@ func (b *Backend) connect(ctx context.Context, p pairing) error {
 		return fmt.Errorf("the gateway's answer: %w", err)
 	}
 	if len(f) == 0 || f[0] != "OK" {
+		// The gateway pinned, but it doesn't know this backend's key, and
+		// a code waits: pair with it at once. Linking first keeps the
+		// gateway paired until the new pairing works.
+		if !pairingNow && p.Code != "" && len(f) > 1 && f[1] == "not-paired" {
+			c.Close()
+			p.repair = true
+			return b.connect(ctx, p)
+		}
 		return refusal(f, b.version)
 	}
 	if pairingNow {
