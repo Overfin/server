@@ -656,8 +656,14 @@ func (p Profiles) setPIN(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := p.Store.SetPIN(ctx, c.Account.ID, pr.ID, p.PINs.Hash(pr.ID, req.PIN)); errors.Is(err, store.ErrPINExists) {
-		p.Sessions.RequireFresh(w, c) // set by someone else meanwhile
-		return
+		// Set by someone else meanwhile: changing it is a change (rule 31).
+		if !p.Sessions.RequireFresh(w, c) {
+			return
+		}
+		if err := p.Store.ReplacePIN(ctx, c.Account.ID, pr.ID, p.PINs.Hash(pr.ID, req.PIN)); err != nil {
+			problem.Send(w, problem.NotFound, "")
+			return
+		}
 	} else if err != nil {
 		problem.Send(w, problem.NotFound, "")
 		return
