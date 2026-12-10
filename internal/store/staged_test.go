@@ -86,3 +86,34 @@ func TestStagedReading(t *testing.T) {
 		t.Fatalf("%d staged titles outlived their peer", staged)
 	}
 }
+
+// A whole reading's new titles are all new, on every page CommitReading
+// reads of them: not those of the pages after the old titles' as of the
+// first reading.
+func TestStagedAddedAtAcrossPages(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	p, _ := s.AddPeer(ctx, bytes.Repeat([]byte{5}, 32), "https://a.example.org", "A", nil)
+	// First reading: 10 films, counting as old.
+	if err := s.SetPeerTitles(ctx, p.ID, []PeerTitle{{Key: "movie/tmdb/1", Kind: "movie", Library: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	r := PeerReading()
+	var all []msfp.Title
+	all = append(all, &msfp.VideoTitle{TitleCommon: msfp.TitleCommon{Key: "movie/tmdb/1", Kind: "movie", Libraries: []string{"x"}}})
+	for i := 0; i < stagedPage+10; i++ {
+		all = append(all, &msfp.VideoTitle{TitleCommon: msfp.TitleCommon{Key: fmt.Sprintf("series/tmdb/%d", 1000+i), Kind: "series", Libraries: []string{"x"}}})
+	}
+	if err := s.MSFP().Update(ctx, func(tx msfp.Tx) error {
+		if err := tx.(msfp.ReadingTx).StagePeerTitles(p.ID, r, all); err != nil {
+			return err
+		}
+		return tx.(msfp.ReadingTx).CommitReading(p.ID, r)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var zero, nonzero int
+	s.db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE added_at = 0), count(*) FILTER (WHERE added_at != 0) FROM peer_titles WHERE kind = 'series'`).Scan(&zero, &nonzero)
+	if zero != 0 || nonzero != stagedPage+10 {
+		t.Fatalf("new titles of one reading stamped differently: %d as old (added_at 0), %d as new", zero, nonzero)
+	}
+}

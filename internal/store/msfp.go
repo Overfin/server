@@ -72,6 +72,15 @@ type msfpTx struct {
 	ctx context.Context
 	tx  *sql.Tx
 	now func() time.Time
+	// before says, by peer and reading, whether a reading before it kept
+	// titles: decided at its first page in the transaction, so its later
+	// pages, which find the earlier ones' rows marked with it, agree.
+	before map[peerReading]bool
+}
+
+type peerReading struct {
+	peer    string
+	reading int64
 }
 
 func (t *msfpTx) exec(query string, args ...any) error {
@@ -507,10 +516,16 @@ func (t *msfpTx) PutPeerTitles(peer string, reading int64, titles []msfp.Title) 
 	}
 	defer stmt.Close()
 	// The first reading: nothing kept of the peer from a reading before.
-	var before bool
-	if err := t.tx.QueryRowContext(t.ctx, `SELECT EXISTS (SELECT 1 FROM peer_titles WHERE peer_id = ? AND seen != ?)`,
-		peer, reading).Scan(&before); err != nil {
-		return err
+	before, ok := t.before[peerReading{peer, reading}]
+	if !ok {
+		if err := t.tx.QueryRowContext(t.ctx, `SELECT EXISTS (SELECT 1 FROM peer_titles WHERE peer_id = ? AND seen != ?)`,
+			peer, reading).Scan(&before); err != nil {
+			return err
+		}
+		if t.before == nil {
+			t.before = map[peerReading]bool{}
+		}
+		t.before[peerReading{peer, reading}] = before
 	}
 	now := t.now().Unix()
 	if !before {
