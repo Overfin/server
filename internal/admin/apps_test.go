@@ -102,6 +102,16 @@ func TestApps(t *testing.T) {
 	if rec := b.do("POST", "/admin/api/apps", `{"name":"x","scope":"everything"}`, nil); rec.Code != 400 {
 		t.Errorf("unknown scope: %d", rec.Code)
 	}
+	// Its name is plain text, as any name the panel keeps.
+	for _, name := range []string{`<b>Tide</b>`, "Tide\u202e", "Tide\u0007"} {
+		if rec := b.do("POST", "/admin/api/apps", `{"name":"`+name+`","scope":"watch-stats"}`, nil); rec.Code != 400 {
+			t.Errorf("name %q: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	if rec := b.do("POST", "/admin/api/apps", `{"name":"  Over   tide ","scope":"watch-stats"}`, nil); rec.Code != 201 ||
+		!strings.Contains(rec.Body.String(), `"name":"Over tide"`) {
+		t.Errorf("spaces tidied: %d %s", rec.Code, rec.Body)
+	}
 }
 
 // Each app key has its own calls a minute; the next minute starts again.

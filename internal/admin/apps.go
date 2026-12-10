@@ -11,9 +11,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/textclean"
 )
 
 // Apps: keys the operator gives other apps (Stewarr…), and what they may
@@ -89,15 +89,20 @@ func (p *Panel) createAppKey(w http.ResponseWriter, r *http.Request, s *session)
 			scopes = append(scopes, s)
 		}
 	}
-	if err != nil || len(scopes) == 0 || strings.TrimSpace(req.Name) == "" || utf8.RuneCountInString(req.Name) > 64 {
+	name, ok := textclean.Name(req.Name, 64)
+	if err != nil || len(scopes) == 0 || name == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "an app needs a name and what it's for"})
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "an app's name is plain text, 1 to 64 characters"})
 		return
 	}
 	req.Scope = strings.Join(scopes, " ")
 	b := make([]byte, 32)
 	rand.Read(b)
 	key := "ofapp_" + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b))
-	k, err := p.Store.CreateAppKey(r.Context(), strings.TrimSpace(req.Name), req.Scope, key, p.clock())
+	k, err := p.Store.CreateAppKey(r.Context(), name, req.Scope, key, p.clock())
 	if err != nil {
 		p.fail(w, "creating an app key", err)
 		return
