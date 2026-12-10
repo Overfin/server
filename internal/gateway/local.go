@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/netip"
 	"sync"
 	"time"
 
 	"github.com/overfin/server/internal/link"
+	"github.com/overfin/server/internal/private"
 )
 
 // The bundled gateway: the one beside its backend, on the same machine
@@ -99,25 +99,16 @@ func (s *Socket) Status() link.Status {
 func (s *Socket) BackendKey() ed25519.PublicKey { return nil }
 
 // PrivateOnly answers only visitors on private addresses (the LAN, a VPN),
-// straight on the connection: the bundled gateway's plain-http site is
-// never the internet's. Others get the same 404 as any refused path.
+// relayed, if at all, for private addresses only, as the panel's listener
+// (rules 119, 129): the bundled gateway's plain-http site is never the
+// internet's, even behind a proxy on the machine. Others get the same 404
+// as any refused path.
 func PrivateOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		peer, err := netip.ParseAddrPort(r.RemoteAddr)
-		if err != nil || !privateAddr(peer.Addr()) {
+		if !private.Request(r) {
 			notFound(w)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
 }
-
-// privateAddr is config.PrivateAddr, which the gateway doesn't import:
-// loopback, link-local, the private IPv4 ranges, the shared range VPNs use
-// (100.64.0.0/10), and unique-local IPv6.
-func privateAddr(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || cgnat.Contains(ip)
-}
-
-var cgnat = netip.MustParsePrefix("100.64.0.0/10")

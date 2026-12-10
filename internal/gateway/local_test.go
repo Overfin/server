@@ -61,6 +61,14 @@ func TestBesideTheBackend(t *testing.T) {
 			t.Errorf("from %s: %d, want %d", from, code, want)
 		}
 	}
+	// A proxy on the machine, relaying for the internet, doesn't make the
+	// internet private; relaying for the LAN, it's let through.
+	if rec := do(lan, "GET", "/films", "127.0.0.1:1", "X-Forwarded-For", "203.0.113.9"); rec.Code != 404 {
+		t.Errorf("relayed for a public address: %d", rec.Code)
+	}
+	if rec := do(lan, "GET", "/films", "127.0.0.1:1", "Forwarded", "for=192.168.1.30"); rec.Code != 200 {
+		t.Errorf("relayed for a private address: %d", rec.Code)
+	}
 }
 
 // A backend of another version, or none, gives the gateway's own page:

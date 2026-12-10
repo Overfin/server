@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +35,7 @@ import (
 	"github.com/overfin/server/internal/lang"
 	"github.com/overfin/server/internal/notices"
 	"github.com/overfin/server/internal/oidc"
+	"github.com/overfin/server/internal/private"
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/theme"
@@ -434,40 +434,7 @@ func privateOnly(next http.Handler) http.Handler {
 // FromPrivate reports whether a request comes from a private address, and
 // was relayed, if at all, for private addresses only: whether privateOnly
 // lets it through.
-func FromPrivate(r *http.Request) bool {
-	peer, err := netip.ParseAddrPort(r.RemoteAddr)
-	return err == nil && config.PrivateAddr(peer.Addr()) && relayedPrivately(r.Header)
-}
-
-// relayedPrivately reports whether every address a proxy says it relayed
-// for is private. Anything unreadable counts as public.
-func relayedPrivately(h http.Header) bool {
-	var addrs []string
-	for _, v := range h.Values("X-Forwarded-For") {
-		addrs = append(addrs, strings.Split(v, ",")...)
-	}
-	addrs = append(addrs, h.Values("X-Real-Ip")...)
-	for _, v := range h.Values("Forwarded") {
-		for _, part := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ';' }) {
-			if k, val, ok := strings.Cut(strings.TrimSpace(part), "="); ok && strings.EqualFold(k, "for") {
-				val = strings.Trim(val, `"`)
-				if strings.HasPrefix(val, "[") {
-					val, _, _ = strings.Cut(strings.TrimPrefix(val, "["), "]")
-				} else if host, _, ok := strings.Cut(val, ":"); ok && strings.Count(val, ":") == 1 {
-					val = host
-				}
-				addrs = append(addrs, val)
-			}
-		}
-	}
-	for _, a := range addrs {
-		ip, err := netip.ParseAddr(strings.TrimSpace(a))
-		if err != nil || !config.PrivateAddr(ip) {
-			return false
-		}
-	}
-	return true
-}
+func FromPrivate(r *http.Request) bool { return private.Request(r) }
 
 // sameOrigin accepts only same-origin requests; changes must be JSON (the
 // panel's own sign-in form aside).

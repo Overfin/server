@@ -29,6 +29,8 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/msfp-io/msfp-go/wire"
+
+	"github.com/overfin/server/internal/private"
 )
 
 // Config is the whole configuration. Field tags give the TOML key names.
@@ -444,16 +446,6 @@ type Secrets struct {
 	TMDBToken string
 }
 
-// PrivateAddr reports whether ip is private: loopback, link-local, the
-// private IPv4 ranges, the shared range VPNs use (100.64.0.0/10), and
-// unique-local IPv6.
-func PrivateAddr(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || cgnat.Contains(ip)
-}
-
-var cgnat = netip.MustParsePrefix("100.64.0.0/10")
-
 // MinKeyBytes is the minimum length of the secret key.
 const MinKeyBytes = 32
 
@@ -738,7 +730,7 @@ func (c *Config) validate() error {
 	}
 	if host, _, err := net.SplitHostPort(a.Listen); err != nil {
 		add("admin.listen must be host:port, e.g. \":8081\"")
-	} else if ip, err := netip.ParseAddr(host); host != "" && (err != nil || !PrivateAddr(ip)) {
+	} else if ip, err := netip.ParseAddr(host); host != "" && (err != nil || !private.Addr(ip)) {
 		add("admin.listen must be a private address, or none (\":8081\"): the panel is never on the internet")
 	}
 	if (a.TLSCert == "") != (a.TLSKey == "") {
