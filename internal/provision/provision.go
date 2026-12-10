@@ -152,6 +152,7 @@ func (p *Provisioner) Create(ctx context.Context, id identity.Identity, hooks *H
 	}
 	acct, owner, err := p.create(ctx, id.Subject)
 	if err != nil {
+		p.limiter.giveBack()
 		return nil, nil, err
 	}
 	if err := hooks.after(ctx, acct, owner); err != nil {
@@ -250,6 +251,9 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 	}
 	p.copying.Lock()
 	defer p.copying.Unlock()
+	// The time again: another copy may have held the lock minutes, and a
+	// failure stamped that much earlier would leave the count early.
+	now = time.Now()
 	// Again under the lock: tries sent together all passed the first check
 	// while none had failed yet (fetch counts a failure under the lock).
 	if !p.attempts.allow(subject, now) {
@@ -269,7 +273,9 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 	if err := p.Store.MergePersonal(ctx, profile.ID, got.states); err != nil {
 		return err
 	}
-	if err := p.Store.RecordCopy(ctx, got.server, got.user, accountID); err != nil {
+	// Recorded even if the visitor leaves now: merged and not recorded,
+	// it could be copied into another account (rule 87).
+	if err := p.Store.RecordCopy(context.WithoutCancel(ctx), got.server, got.user, accountID); err != nil {
 		return err
 	}
 	p.attempts.reset(subject)
@@ -304,6 +310,7 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 	defer p.copying.Unlock()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	now = time.Now() // as CopyInto does
 	// Again under the lock, as CopyInto does.
 	if !p.attempts.allow(id.Subject, now) {
 		return nil, nil, ErrRateLimited
@@ -335,6 +342,7 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 
 	acct, owner, err := p.create(ctx, id.Subject)
 	if err != nil {
+		p.limiter.giveBack()
 		return nil, nil, err
 	}
 	err = p.Store.RecordCopy(ctx, got.server, got.user, acct.ID)
