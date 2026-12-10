@@ -53,8 +53,23 @@ func (l libraries) find(ctx context.Context, name string) (store.MediaLibrary, e
 	return libs[i], nil
 }
 
-// exist checks that each folder is one, as Overfin sees it.
-func (l libraries) exist(folders []string) error {
+// exist checks that each folder is one, as Overfin sees it, not one of
+// Overfin's own (the walk leaves those out: the library would stay empty
+// without a word), and no other library's than self's (the walk and the
+// events would each give its files to one of them, not the same).
+func (l libraries) exist(ctx context.Context, self string, folders []string) error {
+	libs, err := l.g.sh.db.MediaLibraries(ctx)
+	if err != nil {
+		return err
+	}
+	taken := map[string]string{}
+	for _, lib := range libs {
+		if lib.ID != self {
+			for _, f := range lib.Folders {
+				taken[realFolder(f)] = lib.Name
+			}
+		}
+	}
 	for _, f := range folders {
 		if !filepath.IsAbs(f) {
 			return admin.Problem(f + " isn't a full path.")
@@ -67,15 +82,30 @@ func (l libraries) exist(folders []string) error {
 		if err != nil || !st.IsDir() {
 			return admin.Problem(f + " doesn't exist, as Overfin sees it.")
 		}
+		if files.Owned(f) {
+			return admin.Problem(f + " is one of Overfin's own folders, or inside one.")
+		}
+		if other, ok := taken[realFolder(f)]; ok {
+			return admin.Problem(f + " is a folder of the library " + other + " already.")
+		}
 	}
 	return nil
+}
+
+// realFolder is a folder with its links resolved (as written, when they
+// can't be).
+func realFolder(f string) string {
+	if real, err := filepath.EvalSymlinks(f); err == nil {
+		return filepath.Clean(real)
+	}
+	return filepath.Clean(f)
 }
 
 func (l libraries) Add(ctx context.Context, name, kind string, folders []string) error {
 	if _, err := l.find(ctx, name); err == nil {
 		return admin.Problem("There's a library named " + name + " already.")
 	}
-	if err := l.exist(folders); err != nil {
+	if err := l.exist(ctx, "", folders); err != nil {
 		return err
 	}
 	if err := l.g.sh.db.PutMediaLibrary(ctx, store.MediaLibrary{ID: newLibraryID(), Name: name, Kind: kind, Folders: folders}); err != nil {
@@ -106,7 +136,7 @@ func (l libraries) Change(ctx context.Context, name, newName string, folders []s
 		lib.Name = newName
 	}
 	if folders != nil {
-		if err := l.exist(folders); err != nil {
+		if err := l.exist(ctx, lib.ID, folders); err != nil {
 			return err
 		}
 		lib.Folders = folders
