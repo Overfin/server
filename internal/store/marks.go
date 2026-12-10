@@ -187,20 +187,26 @@ func (s *Store) MarksFailed(ctx context.Context, fingerprint, basis string, at t
 }
 
 // ProbedVersions are the versions whose file the copy index probed (its
-// media type sniffed, its headers read): the only ones marked.
-func (s *Store) ProbedVersions(ctx context.Context) (map[Version]bool, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT item_id, source_id FROM catalog_copies WHERE minimal = 0`)
+// media type sniffed, its headers read) and found a video in, each with
+// the fingerprint of the file probed: the only ones marked, and only while
+// their file is still that one. A file that sniffed as audio (an MP3's ID3
+// tag can head a playlist or a concat script) or was replaced since is
+// never handed to ffmpeg (SECURITY.md rule 141).
+func (s *Store) ProbedVersions(ctx context.Context) (map[Version]string, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT item_id, source_id, fingerprint FROM catalog_copies
+		WHERE minimal = 0 AND json_extract(facts, '$.video') IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[Version]bool{}
+	out := map[Version]string{}
 	for rows.Next() {
 		var v Version
-		if err := rows.Scan(&v.ItemID, &v.SourceID); err != nil {
+		var fp string
+		if err := rows.Scan(&v.ItemID, &v.SourceID, &fp); err != nil {
 			return nil, err
 		}
-		out[v] = true
+		out[v] = fp
 	}
 	return out, rows.Err()
 }

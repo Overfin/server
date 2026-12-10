@@ -124,6 +124,55 @@ type file struct {
 	versions []store.Version
 }
 
+// listed are the files to mark, each once with the versions it's a file
+// of: only those the copy index probed and found a video in, while
+// they're still the file probed.
+func (k *Keeper) listed(ctx context.Context, libs files.Libraries, items map[string]store.MarkItem, now time.Time) ([]*file, error) {
+	probed, err := k.DB.ProbedVersions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byFP := map[string]*file{}
+	var all []*file
+	err = k.Files(ctx, func(f media.VideoFile) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		it, ok := items[f.ItemID]
+		v := store.Version{ItemID: f.ItemID, SourceID: f.SourceID}
+		// Only files the copy index probed and found a video in: their
+		// media type sniffed, never a playlist or a script (SECURITY.md
+		// rule 141), and still the file probed (below).
+		want, isProbed := probed[v]
+		if !ok || !isProbed {
+			return true
+		}
+		fl, err := libs.Open(f.Path)
+		if err != nil {
+			return true
+		}
+		fp, err := files.Cache{DB: k.DB}.Fingerprint(ctx, f.ItemID, f.SourceID, fl, now)
+		added := now.Sub(fl.Info.ModTime()) < newFor
+		fl.Close()
+		if err != nil || fp != want {
+			return true
+		}
+		if e := byFP[fp]; e != nil {
+			e.versions = append(e.versions, v)
+			return true
+		}
+		e := &file{fp: fp, path: f.Path, item: f.ItemID, kind: it.Kind, season: it.SeasonID, episode: it.Episode,
+			added: added, versions: []store.Version{v}}
+		byFP[fp] = e
+		all = append(all, e)
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	return all, ctx.Err()
+}
+
 // unit is what one reelmark run reads: files compared (a season's, in
 // episode order; a film alone) and those it marks.
 type unit struct {
@@ -150,48 +199,9 @@ func (k *Keeper) pass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	probed, err := k.DB.ProbedVersions(ctx)
+	all, err := k.listed(ctx, libs, items, now)
 	if err != nil {
 		return err
-	}
-	byFP := map[string]*file{}
-	var all []*file
-	err = k.Files(ctx, func(f media.VideoFile) bool {
-		if ctx.Err() != nil {
-			return false
-		}
-		it, ok := items[f.ItemID]
-		v := store.Version{ItemID: f.ItemID, SourceID: f.SourceID}
-		// Only files the copy index probed: their media type sniffed, never
-		// a playlist or a script (SECURITY.md rule 141).
-		if !ok || !probed[v] {
-			return true
-		}
-		fl, err := libs.Open(f.Path)
-		if err != nil {
-			return true
-		}
-		fp, err := files.Cache{DB: k.DB}.Fingerprint(ctx, f.ItemID, f.SourceID, fl, now)
-		added := now.Sub(fl.Info.ModTime()) < newFor
-		fl.Close()
-		if err != nil {
-			return true
-		}
-		if e := byFP[fp]; e != nil {
-			e.versions = append(e.versions, v)
-			return true
-		}
-		e := &file{fp: fp, path: f.Path, item: f.ItemID, kind: it.Kind, season: it.SeasonID, episode: it.Episode,
-			added: added, versions: []store.Version{v}}
-		byFP[fp] = e
-		all = append(all, e)
-		return true
-	})
-	if err != nil {
-		return err
-	}
-	if ctx.Err() != nil {
-		return ctx.Err()
 	}
 	kept, err := k.DB.FileMarks(ctx)
 	if err != nil {

@@ -18,7 +18,7 @@ type Store interface {
 	ItemRanks(ctx context.Context) (map[string]int, error)
 	MarkItems(ctx context.Context) (map[string]store.MarkItem, error)
 	MarksFailed(ctx context.Context, fingerprint string, basis string, at time.Time) error
-	ProbedVersions(ctx context.Context) (map[store.Version]bool, error)
+	ProbedVersions(ctx context.Context) (map[store.Version]string, error)
 	PutFileMarks(ctx context.Context, fingerprint string, basis string, segments []wire.CopySegment, versions []store.Version, at time.Time) error
 	PutVersionMarks(ctx context.Context, segments string, versions []store.Version) error
 }

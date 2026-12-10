@@ -1048,7 +1048,8 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      at the lowest priority, one at a time; the JPEG it makes is decoded
      and encoded again before it's kept (rule 16). Intros, recaps and end
      credits are found the same way (package marks, with reelmark): only
-     in files the copy index probed, each opened through rule 78's checks
+     in files the copy index probed and found a video in, while they're
+     still the file probed (its fingerprint), each opened through rule 78's checks
      and handed to reelmark's ffmpeg and ffprobe as the file Overfin holds
      open, one run at a time, stopped while anything is being converted;
      what reelmark reads is kept by fingerprint beside the database, never
