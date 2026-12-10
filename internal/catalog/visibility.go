@@ -196,6 +196,13 @@ func Visibility(ctx context.Context, st *store.Store, a *store.Access, titles []
 // hold: their copies, and their episodes from a series' or a season's
 // count (decided 2026-11-29).
 func trustedOnly(ctx context.Context, st *store.Store, titles []*store.TitleInfo) error {
+	return TrustedOnly(ctx, st, titles)
+}
+
+// TrustedOnly narrows titles to what a profile with an age limit gets from
+// paired servers: those the operator trusts (their copies, and their
+// episodes in a series' or a season's count).
+func TrustedOnly(ctx context.Context, st *store.Store, titles []*store.TitleInfo) error {
 	untrusted, err := st.UntrustedPeers(ctx)
 	if err != nil || len(untrusted) == 0 {
 		return err

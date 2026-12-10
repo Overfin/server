@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/overfin/server/internal/catalog"
 	"github.com/overfin/server/internal/library"
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/routes"
@@ -534,12 +535,29 @@ func (a *WishArrivals) Settle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// As kids profiles get them: from paired servers the operator trusts
+	// only. A title only others hold hasn't arrived for them: still
+	// missing there, it stays on their wishlists.
+	trusted, err := a.Store.TitleInfos(ctx, titles, today(), "")
+	if err != nil {
+		return err
+	}
+	var those []*store.TitleInfo
+	for _, t := range trusted {
+		if t != nil {
+			those = append(those, t)
+		}
+	}
+	if err := catalog.TrustedOnly(ctx, a.Store, those); err != nil {
+		return err
+	}
 	for _, key := range titles {
 		t := infos[key]
 		if t == nil || availability(t) != "available" {
 			continue
 		}
-		profiles, err := a.Store.ArriveWish(ctx, key)
+		kidsToo := trusted[key] != nil && availability(trusted[key]) == "available"
+		profiles, err := a.Store.ArriveWishFor(ctx, key, kidsToo)
 		if err != nil {
 			return err
 		}

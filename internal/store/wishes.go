@@ -432,12 +432,21 @@ func (s *Store) SpendWishTurns(ctx context.Context, ws []Wish, turn WishTurnOf, 
 // was on, into each profile's arrivals, and its state goes. It returns
 // those profiles.
 func (s *Store) ArriveWish(ctx context.Context, title string) ([]string, error) {
+	return s.ArriveWishFor(ctx, title, true)
+}
+
+// ArriveWishFor is ArriveWish, kids profiles' wishes left out unless
+// kidsToo: a title only paired servers the operator doesn't trust hold
+// has arrived for others, not for them (catalog.TrustedOnly). Its state
+// goes with its last wish.
+func (s *Store) ArriveWishFor(ctx context.Context, title string, kidsToo bool) ([]string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT profile_id, position FROM wishes WHERE title = ?`, title)
+	rows, err := tx.QueryContext(ctx, `SELECT w.profile_id, w.position FROM wishes w JOIN profiles p ON p.id = w.profile_id
+		WHERE w.title = ? AND (? OR p.kind != 'kids')`, title, kidsToo)
 	if err != nil {
 		return nil, err
 	}
@@ -474,7 +483,8 @@ func (s *Store) ArriveWish(ctx context.Context, title string) ([]string, error) 
 		}
 		profiles = append(profiles, sp.profile)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM wish_states WHERE title = ?`, title); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM wish_states WHERE title = ?
+		AND NOT EXISTS (SELECT 1 FROM wishes WHERE wishes.title = wish_states.title)`, title); err != nil {
 		return nil, err
 	}
 	return profiles, tx.Commit()
