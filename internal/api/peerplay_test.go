@@ -833,3 +833,21 @@ func TestPeerPlayReplaces(t *testing.T) {
 		t.Errorf("playbacks on B after the replacement: %d", n)
 	}
 }
+
+// A replacement on another paired server than the playback it replaces
+// (here B's, said to be elsewhere's), refused: the old one goes on.
+func TestPeerReplacementElsewhereRefused(t *testing.T) {
+	x := pairForPlay(t)
+	s := x.playPeer(t)
+	old := x.pbA.Tickets.Where(func(o *playback.Stream) bool { return o.ID == s.ID })
+	if len(old) != 1 || old[0].Remote == nil {
+		t.Fatalf("the playback on A: %v", old)
+	}
+	old[0].Remote.PeerID = "elsewhere"
+	if status, r := x.start(t, `{"titleId":"title_movie_tmdb_949","delivery":"transcode","transcode":{"videoCodec":"av1"},"replaces":"`+s.ID+`"}`); status != http.StatusConflict || r.Type != "target-refused" {
+		t.Fatalf("a replacement B refuses: %d %+v", status, r)
+	}
+	if code, _ := viewerGet(t, x.srvA, s.URL()); code != 200 {
+		t.Fatalf("the old playback's stream after a refused replacement: %d", code)
+	}
+}
