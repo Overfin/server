@@ -484,6 +484,11 @@ type Session struct {
 	LastActive      time.Time
 	FreshLogin      time.Time
 	Expires         time.Time
+	// LoginID is the login the session came from; LoginKids and
+	// KidsProfileID its kids mode (Login.Kids), read by SessionByToken.
+	LoginID       string
+	LoginKids     bool
+	KidsProfileID string
 }
 
 // CreateSession starts a session and returns it with its secret token, the
@@ -518,15 +523,23 @@ func (s *Store) CreateSession(ctx context.Context, accountID, profileID, device 
 // are not found.
 func (s *Store) SessionByToken(ctx context.Context, token string) (*Session, error) {
 	row := s.read.QueryRowContext(ctx, `
-		SELECT id, account_id, active_profile_id, device, created_at, last_active_at,
-			fresh_login_at, expires_at
-		FROM sessions WHERE token_hash = ? AND expires_at > ?`,
+		SELECT s.id, s.account_id, s.active_profile_id, s.device, s.created_at, s.last_active_at,
+			s.fresh_login_at, s.expires_at,
+			coalesce(s.login_id, ''), k.login_id IS NOT NULL, coalesce(k.profile_id, '')
+		FROM sessions s LEFT JOIN login_kids k ON k.login_id = s.login_id
+		WHERE s.token_hash = ? AND s.expires_at > ?`,
 		hashToken(token), s.now().Unix())
-	sess, err := scanSession(row)
+	var login, kidsProfile string
+	var kids int64
+	sess, err := scanSession(row, &login, &kids, &kidsProfile)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return sess, err
+	if err != nil {
+		return nil, err
+	}
+	sess.LoginID, sess.LoginKids, sess.KidsProfileID = login, kids != 0, kidsProfile
+	return sess, nil
 }
 
 // DeleteSession ends a session, only if it belongs to accountID, and the
@@ -773,12 +786,13 @@ func (s *Store) DeleteOtherSessions(ctx context.Context, accountID, keepID strin
 	return err
 }
 
-func scanSession(sc scanner) (*Session, error) {
+func scanSession(sc scanner, extra ...any) (*Session, error) {
 	var sess Session
 	var profile, device sql.NullString
 	var created, active, expires int64
 	var fresh sql.NullInt64
-	if err := sc.Scan(&sess.ID, &sess.AccountID, &profile, &device, &created, &active, &fresh, &expires); err != nil {
+	dest := append([]any{&sess.ID, &sess.AccountID, &profile, &device, &created, &active, &fresh, &expires}, extra...)
+	if err := sc.Scan(dest...); err != nil {
 		return nil, err
 	}
 	sess.ActiveProfileID = profile.String
@@ -940,6 +954,12 @@ type Login struct {
 	Expires      time.Time
 	// Fresh is when the login was last confirmed; zero if never.
 	Fresh time.Time
+	// Kids is whether the login is in kids mode (SECURITY.md rule 31): its
+	// browser switched to a kids profile, and leaves kids profiles only
+	// through a fresh login. Its new sessions start on KidsProfileID, or on
+	// no profile when that was deleted ("").
+	Kids          bool
+	KidsProfileID string
 }
 
 // groupSep separates stored group names; it can't appear in one.
@@ -967,14 +987,18 @@ func (s *Store) CreateLogin(ctx context.Context, subject string, groups []string
 // LoginByToken finds a live login by its cookie value.
 func (s *Store) LoginByToken(ctx context.Context, token string) (*Login, error) {
 	return s.scanLogin(s.read.QueryRowContext(ctx, `
-		SELECT id, subject, groups, refresh_token, checked_at, last_active_at, expires_at, coalesce(fresh_at, 0)
+		SELECT id, subject, groups, refresh_token, checked_at, last_active_at, expires_at, coalesce(fresh_at, 0),
+			EXISTS (SELECT 1 FROM login_kids WHERE login_id = logins.id),
+			coalesce((SELECT profile_id FROM login_kids WHERE login_id = logins.id), '')
 		FROM logins WHERE token_hash = ? AND expires_at > ?`, hashToken(token), s.now().Unix()))
 }
 
 // LoginByID finds a live login by its ID.
 func (s *Store) LoginByID(ctx context.Context, id string) (*Login, error) {
 	return s.scanLogin(s.read.QueryRowContext(ctx, `
-		SELECT id, subject, groups, refresh_token, checked_at, last_active_at, expires_at, coalesce(fresh_at, 0)
+		SELECT id, subject, groups, refresh_token, checked_at, last_active_at, expires_at, coalesce(fresh_at, 0),
+			EXISTS (SELECT 1 FROM login_kids WHERE login_id = logins.id),
+			coalesce((SELECT profile_id FROM login_kids WHERE login_id = logins.id), '')
 		FROM logins WHERE id = ? AND expires_at > ?`, id, s.now().Unix()))
 }
 
@@ -982,8 +1006,8 @@ func (s *Store) scanLogin(row *sql.Row) (*Login, error) {
 	var l Login
 	var groups string
 	var sealed []byte
-	var checked, active, expires, fresh int64
-	err := row.Scan(&l.ID, &l.Subject, &groups, &sealed, &checked, &active, &expires, &fresh)
+	var checked, active, expires, fresh, kids int64
+	err := row.Scan(&l.ID, &l.Subject, &groups, &sealed, &checked, &active, &expires, &fresh, &kids, &l.KidsProfileID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -998,6 +1022,7 @@ func (s *Store) scanLogin(row *sql.Row) (*Login, error) {
 	if groups != "" {
 		l.Groups = strings.Split(groups, groupSep)
 	}
+	l.Kids = kids != 0
 	l.Checked = time.Unix(checked, 0).UTC()
 	l.LastActive = time.Unix(active, 0).UTC()
 	l.Expires = time.Unix(expires, 0).UTC()
@@ -1005,6 +1030,20 @@ func (s *Store) scanLogin(row *sql.Row) (*Login, error) {
 		l.Fresh = time.Unix(fresh, 0).UTC()
 	}
 	return &l, nil
+}
+
+// SetLoginKids puts a login in kids mode on a kids profile (Login.Kids).
+func (s *Store) SetLoginKids(ctx context.Context, id, profileID string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO login_kids (login_id, profile_id) VALUES (?, ?)
+		ON CONFLICT (login_id) DO UPDATE SET profile_id = excluded.profile_id`, id, profileID)
+	return err
+}
+
+// ClearLoginKids takes a login out of kids mode, once it left for a
+// standard profile through a fresh login.
+func (s *Store) ClearLoginKids(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM login_kids WHERE login_id = ?`, id)
+	return err
 }
 
 // SetLoginFresh records that a login was just confirmed.

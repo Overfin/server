@@ -762,16 +762,39 @@ func (p Profiles) activate(w http.ResponseWriter, r *http.Request) {
 	}
 	// A kids profile leaves for a standard one only through a fresh login
 	// to the account, then the profile's PIN if it has one (decided
-	// 2026-12-04). Kids to kids stays free.
-	if c.Profile != nil && c.Profile.Kind == "kids" && pr.Kind != "kids" && !p.Sessions.RequireFresh(w, c) {
+	// 2026-12-04). Kids to kids stays free. The login keeps kids mode, so
+	// a new session of it, or one whose kids profile was deleted, is still
+	// in it (rule 31).
+	if c.Session.LoginID == "" {
+		p.Sessions.noteLogin(r, c.Session) // a session older than its login's note
+	}
+	inKids := c.Session.LoginKids || c.Profile != nil && c.Profile.Kind == "kids"
+	if inKids && pr.Kind != "kids" && !p.Sessions.RequireFresh(w, c) {
 		return
 	}
 	if (c.Profile == nil || id != c.Profile.ID) && !p.checkPIN(w, ctx, c.Account.ID, id, req.PIN) {
 		return
 	}
+	// Kids mode goes on the login before the switch: should the switch
+	// then fail, the browser is in kids mode on its old profile, never on
+	// a kids profile out of it.
+	if pr.Kind == "kids" && c.Session.LoginID != "" {
+		if err := p.Store.SetLoginKids(ctx, c.Session.LoginID, pr.ID); err != nil {
+			p.Logger.Error("could not keep a login's kids mode", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
+	}
 	if err := p.Store.SetActiveProfile(ctx, c.Session.ID, c.Account.ID, id); err != nil {
 		problem.Send(w, problem.NotFound, "")
 		return
+	}
+	if pr.Kind != "kids" && c.Session.LoginKids {
+		if err := p.Store.ClearLoginKids(ctx, c.Session.LoginID); err != nil {
+			p.Logger.Error("could not end a login's kids mode", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
 	}
 	writeOK(w, toProfileJSON(pr))
 }

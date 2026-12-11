@@ -131,6 +131,11 @@ func (s *Sessions) Current(w http.ResponseWriter, r *http.Request) *Caller {
 // A session starts on the owner profile, unless the owner protected it with
 // a PIN: then it starts with none, and so does a session whose profile was
 // deleted. Falling back to the owner profile would skip its PIN.
+//
+// A login in kids mode (store.Login.Kids, SECURITY.md rule 31) starts its
+// sessions on its kids profile, and never falls back to the owner profile:
+// a session of it on any other profile, or whose kids profile was deleted,
+// has none, until a kids profile is chosen or a fresh login leaves.
 func (s *Sessions) CurrentAccount(w http.ResponseWriter, r *http.Request) *Caller {
 	id, _ := identity.FromContext(r.Context())
 	ctx := r.Context()
@@ -164,9 +169,29 @@ func (s *Sessions) CurrentAccount(w http.ResponseWriter, r *http.Request) *Calle
 		}
 	}
 	if sess == nil {
+		// The login first: in kids mode, the session starts there. A
+		// login cookie that can't be read now fails closed.
+		var login *store.Login
+		if c, err := cookie.Get(r, LoginCookie); err == nil && len(c.Value) <= 64 {
+			l, err := s.Store.LoginByToken(ctx, c.Value)
+			switch {
+			case err == nil:
+				login = l
+			case errors.Is(err, store.ErrNotFound):
+			case errors.Is(err, context.Canceled):
+				return nil
+			default:
+				s.Logger.Error("could not read a login", "err", err)
+				problem.Send(w, problem.Internal, "")
+				return nil
+			}
+		}
 		start := owner.ID
 		if owner.HasPIN {
 			start = ""
+		}
+		if login != nil && login.Kids {
+			start = login.KidsProfileID
 		}
 		created, token, err := s.Store.CreateSession(ctx, acct.ID, start, deviceName(r.UserAgent()), s.Lifetime)
 		if errors.Is(err, context.Canceled) {
@@ -179,7 +204,12 @@ func (s *Sessions) CurrentAccount(w http.ResponseWriter, r *http.Request) *Calle
 		}
 		sess = created
 		s.setCookie(w, r, token)
-		s.noteLogin(r, sess)
+		if login != nil {
+			if err := s.Store.SetSessionLogin(ctx, sess.ID, login.ID); err != nil {
+				s.Logger.Warn("could not note a session's login", "err", err)
+			}
+			sess.LoginID, sess.LoginKids, sess.KidsProfileID = login.ID, login.Kids, login.KidsProfileID
+		}
 	} else if time.Since(sess.LastActive) > touchEvery {
 		// The cookie slides with it: else the browser drops it Lifetime
 		// after it was made, however much it's used.
@@ -198,14 +228,17 @@ func (s *Sessions) CurrentAccount(w http.ResponseWriter, r *http.Request) *Calle
 			prof = p
 		}
 	}
-	if prof == nil && !owner.HasPIN {
+	if sess.LoginKids && prof != nil && prof.Kind != "kids" && prof.ID != sess.KidsProfileID {
+		prof = nil // kids mode is left only through a fresh login (rule 31)
+	}
+	if prof == nil && !owner.HasPIN && !sess.LoginKids {
 		prof = owner // nothing to protect: the owner profile is the default
 	}
 	return &Caller{Account: acct, Session: sess, Profile: prof, Owner: owner}
 }
 
 // noteLogin keeps which login a session came from, so that ending it ends
-// the login too (Store.DeleteSession).
+// the login too (Store.DeleteSession), and gives sess its login's kids mode.
 func (s *Sessions) noteLogin(r *http.Request, sess *store.Session) {
 	c, err := cookie.Get(r, LoginCookie)
 	if err != nil || len(c.Value) > 64 {
@@ -215,6 +248,7 @@ func (s *Sessions) noteLogin(r *http.Request, sess *store.Session) {
 		if err := s.Store.SetSessionLogin(r.Context(), sess.ID, l.ID); err != nil {
 			s.Logger.Warn("could not note a session's login", "err", err)
 		}
+		sess.LoginID, sess.LoginKids, sess.KidsProfileID = l.ID, l.Kids, l.KidsProfileID
 	}
 }
 
