@@ -11,7 +11,9 @@
   migrated. A copy holds what the database holds: keep it as private.
 - **`SIGHUP`** reloads the configuration without dropping playbacks. Changing
   a setting that needs a restart refuses the whole reload: what's running
-  stays. With compose, the file is read through a mount of its folder
+  stays. With Pocket ID, a reload changing what Overfin gave it (`oidc.client_id`,
+  the client secret, `oidc.redirect_url`, `identity.required_group`) gives
+  it again first: Pocket ID refusing or out of reach refuses the reload. With compose, the file is read through a mount of its folder
   (`./overfin:/etc/overfin:ro`): a mount of the file alone keeps the old
   file after an editor saves a new one, and the reload then reads that.
 - **Slow requests**: API requests that take over 300 ms (streams aside) are

@@ -446,6 +446,9 @@ type gateway struct {
 	gpuTest atomic.Pointer[admin.GPUTest]
 	cfg     *config.Config
 	current atomic.Pointer[built]
+	// stopPocketID stops the start's setting up of Pocket ID, if it's
+	// still trying, once a reload gave Pocket ID newer values (under mu).
+	stopPocketID context.CancelFunc
 }
 
 func newGateway(path string, cfg *config.Config, sh *shared) (*gateway, error) {
@@ -608,8 +611,28 @@ func (g *gateway) Tabs() []admin.Tab {
 	return g.current.Load().tabs
 }
 
+// pocketIDChanged says whether Pocket ID must be given Overfin's client and
+// groups again for cfg: what it was given (setUpPocketID) changed.
+func pocketIDChanged(old, cfg *config.Config) bool {
+	return cfg.Connector.Kind == "pocketid" && cfg.OIDC.Enabled() && (old.OIDC.ClientID != cfg.OIDC.ClientID ||
+		old.Secrets.OIDCClientSecret != cfg.Secrets.OIDCClientSecret || old.OIDC.RedirectURL != cfg.OIDC.RedirectURL ||
+		old.Identity.RequiredGroup != cfg.Identity.RequiredGroup)
+}
+
+// pocketIDAgain gives Pocket ID Overfin's client and groups at a reload;
+// tests change it.
+var pocketIDAgain = func(ctx context.Context, cfg *config.Config) error {
+	p, client, groups := pocketIDSetup(cfg)
+	return p.Setup(ctx, client, groups)
+}
+
+// pocketIDTimeout bounds setting Pocket ID up again at a reload.
+const pocketIDTimeout = 30 * time.Second
+
 // reload reads the configuration again and, if it's valid and needs no
 // restart, switches to it. Otherwise nothing changes and the error says why.
+// A change Pocket ID must know of is given to it first: Pocket ID refusing
+// it refuses the reload.
 func (g *gateway) reload(getenv func(string) string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -626,6 +649,18 @@ func (g *gateway) reload(getenv func(string) string) error {
 	b, err := build(cfg, g.sh)
 	if err != nil {
 		return err
+	}
+	if pocketIDChanged(g.cfg, cfg) {
+		// Under the lock, as all of a reload: a rare change, made by hand.
+		ctx, cancel := context.WithTimeout(context.Background(), pocketIDTimeout)
+		defer cancel()
+		if err := pocketIDAgain(ctx, cfg); err != nil {
+			return fmt.Errorf("the new client or groups couldn't be given to Pocket ID: %w", err)
+		}
+		if g.stopPocketID != nil {
+			g.stopPocketID()
+		}
+		g.sh.logger.Info("Pocket ID is set up for Overfin again", "client", cfg.OIDC.ClientID)
 	}
 	b.apply()
 	g.current.Store(b)
@@ -1022,14 +1057,6 @@ func restartOnly(old, new *config.Config) []string {
 	}
 	if old.Connector != new.Connector || old.Secrets.ConnectorToken != new.Secrets.ConnectorToken {
 		changed = append(changed, "connector")
-	}
-	// Pocket ID is given Overfin's client and groups once, at start
-	// (setUpPocketID): changed on a reload, Overfin would use what Pocket ID
-	// doesn't have.
-	if new.Connector.Kind == "pocketid" && (old.OIDC.ClientID != new.OIDC.ClientID ||
-		old.Secrets.OIDCClientSecret != new.Secrets.OIDCClientSecret || old.OIDC.RedirectURL != new.OIDC.RedirectURL ||
-		old.Identity.RequiredGroup != new.Identity.RequiredGroup) {
-		changed = append(changed, "oidc.client_id, OVERFIN_OIDC_CLIENT_SECRET, oidc.redirect_url, identity.required_group (with Pocket ID)")
 	}
 	if !bytes.Equal(old.Secrets.Key, new.Secrets.Key) {
 		changed = append(changed, "OVERFIN_SECRET_KEY")

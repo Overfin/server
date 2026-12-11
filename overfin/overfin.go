@@ -826,8 +826,14 @@ func run(logger *slog.Logger) error {
 			Every: 15 * time.Minute, Pause: 100 * time.Millisecond}).Run(ctx)
 	})
 	// With Pocket ID, Overfin sets up its own client and groups there.
+	// A reload that changes it sets it up again (and stops this, if it's
+	// still trying: it would give Pocket ID the old values).
 	if cn := cfg.Connector; cn.Kind == "pocketid" && cfg.OIDC.Enabled() {
-		sh.background(func() { setUpPocketID(ctx, cfg, logger) })
+		pctx, stopSetup := context.WithCancel(ctx)
+		gw.mu.Lock()
+		gw.stopPocketID = stopSetup
+		gw.mu.Unlock()
+		sh.background(func() { setUpPocketID(pctx, cfg, logger) })
 	}
 	// The library's artwork, kept on disk next to the database.
 	sh.background(func() {
@@ -1090,10 +1096,9 @@ func forgetOldKey(ctx context.Context, logger *slog.Logger, db *store.Store, che
 	return nil
 }
 
-// setUpPocketID makes sure Pocket ID has Overfin's client (its ID, secret
-// and the site's return address) and the groups
-// the configuration names, trying again until Pocket ID answers.
-func setUpPocketID(ctx context.Context, cfg *config.Config, logger *slog.Logger) {
+// pocketIDSetup is what Overfin gives Pocket ID: its client and the groups
+// the configuration names.
+func pocketIDSetup(cfg *config.Config) (*connector.PocketID, connector.Client, []string) {
 	cn, o := cfg.Connector, cfg.OIDC
 	p := &connector.PocketID{BaseURL: cn.URL, Key: cfg.Secrets.ConnectorToken, HTTP: oidc.NewClient(cn.Dial)}
 	client := connector.Client{ID: o.ClientID, Name: "Overfin", Secret: cfg.Secrets.OIDCClientSecret, LaunchURL: siteURL(cfg)}
@@ -1106,6 +1111,15 @@ func setUpPocketID(ctx context.Context, cfg *config.Config, logger *slog.Logger)
 			groups = append(groups, g)
 		}
 	}
+	return p, client, groups
+}
+
+// setUpPocketID makes sure Pocket ID has Overfin's client (its ID, secret
+// and the site's return address) and the groups
+// the configuration names, trying again until Pocket ID answers.
+func setUpPocketID(ctx context.Context, cfg *config.Config, logger *slog.Logger) {
+	cn := cfg.Connector
+	p, client, groups := pocketIDSetup(cfg)
 	for wait := 5 * time.Second; ; wait = min(2*wait, 5*time.Minute) {
 		err := p.Setup(ctx, client, groups)
 		if err == nil {
