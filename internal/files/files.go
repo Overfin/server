@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -76,6 +77,28 @@ func under(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
 }
 
+// within says whether path is dir or under it: by name, or by device and
+// inode, as a filesystem that folds case or normalises Unicode (ext4
+// casefold, ZFS, NTFS or exFAT) may name dir otherwise ("/srv/OVERFIN"
+// for "/srv/overfin").
+func within(path, dir string) bool {
+	if under(path, dir) {
+		return true
+	}
+	d, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for p := path; ; p = filepath.Dir(p) {
+		if fi, err := os.Stat(p); err == nil && os.SameFile(fi, d) {
+			return true
+		}
+		if p == filepath.Dir(p) {
+			return false
+		}
+	}
+}
+
 // Owned says whether path, links resolved, is one of Own or under one:
 // the walk leaves such folders out. A path that doesn't resolve isn't.
 func Owned(path string) bool {
@@ -93,20 +116,36 @@ func Holds(path string) bool {
 	}
 	real = filepath.Clean(real)
 	for _, o := range Own {
-		if under(real, o) || under(o, real) {
+		if within(real, o) || within(o, real) {
 			return true
 		}
 	}
 	return false
 }
 
+// ownFolder says whether path is one of Own or under one, as within does,
+// each folder read once.
 func ownFolder(path string) bool {
+	var owns []os.FileInfo
 	for _, o := range Own {
 		if under(path, o) {
 			return true
 		}
+		if fi, err := os.Stat(o); err == nil {
+			owns = append(owns, fi)
+		}
 	}
-	return false
+	if len(owns) == 0 {
+		return false
+	}
+	for p := path; ; p = filepath.Dir(p) {
+		if fi, err := os.Stat(p); err == nil && slices.ContainsFunc(owns, func(o os.FileInfo) bool { return os.SameFile(fi, o) }) {
+			return true
+		}
+		if p == filepath.Dir(p) {
+			return false
+		}
+	}
 }
 
 // Resolve is path's real path and its library folder: links resolved, the

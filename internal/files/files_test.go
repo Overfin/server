@@ -245,3 +245,28 @@ func TestHolds(t *testing.T) {
 		}
 	}
 }
+
+// An own folder named otherwise than its files' real paths say (a
+// filesystem folding case or normalising Unicode; here a link) is still
+// Overfin's own: compared by device and inode, not only by name.
+func TestOwnFolderByInode(t *testing.T) {
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	write(t, filepath.Join(data, "sub", "a.mkv"), []byte("x"))
+	os.Symlink(data, filepath.Join(root, "DATA"))
+	saved := Own
+	Own = []string{filepath.Join(root, "DATA")}
+	defer func() { Own = saved }()
+	if !Owned(filepath.Join(data, "sub")) {
+		t.Error("a folder under the own folder, named otherwise, not owned")
+	}
+	if Owned(root) {
+		t.Error("the folder holding it owned")
+	}
+	if !Holds(root) || !Holds(filepath.Join(data, "sub")) {
+		t.Error("holds")
+	}
+	if _, err := NewLibraries([]string{root}).Open(filepath.Join(data, "sub", "a.mkv")); !errors.Is(err, ErrOutside) {
+		t.Errorf("a file under the own folder, named otherwise: %v", err)
+	}
+}
