@@ -656,11 +656,15 @@ func run(logger *slog.Logger) error {
 	// playbacks' handler in use (gw, once built) and wakes TMDB's
 	// fetching when a paired server's titles were read.
 	sh.fed.ctx = ctx
+	// The engine starts inside newGateway, before gw is set: it reads the
+	// gateway through built, stored once newGateway returns.
+	var built atomic.Pointer[gateway]
 	sh.fed.playback = func() (api.Playback, bool) {
-		if gw == nil {
+		g := built.Load()
+		if g == nil {
 			return api.Playback{}, false
 		}
-		b := gw.current.Load()
+		b := g.current.Load()
 		if b == nil {
 			return api.Playback{}, false
 		}
@@ -675,6 +679,7 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	built.Store(gw)
 	if sh.marks != nil {
 		go sh.marks.Run(ctx) // so does it
 	}
