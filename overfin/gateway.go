@@ -872,11 +872,20 @@ func (g *gateway) TMDBToken() (set, inEnv bool) {
 // SetTMDBToken tests and saves the operator's TMDB token, and uses it at once;
 // "" removes it, and TMDB's data with it, as TMDB's terms ask. Errors say what's wrong in plain words.
 func (g *gateway) SetTMDBToken(ctx context.Context, token string) (string, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.cfg.Secrets.TMDBToken != "" {
-		return "", admin.Problem("TMDB's token is set in Overfin's environment (OVERFIN_TMDB_TOKEN): change it there.")
+	inEnv := func() error {
+		if g.cfg.Secrets.TMDBToken != "" {
+			return admin.Problem("TMDB's token is set in Overfin's environment (OVERFIN_TMDB_TOKEN): change it there.")
+		}
+		return nil
 	}
+	g.mu.Lock()
+	err := inEnv()
+	g.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	// Asked of TMDB without the lock: that can take seconds, and keepers
+	// and the panel wait for the lock meanwhile.
 	token = strings.TrimSpace(token)
 	var client *tmdb.Client
 	if token != "" {
@@ -885,6 +894,12 @@ func (g *gateway) SetTMDBToken(ctx context.Context, token string) (string, error
 			return "", forPage(err)
 		}
 		client = c
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	// Again: a reload may have brought the environment's meanwhile.
+	if err := inEnv(); err != nil {
+		return "", err
 	}
 	old := g.sh.tmdb
 	g.sh.tmdb = client
