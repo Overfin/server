@@ -442,22 +442,53 @@ func (b *Builder) title(ctx context.Context, library string, w *work, used map[s
 	if len(w.files) == 0 {
 		return nil
 	}
-	entries := make([]analyse.Entry, 0, len(w.files))
-	byRel := map[string]walk.File{}
+	// The folder's files read together, unless two of the library's
+	// folders hold the same path in it: then each folder's apart, so both
+	// files are kept (as two titles) and a subtitle stays with its own
+	// folder's video.
+	groups := [][]walk.File{w.files}
+	seen := map[string]bool{}
 	for _, f := range w.files {
-		entries = append(entries, analyse.Entry{Path: f.Rel, Size: f.Size})
-		byRel[f.Rel] = f
-	}
-	res := analyse.Analyse(entries)
-	for _, t := range res.Titles {
-		if len(t.Videos) == 0 {
-			continue
+		if seen[f.Rel] {
+			groups = byRoot(w.files)
+			break
 		}
-		if err := b.analysed(ctx, library, w, t, byRel, used); err != nil {
-			return err
+		seen[f.Rel] = true
+	}
+	for _, files := range groups {
+		entries := make([]analyse.Entry, 0, len(files))
+		byRel := map[string]walk.File{}
+		for _, f := range files {
+			entries = append(entries, analyse.Entry{Path: f.Rel, Size: f.Size})
+			byRel[f.Rel] = f
+		}
+		res := analyse.Analyse(entries)
+		for _, t := range res.Titles {
+			if len(t.Videos) == 0 {
+				continue
+			}
+			if err := b.analysed(ctx, library, w, t, byRel, used); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// byRoot are files by their library folder, in the order first met.
+func byRoot(files []walk.File) [][]walk.File {
+	var out [][]walk.File
+	at := map[string]int{}
+	for _, f := range files {
+		i, ok := at[f.Root]
+		if !ok {
+			i = len(out)
+			at[f.Root] = i
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], f)
+	}
+	return out
 }
 
 // seed is what the index already says of a file: its item and version,
@@ -784,10 +815,12 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 	w.items = append(w.items, store.CatalogItem{ID: seriesID, Kind: "series", Name: name, SortName: store.SortName(name), Year: t.Year,
 		TMDB: tmdbID, LibraryID: library, AddedAt: added, FolderName: t.Folder})
 
-	// Episodes, by where reelid placed each file (else its numbers).
-	eps := map[[2]int]*episode{}
+	// Episodes, by where reelid placed each file (else its numbers), and
+	// the range it holds: "E01E02" beside "E01" is an episode of its own,
+	// not a version of E01.
+	eps := map[[3]int]*episode{}
 	numberless := map[[2]string]int{}
-	var order [][2]int
+	var order [][3]int
 	for _, v := range t.Videos {
 		season, numbers, ids := v.Season, v.Episodes, []int(nil)
 		if p, ok := places[v.Path]; ok && len(p.Episodes) > 0 {
@@ -810,7 +843,7 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 				end = last
 			}
 		}
-		k := [2]int{season, first}
+		k := [3]int{season, first, end}
 		if first == 0 {
 			// No number: one episode per name (its versions together), not
 			// every numberless file of the season in one. Keys below -1, which no stored episode has (-1 is
@@ -862,7 +895,7 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 		}
 	}
 	for s, id := range seasons {
-		if !slices.ContainsFunc(order, func(k [2]int) bool { return k[0] == s }) {
+		if !slices.ContainsFunc(order, func(k [3]int) bool { return k[0] == s }) {
 			continue
 		}
 		used[id] = true
@@ -896,7 +929,7 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 			}
 		}
 		if item == "" {
-			if id, ok := byPlace[k]; ok && !used[id] {
+			if id, ok := byPlace[[2]int{k[0], k[1]}]; ok && !used[id] {
 				item = id
 			} else {
 				item = newID()
