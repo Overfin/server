@@ -110,21 +110,40 @@ func (p *Provisioner) Find(ctx context.Context, id identity.Identity) (*store.Ac
 }
 
 // Hooks give modules a say in creating an account. All run under the
-// creation lock. Before runs when nothing is created yet; an error refuses.
-// Plan, after Before, shapes the account. After runs once the account's
-// rows are written, before they're committed (store.NewAccount's
-// Writing); an error leaves nothing of it.
+// creation lock. Present says the person is still there to make it for
+// (not removed since they signed in: Excluding), checked right before it's
+// made; an error refuses. Before runs when nothing is created yet; an
+// error refuses. Plan, after Before, shapes the account. After runs once
+// the account's rows are written, before they're committed
+// (store.NewAccount's Writing); an error leaves nothing of it.
 type Hooks struct {
-	Before func(ctx context.Context) error
-	Plan   func() store.AccountPlan
-	After  func(ctx context.Context, acct *store.Account, owner *store.Profile) error
+	Present func(ctx context.Context) error
+	Before  func(ctx context.Context) error
+	Plan    func() store.AccountPlan
+	After   func(ctx context.Context, acct *store.Account, owner *store.Profile) error
 }
 
 func (h *Hooks) before(ctx context.Context) error {
-	if h == nil || h.Before == nil {
-		return nil
+	if err := h.present(ctx); err != nil || h == nil || h.Before == nil {
+		return err
 	}
 	return h.Before(ctx)
+}
+
+func (h *Hooks) present(ctx context.Context) error {
+	if h == nil || h.Present == nil {
+		return nil
+	}
+	return h.Present(ctx)
+}
+
+// Excluding runs f while no account is being made: a change to who may
+// have one (removing someone) then lands wholly before a creation, which
+// sees it (Hooks.Present), or wholly after.
+func (p *Provisioner) Excluding(f func() error) error {
+	p.shared().mu.Lock()
+	defer p.shared().mu.Unlock()
+	return f()
 }
 
 // account is the new account the hooks shape, for subject.
@@ -357,6 +376,11 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		return nil, nil, err
 	}
 
+	// Asked again: they may have been removed while the old server was.
+	if err := hooks.present(ctx); err != nil {
+		p.shared().limiter.giveBack()
+		return nil, nil, err
+	}
 	n := hooks.account(id.Subject)
 	n.Copy = &store.CopiedHistory{Server: got.server, User: got.user, States: got.states}
 	if err := p.create(ctx, n); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -231,38 +232,54 @@ func (p *Panel) removePerson(w http.ResponseWriter, r *http.Request, s *session)
 	if !ok {
 		return
 	}
-	if _, err := p.Store.AccountBySubject(r.Context(), u.Subject); err == nil {
-		invalid(w, "They have an account: delete it in People, which removes them too.")
-		return
-	} else if !errors.Is(err, store.ErrNotFound) {
-		p.fail(w, "removing someone", err)
-		return
-	}
-	hold, err := p.Store.UserInvitation(r.Context(), u.Subject)
-	if err != nil {
-		p.fail(w, "removing someone", err)
-		return
-	}
-	// Refused if they finished setting up their account meanwhile.
-	if err := p.Store.DeleteUser(r.Context(), u.Subject); errors.Is(err, store.ErrLastAdmin) {
+	// Under the accounts' creation lock: a first sign-in landing between
+	// the check and the deletion made an account no one could sign in
+	// to, its invitation's use given back. Now it comes wholly after, and
+	// finds them gone.
+	const hasAccount = "They have an account: delete it in People, which removes them too."
+	err := p.excluding(func() error {
+		if _, err := p.Store.AccountBySubject(r.Context(), u.Subject); err == nil {
+			return store.ErrHasAccount
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		hold, err := p.Store.UserInvitation(r.Context(), u.Subject)
+		if err != nil {
+			return err
+		}
+		if err := p.Store.DeleteUser(r.Context(), u.Subject); err != nil {
+			return err
+		}
+		// Someone who registered gives back the use of their invitation.
+		if hold != "" {
+			if err := p.People.ReleaseInvitation(r.Context(), hold); err != nil {
+				return fmt.Errorf("giving back the invitation of someone removed: %w", err)
+			}
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, store.ErrLastAdmin):
 		invalid(w, lastAdmin)
 		return
-	} else if errors.Is(err, store.ErrHasAccount) {
-		invalid(w, "They have an account: delete it in People, which removes them too.")
+	case errors.Is(err, store.ErrHasAccount):
+		invalid(w, hasAccount)
 		return
-	} else if err != nil {
+	case err != nil:
 		p.fail(w, "removing someone", err)
 		return
 	}
-	// Someone who registered gives back the use of their invitation: only
-	// now, so an account set up meanwhile can't have used it too.
-	if hold != "" {
-		if err := p.People.ReleaseInvitation(r.Context(), hold); err != nil {
-			p.fail(w, "giving back the invitation of someone removed", err)
-			return
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// excluding runs f while no account is being made (Provisioner.Excluding).
+func (p *Panel) excluding(f func() error) error {
+	if p.Provisioner != nil {
+		if prov := p.Provisioner(); prov != nil {
+			return prov.Excluding(f)
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return f()
 }
 
 func (p *Panel) person(w http.ResponseWriter, r *http.Request) (*store.User, bool) {
