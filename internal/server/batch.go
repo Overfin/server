@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -13,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/overfin/server/internal/cookie"
 	"github.com/overfin/server/internal/problem"
 )
 
@@ -26,6 +26,9 @@ const maxBatch = 20
 
 // batchParallel is how many of a batch's requests run at the same time.
 const batchParallel = 6
+
+// maxBatchBody bounds a batch's body: 20 targets fit many times over.
+const maxBatchBody = 64 << 10
 
 // maxBatchAnswer bounds each answer a batch holds in memory: far above
 // any listing's.
@@ -94,9 +97,15 @@ func batch(api http.Handler, logger *slog.Logger) http.HandlerFunc {
 		var body struct {
 			Requests []string `json:"requests"`
 		}
-		dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBatchBody))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&body); err != nil || len(body.Requests) == 0 || len(body.Requests) > maxBatch {
+			if _, big := errors.AsType[*http.MaxBytesError](err); big {
+				p := problem.New(problem.InvalidRequest, "a batch's body is at most 64 KiB")
+				p.Status = http.StatusRequestEntityTooLarge
+				problem.Write(w, p)
+				return
+			}
 			problem.Send(w, problem.InvalidRequest, "")
 			return
 		}
@@ -110,7 +119,10 @@ func batch(api http.Handler, logger *slog.Logger) http.HandlerFunc {
 			targets[i] = u
 		}
 		answers := make([]batchAnswer, len(targets))
-		cookies := make([][]string, len(targets))
+		// The requests share the cookies they set: the first to find no
+		// session makes one, the others use it (one session per batch,
+		// not one each), and a request that failed still passes its own on.
+		ctx := cookie.Shared(r.Context())
 		slots := make(chan struct{}, batchParallel)
 		var wg sync.WaitGroup
 		for i, u := range targets {
@@ -125,10 +137,9 @@ func batch(api http.Handler, logger *slog.Logger) http.HandlerFunc {
 					if v := recover(); v != nil {
 						logger.Error("panic", "value", v, "route", "batch")
 						answers[i] = batchAnswer{Status: http.StatusInternalServerError}
-						cookies[i] = nil
 					}
 				}()
-				sub := r.Clone(r.Context())
+				sub := r.Clone(ctx)
 				sub.Method, sub.URL, sub.RequestURI = http.MethodGet, u, u.RequestURI()
 				sub.Body, sub.ContentLength = http.NoBody, 0
 				sub.Header.Del("Content-Type")
@@ -140,7 +151,6 @@ func batch(api http.Handler, logger *slog.Logger) http.HandlerFunc {
 					answers[i].Status = http.StatusInsufficientStorage
 					return
 				}
-				cookies[i] = rec.Header().Values("Set-Cookie")
 				if mt, _, _ := mime.ParseMediaType(rec.Header().Get("Content-Type")); (mt == "application/json" ||
 					mt == "application/problem+json") && json.Valid(rec.Body.Bytes()) {
 					answers[i].Body = rec.Body.Bytes()
@@ -148,14 +158,8 @@ func batch(api http.Handler, logger *slog.Logger) http.HandlerFunc {
 			}()
 		}
 		wg.Wait()
-		seen := map[string]bool{}
-		for _, cs := range cookies {
-			for _, c := range cs {
-				if !seen[c] {
-					seen[c] = true
-					w.Header().Add("Set-Cookie", c)
-				}
-			}
+		for _, c := range cookie.Kept(ctx) {
+			w.Header().Add("Set-Cookie", c)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"responses": answers})
 	}

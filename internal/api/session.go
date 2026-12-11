@@ -161,62 +161,15 @@ func (s *Sessions) CurrentAccount(w http.ResponseWriter, r *http.Request) *Calle
 
 	// A session only counts for the account it was created for: a cookie
 	// carried to another person's browser is simply ignored there.
-	var sess *store.Session
-	var token string
-	if c, err := cookie.Get(r, CookieName); err == nil && len(c.Value) <= 64 {
-		if found, err := s.Store.SessionByToken(ctx, c.Value); err == nil && found.AccountID == acct.ID {
-			sess, token = found, c.Value
-		}
-	}
-	if sess == nil {
-		// The login first: in kids mode, the session starts there. A
-		// login cookie that can't be read now fails closed.
-		var login *store.Login
-		if c, err := cookie.Get(r, LoginCookie); err == nil && len(c.Value) <= 64 {
-			l, err := s.Store.LoginByToken(ctx, c.Value)
-			switch {
-			case err == nil:
-				login = l
-			case errors.Is(err, store.ErrNotFound):
-			case errors.Is(err, context.Canceled):
-				return nil
-			default:
-				s.Logger.Error("could not read a login", "err", err)
-				problem.Send(w, problem.Internal, "")
-				return nil
-			}
-		}
-		start := owner.ID
-		if owner.HasPIN {
-			start = ""
-		}
-		if login != nil && login.Kids {
-			start = login.KidsProfileID
-		}
-		created, token, err := s.Store.CreateSession(ctx, acct.ID, start, deviceName(r.UserAgent()), s.Lifetime)
-		if errors.Is(err, context.Canceled) {
-			return nil // the client left: nobody to answer, nothing wrong
-		}
-		if err != nil {
-			s.Logger.Error("could not create a session", "err", err)
-			problem.Send(w, problem.Internal, "")
-			return nil
-		}
-		sess = created
-		s.setCookie(w, r, token)
-		if login != nil {
-			if err := s.Store.SetSessionLogin(ctx, sess.ID, login.ID); err != nil {
-				s.Logger.Warn("could not note a session's login", "err", err)
-			}
-			sess.LoginID, sess.LoginKids, sess.KidsProfileID = login.ID, login.Kids, login.KidsProfileID
-		}
-	} else if time.Since(sess.LastActive) > touchEvery {
-		// The cookie slides with it: else the browser drops it Lifetime
-		// after it was made, however much it's used.
-		if s.Store.TouchSession(ctx, sess.ID, s.Lifetime) == nil {
-			s.setCookie(w, r, token)
-		}
-		s.noteLogin(r, sess) // sessions older than this know their login so
+	//
+	// In a batch, its requests find and make the session one at a time:
+	// the first finding none makes it, the others take it up (a session
+	// each would stay listed for a month).
+	release := cookie.Hold(r)
+	sess, ok := s.session(w, r, acct, owner)
+	release()
+	if !ok {
+		return nil
 	}
 
 	var prof *store.Profile
@@ -235,6 +188,71 @@ func (s *Sessions) CurrentAccount(w http.ResponseWriter, r *http.Request) *Calle
 		prof = owner // nothing to protect: the owner profile is the default
 	}
 	return &Caller{Account: acct, Session: sess, Profile: prof, Owner: owner}
+}
+
+// session is the caller's session, found by its cookie or made now; false
+// once it has answered.
+func (s *Sessions) session(w http.ResponseWriter, r *http.Request, acct *store.Account, owner *store.Profile) (*store.Session, bool) {
+	ctx := r.Context()
+	var sess *store.Session
+	var token string
+	if c, err := cookie.Get(r, CookieName); err == nil && len(c.Value) <= 64 {
+		if found, err := s.Store.SessionByToken(ctx, c.Value); err == nil && found.AccountID == acct.ID {
+			sess, token = found, c.Value
+		}
+	}
+	if sess == nil {
+		// The login first: in kids mode, the session starts there. A
+		// login cookie that can't be read now fails closed.
+		var login *store.Login
+		if c, err := cookie.Get(r, LoginCookie); err == nil && len(c.Value) <= 64 {
+			l, err := s.Store.LoginByToken(ctx, c.Value)
+			switch {
+			case err == nil:
+				login = l
+			case errors.Is(err, store.ErrNotFound):
+			case errors.Is(err, context.Canceled):
+				return nil, false
+			default:
+				s.Logger.Error("could not read a login", "err", err)
+				problem.Send(w, problem.Internal, "")
+				return nil, false
+			}
+		}
+		start := owner.ID
+		if owner.HasPIN {
+			start = ""
+		}
+		if login != nil && login.Kids {
+			start = login.KidsProfileID
+		}
+		created, token, err := s.Store.CreateSession(ctx, acct.ID, start, deviceName(r.UserAgent()), s.Lifetime)
+		if errors.Is(err, context.Canceled) {
+			return nil, false // the client left: nobody to answer, nothing wrong
+		}
+		if err != nil {
+			s.Logger.Error("could not create a session", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return nil, false
+		}
+		sess = created
+		s.setCookie(w, r, token)
+		if login != nil {
+			if err := s.Store.SetSessionLogin(ctx, sess.ID, login.ID); err != nil {
+				s.Logger.Warn("could not note a session's login", "err", err)
+			}
+			sess.LoginID, sess.LoginKids, sess.KidsProfileID = login.ID, login.Kids, login.KidsProfileID
+		}
+	} else if time.Since(sess.LastActive) > touchEvery {
+		// The cookie slides with it: else the browser drops it Lifetime
+		// after it was made, however much it's used.
+		if s.Store.TouchSession(ctx, sess.ID, s.Lifetime) == nil {
+			s.setCookie(w, r, token)
+		}
+		s.noteLogin(r, sess) // sessions older than this know their login so
+	}
+
+	return sess, true
 }
 
 // noteLogin keeps which login a session came from, so that ending it ends

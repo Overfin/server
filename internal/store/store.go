@@ -1296,7 +1296,8 @@ func (s *Store) SetKeyCheck(ctx context.Context, check []byte) error {
 }
 
 // ForgetSealed removes what can't be used after a key change: PINs (keyed
-// with the old key), logins (their refresh tokens were sealed with it),
+// with the old key), logins (their refresh tokens were sealed with it) and
+// their sessions,
 // and federation as it was: this server's keys were sealed with it, and
 // the engine makes new ones at its next start, so peers paired with the
 // old ones go (their titles with them), and so do pairing codes, groups
@@ -1316,6 +1317,11 @@ func (s *Store) ForgetSealed(ctx context.Context) (pins, logins, peers int64, er
 	}
 	if pins, err = count(`UPDATE profiles SET pin_hash = NULL, pin_failures = 0,
 		pin_failed_at = NULL, pin_locked_until = NULL WHERE pin_hash IS NOT NULL`); err != nil {
+		return 0, 0, 0, err
+	}
+	// Their sessions with them, as DeleteLogins': kept, they'd stay listed
+	// with no login behind them until they expire.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions`); err != nil {
 		return 0, 0, 0, err
 	}
 	if logins, err = count(`DELETE FROM logins`); err != nil {

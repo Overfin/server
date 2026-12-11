@@ -225,7 +225,10 @@ func (s *Store) SetUserDisabled(ctx context.Context, subject string, disabled bo
 		return err
 	}
 	if disabled {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM logins WHERE subject = ?`, subject); err != nil {
+		// Their sessions too, as DeleteLogins': kept, they'd stay listed,
+		// and a login after they're enabled again would take one up.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE account_id IN (SELECT id FROM accounts WHERE subject = ?1);
+			DELETE FROM logins WHERE subject = ?1`, subject); err != nil {
 			return err
 		}
 	}

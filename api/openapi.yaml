@@ -3152,7 +3152,9 @@ paths:
         Each request is a path with its query (`/api/v1/titles/continue?limit=20`),
         answered as it would be alone, for the same caller, through the
         same checks and limits: an app's home page in one round trip, rows
-        chosen by the app. At most 20; up to 6 run at once. Images,
+        chosen by the app. At most 20; up to 6 run at once. The requests
+        share the cookies they set (one session for all, made by the first
+        that needs it), and the batch passes them on. Images,
         streams, `/auth/…` and `/batch` itself can't be batched
         (`invalid-request`).
       tags: [system]
@@ -3193,6 +3195,12 @@ paths:
         "400":
           description: An empty or too long list, or a request a batch can't
             hold (`invalid-request`; the detail names it).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "413":
+          description: A body over 64 KiB (`invalid-request`).
           content:
             application/problem+json:
               schema:
