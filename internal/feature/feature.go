@@ -91,13 +91,15 @@ type Host interface {
 	// would; a feature offers nothing that would).
 	Demo() bool
 	// SignUpLink is the link where people make their account at the
-	// identity provider, for an invitation that has uses left until a time.
+	// identity provider, for an invitation that has uses left (0: no
+	// limit) until a time.
 	// previous is the ID it returned last time for that invitation (empty
 	// the first time): that link is given again while it works, and a new
-	// one is made only once it has expired, so no more people sign up than
-	// the invitation allows. The link is empty when the previous one is
-	// used up, or when the provider has no such links (people then sign up
-	// as it lets them).
+	// one is made only once it has expired, or is used up while the
+	// invitation allows more than it did, so no more people sign up than
+	// the invitation allows. The link is empty when the invitation's
+	// sign-ups are used up, or when the provider has no such links (people
+	// then sign up as it lets them).
 	SignUpLink(ctx context.Context, previous string, uses int, until time.Time) (link, id string, err error)
 	// DropSignUpLink deletes the link with that ID at the identity
 	// provider, its invitation deleted or used up: nobody signs up with it

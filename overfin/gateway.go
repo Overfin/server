@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1112,9 +1113,14 @@ func signUps(cfg *config.Config, k *keys.Keys) api.SignUps {
 
 // pocketSignUps are invitations' sign-up tokens at Pocket ID. Pocket ID 3
 // keeps only a token's hash, so the link's ID given to the invitation
-// holds the token itself, sealed with this server's key: "s1.<its ID>.
-// <the token, sealed>" (a bare ID is from before, its token read back from
-// Pocket ID, as Pocket ID 2 lists them).
+// holds the token itself, sealed with this server's key, and the sign-ups
+// the invitation allows after this token's ("any" for no limit): "s2.
+// <left>.<its ID>.<the token, sealed>". Pocket ID takes 100 uses a token
+// at most: one spent with sign-ups left is followed by a new one, so the
+// uses are counted across tokens and the invitation's limit is kept.
+// "s1.<its ID>.<sealed>" is from before the count (its token had all the
+// uses an invitation with a limit gave), and a bare ID from before that,
+// its token read back from Pocket ID, as Pocket ID 2 lists them.
 type pocketSignUps struct {
 	p      *connector.PocketID
 	box    *seal.Box
@@ -1122,50 +1128,94 @@ type pocketSignUps struct {
 	issuer string
 }
 
+// pocketUses is the most uses Pocket ID gives a sign-up token.
+const pocketUses = 100
+
+// anyLeft is no limit on sign-ups, in a link's ID.
+const anyLeft = -1
+
 // signUpContext binds a sealed token to its ID.
 func signUpContext(id string) string { return "pocket id sign-up token " + id }
 
-// keyed is the link's ID for a token.
-func (s *pocketSignUps) keyed(t connector.SignupToken) string {
-	return "s1." + t.ID + "." + base64.RawURLEncoding.EncodeToString(s.box.Seal([]byte(t.Token), signUpContext(t.ID)))
+// keyed is the link's ID for a token, with the sign-ups left after it.
+func (s *pocketSignUps) keyed(t connector.SignupToken, left int) string {
+	n := "any"
+	if left != anyLeft {
+		n = strconv.Itoa(left)
+	}
+	return "s2." + n + "." + t.ID + "." + base64.RawURLEncoding.EncodeToString(s.box.Seal([]byte(t.Token), signUpContext(t.ID)))
 }
 
-// unkeyed is a link's ID's token ID and token ("" when it doesn't hold it).
-func (s *pocketSignUps) unkeyed(key string) (id, token string) {
-	rest, ok := strings.CutPrefix(key, "s1.")
-	if !ok {
-		return key, ""
+// unkeyed is a link's ID's token ID, token ("" when it doesn't hold it),
+// and the sign-ups left after it (known false for an ID from before the
+// count).
+func (s *pocketSignUps) unkeyed(key string) (id, token string, left int, known bool) {
+	rest, ok := strings.CutPrefix(key, "s2.")
+	if ok {
+		var n string
+		n, rest, _ = strings.Cut(rest, ".")
+		if n == "any" {
+			left, known = anyLeft, true
+		} else if v, err := strconv.Atoi(n); err == nil && v >= 0 {
+			left, known = v, true
+		}
+	} else if rest, ok = strings.CutPrefix(key, "s1."); !ok {
+		return key, "", 0, false
 	}
 	id, sealed, _ := strings.Cut(rest, ".")
 	b, err := base64.RawURLEncoding.DecodeString(sealed)
 	if err != nil {
-		return id, ""
+		return id, "", left, known
 	}
 	plain, err := s.box.Open(b, signUpContext(id))
 	if err != nil {
-		return id, ""
+		return id, "", left, known
 	}
-	return id, string(plain)
+	return id, string(plain), left, known
 }
 
 // link is where people use a token: Pocket ID's issuer is its public
 // address.
 func (s *pocketSignUps) link(token string) string { return s.issuer + "/st/" + url.PathEscape(token) }
 
-// Link gives the previous token's link while it works, else a new one's.
-// One whose token can't be told any more is deleted for the new one.
+// Link gives the previous token's link while it works; once spent, a new
+// token's for the sign-ups left (none left: no link), and once expired, a
+// new token's for the invitation's uses left (0: no limit). One whose
+// token can't be told any more is deleted for the new one.
 func (s *pocketSignUps) Link(ctx context.Context, previous string, uses int, until time.Time) (string, string, error) {
+	if uses == 0 {
+		uses = anyLeft
+	}
 	if previous != "" {
-		id, token := s.unkeyed(previous)
+		id, token, left, known := s.unkeyed(previous)
+		if !known {
+			// From before the count: its token had all of a limited
+			// invitation's uses.
+			left = 0
+			if uses == anyLeft {
+				left = anyLeft
+			}
+		}
 		t, err := s.p.FindSignupToken(ctx, id)
 		switch {
-		case err == nil && t.UsedUp:
+		case err == nil && t.UsedUp && left == 0:
 			return "", previous, nil
+		case err == nil && t.UsedUp:
+			// Spent, with sign-ups left: deleted (the invitation's
+			// deletion drops only its current token), and a new token for
+			// those, within what Overfin still allows.
+			if err := s.p.DeleteSignupToken(ctx, id); err != nil {
+				return "", "", err
+			}
+			if uses != anyLeft && (left == anyLeft || uses < left) {
+				left = uses
+			}
+			return s.newToken(ctx, left, until)
 		case err == nil && token != "":
 			return s.link(token), previous, nil
 		case err == nil && t.Token != "":
 			// An ID from before, Pocket ID 2 listing its token: kept now.
-			return s.link(t.Token), s.keyed(t), nil
+			return s.link(t.Token), s.keyed(t, left), nil
 		case err == nil:
 			if err := s.p.DeleteSignupToken(ctx, id); err != nil {
 				return "", "", err
@@ -1174,16 +1224,27 @@ func (s *pocketSignUps) Link(ctx context.Context, previous string, uses int, unt
 			return "", "", err
 		}
 	}
-	t, err := s.p.NewSignupToken(ctx, uses, time.Until(until), s.groups)
+	return s.newToken(ctx, uses, until)
+}
+
+// newToken makes a token for uses sign-ups (anyLeft: no limit), 100 at
+// most, its link's ID carrying the rest.
+func (s *pocketSignUps) newToken(ctx context.Context, uses int, until time.Time) (string, string, error) {
+	take, left := pocketUses, anyLeft
+	if uses != anyLeft {
+		take = min(uses, pocketUses)
+		left = uses - take
+	}
+	t, err := s.p.NewSignupToken(ctx, take, time.Until(until), s.groups)
 	if err != nil {
 		return "", "", err
 	}
-	return s.link(t.Token), s.keyed(t), nil
+	return s.link(t.Token), s.keyed(t, left), nil
 }
 
 // Drop deletes a token: its invitation was deleted or used up.
 func (s *pocketSignUps) Drop(ctx context.Context, key string) error {
-	id, _ := s.unkeyed(key)
+	id, _, _, _ := s.unkeyed(key)
 	if id == "" {
 		return nil
 	}

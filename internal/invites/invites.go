@@ -128,7 +128,7 @@ func (a admin) signUpLink(ctx context.Context, inv *invite) (string, error) {
 	}
 	uses, until := inv.MaxUses-inv.Uses, time.Unix(inv.expires, 0)
 	if inv.MaxUses == 0 {
-		uses = 1000 // any number: as many as a provider's link allows
+		uses = 0 // no limit
 	}
 	if inv.expires == 0 {
 		until = time.Now().AddDate(1, 0, 0) // no end: a year at a time
