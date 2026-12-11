@@ -51,6 +51,9 @@ services:
     container_name: overfin-backend
     image: ${OVERFIN_BACKEND_IMAGE:-ghcr.io/overfin/overfin-backend:${OVERFIN_VERSION:-0.15.0}}
     restart: unless-stopped
+    # Stopping waits for the background work to end before the database
+    # closes (up to 10 s after the panel's own 15 s at most).
+    stop_grace_period: 30s
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

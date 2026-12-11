@@ -53,6 +53,9 @@ import (
 // database, the keys, the image cache and the
 // playbacks in progress.
 type shared struct {
+	// bg counts the run's background work (background): shutdown waits
+	// for it before the databases close.
+	bg     sync.WaitGroup
 	logger *slog.Logger
 	db     *store.Store
 	// moduleDBs are the modules' own databases, by module name.
@@ -131,6 +134,31 @@ func senderFor(m config.Mail, password string, db *store.Store) *mail.Sender {
 			}
 			return ""
 		}}
+}
+
+// background runs f, the run's background work, counted in sh.bg.
+func (sh *shared) background(f func()) {
+	sh.bg.Add(1)
+	go func() {
+		defer sh.bg.Done()
+		f()
+	}()
+}
+
+// waitBackground waits for the background work, its context ended, to
+// end: at most limit, false if some didn't.
+func (sh *shared) waitBackground(limit time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		sh.bg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(limit):
+		return false
+	}
 }
 
 func newProvisioner(cfg *config.Config, sh *shared) *provision.Provisioner {

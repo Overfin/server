@@ -137,11 +137,11 @@ func (sh *shared) federation(cfg *config.Config) *msfp.Engine {
 	}
 	f.engine.Store(eng)
 	f.address = address
-	go func() {
+	sh.background(func() {
 		if err := eng.Run(f.runCtx()); err != nil && !errors.Is(err, context.Canceled) {
 			sh.logger.Error("federation: the engine's background work stopped", "error", err)
 		}
-	}()
+	})
 	return eng
 }
 

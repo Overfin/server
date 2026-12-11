@@ -493,6 +493,15 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// On the way out, the background work (keepers, the walker,
+	// federation) ends before the databases close: its writes in flight
+	// finish rather than fail.
+	defer func() {
+		stop()
+		if !sh.waitBackground(backgroundGrace) {
+			logger.Warn("shutting down: some background work hadn't ended; what it was writing is lost (rolled back)")
+		}
+	}()
 	// Email, as the panel set it, unless the configuration file does.
 	if !cfg.Mail.Enabled() {
 		if raw, pw, ok, err := db.Mail(ctx); err != nil {
@@ -687,26 +696,26 @@ func run(logger *slog.Logger) error {
 	}
 	built.Store(gw)
 	if sh.marks != nil {
-		go sh.marks.Run(ctx) // so does it
+		sh.background(func() { sh.marks.Run(ctx) }) // so does it
 	}
 	if sh.previews != nil {
-		go sh.previews.Run(ctx)
+		sh.background(func() { sh.previews.Run(ctx) })
 	}
 	if sh.copies != nil {
-		go sh.copies.Run(ctx) // so does it
+		sh.background(func() { sh.copies.Run(ctx) }) // so does it
 	}
 	if sh.delivery != nil {
 		// Deliveries a run before left (stopped or crashed without
 		// stopping them) are cleared now (rule 50).
-		go clearDeliveries(ctx, sh.delivery, logger)
+		sh.background(func() { clearDeliveries(ctx, sh.delivery, logger) })
 	}
 	site.set(gw)
 
 	// Playbacks outlive reloads, so their janitor runs for the whole run,
 	// with the playbacks' handler in use at each pass (a bare one crashed
 	// Overfin, keeping where an abandoned playback stopped).
-	go api.RunJanitor(ctx, func() api.Playback { return gw.current.Load().playback })
-	go purgeExpired(ctx, db, logger)
+	sh.background(func() { api.RunJanitor(ctx, func() api.Playback { return gw.current.Load().playback }) })
+	sh.background(func() { purgeExpired(ctx, db, logger) })
 	arrivals := &api.WishArrivals{Store: db, Logger: logger}
 	if wl := sh.moduleDBs["watchlist"]; wl != nil {
 		arrivals.Watch = func(ctx context.Context, profileID, titleID string) error {
@@ -742,11 +751,11 @@ func run(logger *slog.Logger) error {
 			if sh.marks != nil {
 				sh.marks.Wake()
 			}
-			go func() {
+			sh.background(func() {
 				if err := arrivals.Settle(ctx); err != nil {
 					logger.Error("settling arrived wishes failed", "err", err)
 				}
-			}()
+			})
 		}}
 	// Titles TMDB removed are matched again by the index.
 	sh.titles.Rematch = cat.Rematch
@@ -756,11 +765,11 @@ func run(logger *slog.Logger) error {
 			indexReady.Store(true)
 			// What a library removed left in the index (before this
 			// was done, or while Overfin was stopped) goes.
-			go func() {
+			sh.background(func() {
 				if err := cat.Prune(ctx); err != nil && ctx.Err() == nil {
 					logger.Warn("index: a removed library's titles couldn't be taken out; tried again at the next start", "err", err)
 				}
-			}()
+			})
 			if sh.copies != nil {
 				sh.copies.Wake()
 			}
@@ -783,70 +792,80 @@ func run(logger *slog.Logger) error {
 			return out, nil
 		}}
 	cat.Files = sh.walker.Files
-	go sh.walker.Run(ctx)
+	sh.background(func() { sh.walker.Run(ctx) })
 	// Titles' certifications (sh.ratings, made before the gateway).
-	go sh.ratings.Run(ctx)
+	sh.background(func() { sh.ratings.Run(ctx) })
 	// IMDb's data, while the operator has it on: downloaded once a day,
 	// beside the database (rule 115).
 	imdbData := imdb.NewKeeper(filepath.Join(filepath.Dir(cfg.Storage.Path), "imdb"), db.IMDbOn, logger)
-	go imdbData.Run(ctx)
+	sh.background(func() { imdbData.Run(ctx) })
 	// Discovery's lists, from TMDB: 10 pages (200 titles) per list, every
 	// hour.
 	sh.lists = catalog.NewLists(gw.tmdbSource, db, logger, time.Hour, 10)
-	go sh.lists.Run(ctx)
+	sh.background(func() { sh.lists.Run(ctx) })
 	// With it, each episode's IMDb ID, asked of TMDB once: looked for every
 	// 10 minutes, a tenth of a second between requests.
-	go (&catalog.EpisodeIMDb{Store: db, Source: gw.episodeIMDbSource, On: db.IMDbOn, Logger: logger,
-		Every: 10 * time.Minute, Pause: 100 * time.Millisecond}).Run(ctx)
+	sh.background(func() {
+		(&catalog.EpisodeIMDb{Store: db, Source: gw.episodeIMDbSource, On: db.IMDbOn, Logger: logger,
+			Every: 10 * time.Minute, Pause: 100 * time.Millisecond}).Run(ctx)
+	})
 	// The library's titles from TMDB: looked for every 10 minutes, a tenth
 	// of a second between requests.
-	go sh.titles.Run(ctx)
+	sh.background(func() { sh.titles.Run(ctx) })
 	// The picks' own lists, from TMDB: once a day.
-	go catalog.NewPicks(gw.pickSource, db, logger, 24*time.Hour, 100*time.Millisecond).Run(ctx)
-	go sh.texts.Run(ctx)
+	sh.background(func() { catalog.NewPicks(gw.pickSource, db, logger, 24*time.Hour, 100*time.Millisecond).Run(ctx) })
+	sh.background(func() { sh.texts.Run(ctx) })
 	// The logos kept before they were taken only in their language, checked
 	// again once, at the titles' pace.
-	go (&catalog.Logos{Store: db, Source: gw.logoSource, Logger: logger, Every: 10 * time.Minute, Pause: 100 * time.Millisecond}).Run(ctx)
+	sh.background(func() {
+		(&catalog.Logos{Store: db, Source: gw.logoSource, Logger: logger, Every: 10 * time.Minute, Pause: 100 * time.Millisecond}).Run(ctx)
+	})
 	// The collections the library's films belong to, with their films.
-	go (&catalog.Collections{Store: db, Source: gw.collectionSource, Titles: sh.titles, Logger: logger,
-		Every: 15 * time.Minute, Pause: 100 * time.Millisecond}).Run(ctx)
+	sh.background(func() {
+		(&catalog.Collections{Store: db, Source: gw.collectionSource, Titles: sh.titles, Logger: logger,
+			Every: 15 * time.Minute, Pause: 100 * time.Millisecond}).Run(ctx)
+	})
 	// With Pocket ID, Overfin sets up its own client and groups there.
 	if cn := cfg.Connector; cn.Kind == "pocketid" && cfg.OIDC.Enabled() {
-		go setUpPocketID(ctx, cfg, logger)
+		sh.background(func() { setUpPocketID(ctx, cfg, logger) })
 	}
 	// The library's artwork, kept on disk next to the database.
-	go (&catalog.LibraryArtwork{Store: db, Images: sh.images, Logger: logger, Every: time.Hour}).Run(ctx)
+	sh.background(func() {
+		(&catalog.LibraryArtwork{Store: db, Images: sh.images, Logger: logger, Every: time.Hour}).Run(ctx)
+	})
 	// Episodes TMDB has no picture for: a frame of their video, taken by
 	// Overfin with the image's ffmpeg, from the main version's file
 	// (the one whose ID is the item's), opened through the libraries'
 	// checks.
-	go (&catalog.EpisodeFrames{Store: db, Images: sh.images, Logger: logger, Every: time.Hour,
-		Frame: func(ctx context.Context, item string, at float64) ([]byte, error) {
-			id, err := media.NormalizeID(item)
-			if err != nil {
-				return nil, err
-			}
-			v, err := indexedMain(ctx, db, id)
-			if err != nil {
-				return nil, err
-			}
-			libs, err := libraryFolders(ctx)
-			if err != nil {
-				return nil, err
-			}
-			file, err := libs.Open(v.Path)
-			if err != nil {
-				return nil, err
-			}
-			defer file.Close()
-			// Tone mapped when the copy's picture is HDR (its probe).
-			hdr := false
-			if c, ok, err := db.CopyOf(ctx, v.ItemID, v.SourceID); err == nil && ok && c.Facts.Video != nil {
-				hdr = c.Facts.Video.HighDynamicRange()
-			}
-			return previews.Frame(ctx, ffmpegPath(), file.File, at, hdr)
-		}}).Run(ctx)
-	go sh.notices.Run(ctx)
+	sh.background(func() {
+		(&catalog.EpisodeFrames{Store: db, Images: sh.images, Logger: logger, Every: time.Hour,
+			Frame: func(ctx context.Context, item string, at float64) ([]byte, error) {
+				id, err := media.NormalizeID(item)
+				if err != nil {
+					return nil, err
+				}
+				v, err := indexedMain(ctx, db, id)
+				if err != nil {
+					return nil, err
+				}
+				libs, err := libraryFolders(ctx)
+				if err != nil {
+					return nil, err
+				}
+				file, err := libs.Open(v.Path)
+				if err != nil {
+					return nil, err
+				}
+				defer file.Close()
+				// Tone mapped when the copy's picture is HDR (its probe).
+				hdr := false
+				if c, ok, err := db.CopyOf(ctx, v.ItemID, v.SourceID); err == nil && ok && c.Facts.Video != nil {
+					hdr = c.Facts.Video.HighDynamicRange()
+				}
+				return previews.Frame(ctx, ffmpegPath(), file.File, at, hdr)
+			}}).Run(ctx)
+	})
+	sh.background(func() { sh.notices.Run(ctx) })
 
 	// The control panel: its own login, on its own listener, private
 	// addresses only; the site's accounts never open it.
@@ -870,7 +889,7 @@ func run(logger *slog.Logger) error {
 		}
 		// Each film's and series' rank on the server, by its value, for
 		// title pages and the Rank sort.
-		go p.KeepRanks(ctx, 10*time.Minute)
+		sh.background(func() { p.KeepRanks(ctx, 10*time.Minute) })
 		// Identification: TMDB searched as the library's titles are
 		// described (TMDB itself); a title fixed by hand is fetched at once.
 		p.SearchTMDB = func(ctx context.Context, query string) ([]tmdb.Title, error) {
@@ -934,6 +953,10 @@ func run(logger *slog.Logger) error {
 		}
 	}
 }
+
+// backgroundGrace is how long shutdown waits for the background work to
+// end (deploy/compose.yaml's stop_grace_period leaves room for it).
+const backgroundGrace = 10 * time.Second
 
 // newShared makes what lives for the whole run.
 func newShared(cfg *config.Config, db *store.Store, moduleDBs map[string]*sql.DB, k *keys.Keys, logger *slog.Logger) (*shared, error) {
