@@ -833,8 +833,11 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 			lasts[sk] = last{r, at}
 		}
 	}
+	// The series come latest first: once limit next episodes are found,
+	// any after them comes later in the list, past the page.
+	nexts := 0
 	for i, sk := range order {
-		if i == 200 {
+		if i == 200 || nexts == limit {
 			break
 		}
 		l := lasts[sk]
@@ -848,6 +851,7 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 		}
 		if next != "" {
 			out = append(out, entry{next, l.at})
+			nexts++
 		}
 	}
 	slices.SortStableFunc(out, func(a, b entry) int { return cmp.Compare(b.at, a.at) })

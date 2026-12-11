@@ -104,7 +104,8 @@ func TestProfileLimitedToCategories(t *testing.T) {
 	st.SetCatalogState(ctx, store.CatalogState{Pass: 1})
 	xmas := &store.Category{Names: map[string]string{"en": "Christmas"}, Rules: store.CategoryRules{Tags: []string{"noël"}}}
 	st.SaveCategory(ctx, xmas)
-	st.SaveCategory(ctx, &store.Category{Names: map[string]string{"en": "Films"}, Rules: store.CategoryRules{Kinds: []string{"movie"}}})
+	films := &store.Category{Names: map[string]string{"en": "Films"}, Rules: store.CategoryRules{Kinds: []string{"movie"}}}
+	st.SaveCategory(ctx, films)
 
 	code, body := post(t, srv, "/api/v1/profiles", `{"name":"Partner","categories":["cat_`+strings.Repeat("a", 26)+`"]}`)
 	if code != 400 {
@@ -130,6 +131,10 @@ func TestProfileLimitedToCategories(t *testing.T) {
 	}
 	if code := get(t, srv, fmt.Sprintf("/api/v1/titles/title_item_%032x", 1), nil); code != 404 {
 		t.Errorf("a title outside: %d", code)
+	}
+	// A category it isn't shown is answered as one that isn't there.
+	if code := get(t, srv, "/api/v1/titles?kind=movie&category="+films.ID, nil); code != 404 {
+		t.Errorf("a category outside: %d", code)
 	}
 	// Its category deleted: nothing, until the owner chooses again.
 	st.DeleteCategory(ctx, xmas.ID)

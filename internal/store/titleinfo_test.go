@@ -130,6 +130,13 @@ func TestContinueTitles(t *testing.T) {
 	if want := []string{"movie/tmdb/949", "series/tmdb/2/s1/e1", "series/tmdb/1399/s2/e1"}; !slices.Equal(got, want) {
 		t.Errorf("continue = %v, want %v", got, want)
 	}
+	// A shorter page is the same list's start (next episodes looked for
+	// only as far as it needs).
+	for n := 1; n <= 3; n++ {
+		if part, _ := s.ContinueTitles(ctx, prof.ID, "2026-10-22", n); !slices.Equal(part, got[:n]) {
+			t.Errorf("first %d: %v", n, part)
+		}
+	}
 	// Season 2's first episode watched: the next hasn't aired, so the
 	// series has nothing next.
 	s.SetPlayed(ctx, prof.ID, map[string]string{"series/tmdb/1399/s2/e1": ""}, true, now)
