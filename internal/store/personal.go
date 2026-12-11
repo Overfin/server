@@ -499,7 +499,9 @@ func (s *Store) ForgetProgress(ctx context.Context, profileID, title string) err
 	return err
 }
 
-// ClearPersonal forgets everything kept about a profile's titles.
+// ClearPersonal forgets everything kept about a profile's titles, the
+// audio and subtitles it chose for each included (they'd still show what
+// it watched).
 func (s *Store) ClearPersonal(ctx context.Context, profileID string) error {
 	// All or nothing: a clearing cut short isn't half done.
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -507,7 +509,7 @@ func (s *Store) ClearPersonal(ctx context.Context, profileID string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"continue_dismissed", "not_interested", "profile_titles"} {
+	for _, table := range []string{"continue_dismissed", "not_interested", "title_tracks", "profile_titles"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE profile_id = ?`, profileID); err != nil {
 			return err
 		}
