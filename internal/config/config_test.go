@@ -503,6 +503,27 @@ func TestNoFileAndHTTPS(t *testing.T) {
 	if _, err := Load(writeFile(t, "[site]\nurl = \"https://Media.example.org\"\n[https]\ndomain = \"media.Example.org\"\n"), env(vars)); err != nil {
 		t.Errorf("the same host, in capitals: %v", err)
 	}
+	// Nor its scheme's own port: the address is kept as browsers name it.
+	cfg, err = Load(writeFile(t, "[site]\nurl = \"https://Media.example.org:443/\"\n[https]\ndomain = \"media.example.org\"\n"), env(vars))
+	if err != nil || cfg.Site.URL != "https://media.example.org/" {
+		t.Errorf("the default port: %v, %+v", err, cfg)
+	}
+}
+
+func TestPlainSiteURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://Media.Example.org:443": "https://media.example.org",
+		"http://media.example.org:80/":  "http://media.example.org/",
+		"http://10.0.0.5:8096":          "http://10.0.0.5:8096",
+		"https://[FE80::1]:443":         "https://[fe80::1]",
+		"https://[fe80::1]:8443":        "https://[fe80::1]:8443",
+		"HTTPS://media.example.org":     "HTTPS://media.example.org",
+		"https://media.example.org?x=1": "https://media.example.org?x=1",
+	} {
+		if got := plainSiteURL(in); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
 }
 
 func TestManagedPanelListener(t *testing.T) {
