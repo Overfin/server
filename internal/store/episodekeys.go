@@ -121,8 +121,10 @@ func (s *Store) PlaceTitle(ctx context.Context, r TitleRef) (TitleRef, error) {
 // PlaceWatched is PlaceTitle for an episode a profile just watched: an
 // order can list an episode twice, and of its listings it's the one whose
 // episode before it the profile played last (watching in order, the one
-// it came to), else the first, as PlaceTitle has it. Up next goes on from
-// there (decided 2026-12-10).
+// it came to), else the first, as PlaceTitle has it; one the order
+// leaves out with no season to go in (left_out has none), at its file's
+// numbers (own_episodes), as the files' shown numbers fall back. Up next
+// goes on from there (decided 2026-12-10).
 func (s *Store) PlaceWatched(ctx context.Context, profileID string, r TitleRef) (TitleRef, error) {
 	if r.Kind != "episode" || r.TMDB() == "" || r.EpisodeID <= 0 {
 		return s.PlaceTitle(ctx, r)
@@ -135,6 +137,10 @@ func (s *Store) PlaceWatched(ctx context.Context, profileID string, r TitleRef) 
 		ORDER BY coalesce((SELECT max(p.last_played_at) FROM profile_titles p WHERE p.profile_id = ?3 AND p.title IN (
 			'series/tmdb/' || ?1 || '/e' || o.prev_id, 'series/tmdb/' || ?1 || '/s' || o.prev_season || '/e' || o.prev_episode)), -1) DESC,
 			season = 0, season, episode LIMIT 1`, r.ID, r.EpisodeID, profileID).Scan(&sn, &en)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = s.read.QueryRowContext(ctx, `SELECT season, episode FROM own_episodes WHERE series = ? AND tmdb_id = ?
+			ORDER BY season = 0, season, episode LIMIT 1`, r.ID, r.EpisodeID).Scan(&sn, &en)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, nil
 	}

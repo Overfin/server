@@ -72,3 +72,35 @@ func TestLeftOutEpisodeListed(t *testing.T) {
 		t.Errorf("own order: %v", ns)
 	}
 }
+
+// A chosen order that leaves out an episode with no season of its own to
+// go in (own S2E1, ID 201; the order has season 1 only): watched last, it's
+// placed at its file's numbers, as its shown numbers fall back, so
+// Continue Watching goes on after it, not back to it.
+func TestLeftOutWithoutSeasonWatched(t *testing.T) {
+	s, prof, _ := episodeKeysFixture(t)
+	ctx := context.Background()
+	now := time.Now()
+	own := []Season{season(1, 101, 102), season(2, 201)}
+	for _, se := range own {
+		if err := s.SetSeason(ctx, "7", se, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.PutTitles(ctx, []Title{{Kind: "series", TMDB: "7", Name: "S"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ArrangeSeries(ctx, "7", "abc", "Absolute", []Season{season(1, 102, 101)}, own, now); err != nil {
+		t.Fatal(err)
+	}
+	s.SetPlayed(ctx, prof.ID, map[string]string{"series/tmdb/7/e101": "", "series/tmdb/7/e102": ""}, true, now.Add(-time.Hour))
+	s.SetPlayed(ctx, prof.ID, map[string]string{"series/tmdb/7/e201": ""}, true, now)
+	r, err := s.PlaceWatched(ctx, prof.ID, TitleRef{Kind: "episode", Source: "tmdb", ID: "7", EpisodeID: 201})
+	if err != nil || r.Season != 2 || r.Episode != 1 {
+		t.Errorf("placed: %+v %v", r, err)
+	}
+	keys, err := s.ContinueTitles(ctx, prof.ID, "2030-01-01", 10)
+	if err != nil || !slices.Equal(keys, []string{"series/tmdb/7/s9/e1"}) {
+		t.Errorf("continue watching: %v %v", keys, err)
+	}
+}

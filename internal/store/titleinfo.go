@@ -821,7 +821,14 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 		}
 		r, ok := places.Of(w.ref)
 		if !ok {
-			continue
+			// Left out of the order, with no season to go in: at its
+			// file's numbers (PlaceWatched).
+			if r, err = s.PlaceWatched(ctx, profileID, w.ref); err != nil {
+				return nil, err
+			}
+			if r.Season == 0 && r.Episode == 0 {
+				continue
+			}
 		}
 		at := w.at
 		sk := r.Series().Key()
