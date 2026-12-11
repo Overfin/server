@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/overfin/server/internal/imagesize"
 )
 
 // Library titles' artwork is kept on disk, ahead of time, so browsing the
@@ -151,7 +153,7 @@ func (p *Pipeline) Keep(ctx context.Context, wanted []TMDBRef, refetch time.Time
 	}
 	for _, ref := range wanted {
 		file := p.keptFile(ref, "original")
-		if file == "" || keep[file] || len(ladders[ref.Type]) == 0 {
+		if file == "" || keep[file] || len(imagesize.Ladder(ref.Type)) == 0 {
 			continue
 		}
 		keep[file] = true
@@ -234,7 +236,7 @@ func (p *Pipeline) Keep(ctx context.Context, wanted []TMDBRef, refetch time.Time
 		}
 		for _, size := range sizes {
 			w, convErr := strconv.Atoi(size.Name())
-			if size.IsDir() && size.Name() != "original" && (convErr != nil || !slices.Contains(ladders[t.Name()], w)) {
+			if size.IsDir() && size.Name() != "original" && (convErr != nil || !slices.Contains(imagesize.Ladder(t.Name()), w)) {
 				// Only empty ones: os.Remove leaves the others.
 				_ = os.Remove(filepath.Join(p.ArtworkDir, t.Name(), size.Name()))
 			}
@@ -254,7 +256,7 @@ func (p *Pipeline) keepSizes(ctx context.Context, gen uint64, ref TMDBRef, file 
 		return 0, 0, err
 	}
 	var missing []int
-	for _, w := range ladders[ref.Type] {
+	for _, w := range imagesize.Ladder(ref.Type) {
 		size := p.keptFile(ref, strconv.Itoa(w))
 		_, err := os.Stat(size)
 		switch {
@@ -325,7 +327,7 @@ func (p *Pipeline) stillKept(file string, originals map[string]bool) bool {
 	typ, size, name := parts[0], parts[1], parts[2]
 	if size != "original" {
 		w, err := strconv.Atoi(size)
-		if err != nil || !slices.Contains(ladders[typ], w) || strconv.Itoa(w) != size {
+		if err != nil || !slices.Contains(imagesize.Ladder(typ), w) || strconv.Itoa(w) != size {
 			return false
 		}
 	}

@@ -8,6 +8,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"testing"
+
+	"github.com/overfin/server/internal/imagesize"
 )
 
 // Whatever arrives from upstream, Reencode either refuses it or gives back
@@ -64,7 +66,7 @@ func FuzzParseArtwork(f *testing.F) {
 		if ArtworkID(r.Type, r.Path) != s {
 			t.Fatalf("%q -> %+v -> %q", s, r, ArtworkID(r.Type, r.Path))
 		}
-		if _, ok := ladders[r.Type]; !ok {
+		if imagesize.Ladder(r.Type) == nil {
 			t.Fatalf("%q -> type %q", s, r.Type)
 		}
 	})

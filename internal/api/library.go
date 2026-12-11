@@ -17,6 +17,7 @@ import (
 	"github.com/overfin/server/internal/catalog"
 	"github.com/overfin/server/internal/delivery"
 	"github.com/overfin/server/internal/images"
+	"github.com/overfin/server/internal/imagesize"
 	"github.com/overfin/server/internal/library"
 	"github.com/overfin/server/internal/previews"
 	"github.com/overfin/server/internal/problem"
@@ -248,10 +249,10 @@ func (l Library) image(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			if asked := r.URL.Query().Get("width"); asked != "" {
 				n, convErr := strconv.Atoi(asked)
-				width, ok = images.Width(ref.Type, n)
+				width, ok = imagesize.Width(ref.Type, n)
 				ok = ok && convErr == nil && r.URL.Query().Get("size") == ""
 			} else {
-				width, ok = images.NamedWidth(ref.Type, size)
+				width, ok = imagesize.NamedWidth(ref.Type, size)
 			}
 		}
 		if !ok {

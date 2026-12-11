@@ -6,6 +6,8 @@ import (
 	"image"
 	"image/jpeg"
 	"math"
+
+	"github.com/overfin/server/internal/imagesize"
 )
 
 // frameSample is the width of the copy a frame's light is measured on.
@@ -24,7 +26,7 @@ func (p *Pipeline) Frame(ctx context.Context, raw []byte) (data []byte, brightne
 		return nil, 0, 0, ctx.Err()
 	}
 	defer func() { <-p.slots }()
-	outs, _, err := transform(raw, []int{Largest("still"), frameSample}, "image/jpeg")
+	outs, _, err := transform(raw, []int{imagesize.Largest("still"), frameSample}, "image/jpeg")
 	if err != nil {
 		return nil, 0, 0, err
 	}

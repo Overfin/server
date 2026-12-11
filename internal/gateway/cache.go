@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/overfin/server/internal/edge"
+	"github.com/overfin/server/internal/imagesize"
 	"github.com/overfin/server/internal/link"
 )
 
@@ -110,10 +111,35 @@ func imageQuery(raw string) (string, bool) {
 }
 
 // key is what the cache keeps an answer under: the path and the query
-// written one way, joined by a byte neither can hold.
+// written one way (the width the backend serves for the one asked),
+// joined by a byte neither can hold.
 func key(r *http.Request) string {
 	q, _ := imageQuery(r.URL.RawQuery)
-	return cacheKey(r.URL.Path, q)
+	return cacheKey(r.URL.Path, servedWidth(r.URL.Path, q))
+}
+
+// servedWidth is an image query (imageQuery's) with its width the one the
+// backend serves for it (imagesize.Width): the site asks for many widths,
+// the backend makes a few, so the cache keeps each image once a size, and
+// fetches ahead the sizes made. An image whose type the path doesn't say
+// (an upload) keeps the width asked.
+func servedWidth(path, query string) string {
+	id := strings.TrimPrefix(path, "/api/v1/images/")
+	kind := imageKind(path)
+	if strings.HasPrefix(id, "epframe_") {
+		kind = "still"
+	}
+	q, err := url.ParseQuery(query)
+	if err != nil || kind == "" || q.Get("width") == "" {
+		return query
+	}
+	n, _ := strconv.Atoi(q.Get("width"))
+	w, ok := imagesize.Width(kind, n)
+	if !ok {
+		return query
+	}
+	q.Set("width", strconv.Itoa(w))
+	return q.Encode()
 }
 
 func cacheKey(path, query string) string { return path + "\x00" + query }

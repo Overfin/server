@@ -118,6 +118,34 @@ func TestCacheKeyIgnoresJunkQueries(t *testing.T) {
 	}
 }
 
+// Widths the backend serves as one (rounded up to a size it makes) are one
+// entry, and one size to fetch ahead; an upload's width, whose type the
+// path doesn't say, stays as asked.
+func TestCacheKeepsServedWidths(t *testing.T) {
+	c, b, h := newCache(t, 1<<30)
+	poster := "/api/v1/images/tmdbart_poster_abcdefgh_jpg"
+	for _, w := range []string{"331", "345", "361"} {
+		get(h, poster+"?width="+w, "L1")
+	}
+	if b.fetches[poster] != 1 {
+		t.Errorf("one size fetched %d times", b.fetches[poster])
+	}
+	frame := "/api/v1/images/epframe_abc"
+	get(h, frame+"?width=300", "L1")
+	get(h, frame+"?width=320", "L1")
+	if b.fetches[frame] != 1 {
+		t.Errorf("a frame's size fetched %d times", b.fetches[frame])
+	}
+	if got := servedWidth("/api/v1/images/titleup_abc", "width=333"); got != "width=333" {
+		t.Errorf("an upload's width: %s", got)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.variants["poster"]) != 1 || !c.variants["poster"]["width=361"] {
+		t.Errorf("sizes learnt: %v", c.variants["poster"])
+	}
+}
+
 // What a profile may see changed: every answer kept is forgotten, and the
 // next hit is checked again, refused now.
 func TestCacheForgetsAccess(t *testing.T) {
@@ -200,7 +228,8 @@ func (p *prefetchBackend) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestFetchAhead(t *testing.T) {
 	c, b, h := newCache(t, 1<<30)
-	// A browser asked for a poster at width 342: the cache learns the size.
+	// A browser asked for a poster at width 342: the cache learns the size
+	// the backend serves for it, 361.
 	get(h, "/api/v1/images/tmdbart_poster_old1234567_jpg?width=342", "S1")
 	pb := &prefetchBackend{}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -212,7 +241,7 @@ func TestFetchAhead(t *testing.T) {
 	c.Ahead([]string{"/api/v1/images/tmdbart_poster_new1234567_jpg"})
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if _, ok := c.lookup(cacheKey("/api/v1/images/tmdbart_poster_new1234567_jpg", "width=342")); ok {
+		if _, ok := c.lookup(cacheKey("/api/v1/images/tmdbart_poster_new1234567_jpg", "width=361")); ok {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -220,7 +249,7 @@ func TestFetchAhead(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if len(pb.served) != 1 || pb.served[0] != "/link/v1/artwork/tmdbart_poster_new1234567_jpg?width=342" {
+	if len(pb.served) != 1 || pb.served[0] != "/link/v1/artwork/tmdbart_poster_new1234567_jpg?width=361" {
 		t.Errorf("asked the backend for %v", pb.served)
 	}
 	// The first visitor gets it from the disk, after the check.
