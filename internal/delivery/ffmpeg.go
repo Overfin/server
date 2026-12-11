@@ -133,6 +133,12 @@ type ffmpegDelivery struct {
 	// gen counts the runs: a request waiting for its segment sees another
 	// request's restart by it.
 	gen int
+	// dying is the exit of the run last stopped, nil once it ended: no run
+	// starts before, as it would write into the same folder. switching
+	// counts the requests waiting for it to start their run, the lock let
+	// go: no run then isn't a failed one.
+	dying     <-chan struct{}
+	switching int
 }
 
 // Encoders are what ffmpeg makes on the hardware chosen now.
@@ -235,7 +241,7 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	d.mu.Lock()
 	from, err := d.startFor(ctx, first)
 	if err == nil {
-		if err = d.run(from); err != nil {
+		if err = d.run(ctx, from); err != nil {
 			err = busy("maker-failed")
 		}
 	}
@@ -540,12 +546,30 @@ func (d *ffmpegDelivery) startFor(ctx context.Context, n int) (int, error) {
 	return d.audible, nil
 }
 
-// run starts ffmpeg at segment n, the run before stopped. d.mu is held.
-func (d *ffmpegDelivery) run(n int) error {
-	if d.stopped {
-		return ErrGone
+// run starts ffmpeg at segment n, the run before stopped and ended
+// (killWait at most, else busy). d.mu is held, and let go while the run
+// before ends: another request may start a run meanwhile, which is
+// stopped in turn (the latest asked wins; the other's request sees the
+// new run).
+func (d *ffmpegDelivery) run(ctx context.Context, n int) error {
+	for tries := 0; ; tries++ {
+		if d.stopped {
+			return ErrGone
+		}
+		if d.cmd == nil && d.dying == nil {
+			break
+		}
+		if tries == 3 {
+			return errors.New("delivery: runs started over one another")
+		}
+		d.kill()
+		d.switching++
+		err := d.waitDead(ctx)
+		d.switching--
+		if err != nil {
+			return err
+		}
 	}
-	d.kill()
 	j := d.tmpl
 	j.StartSegment = n
 	if n > 0 {
@@ -600,25 +624,44 @@ func (d *ffmpegDelivery) run(n int) error {
 	return nil
 }
 
-// kill stops the run, if any, and waits for it (killWait at most), d.mu
-// held all along: a request meanwhile can't start a run of its own, which
-// this one's caller would lose track of.
+// kill stops the run, if any, without waiting: dying is its end. d.mu is
+// held.
 func (d *ffmpegDelivery) kill() {
 	if d.cmd == nil {
 		return
 	}
-	cmd, exited := d.cmd, d.exited
-	d.cmd = nil
+	cmd := d.cmd
+	d.cmd, d.dying = nil, d.exited
 	if d.paused {
 		cmd.Process.Signal(syscall.SIGCONT)
 		d.paused = false
 	}
 	cmd.Process.Kill()
+}
+
+// waitDead waits for the run last stopped to end, killWait at most (a
+// read stuck on a stalled mount ends it later), d.mu let go meanwhile.
+// d.mu is held.
+func (d *ffmpegDelivery) waitDead(ctx context.Context) error {
+	dying := d.dying
+	if dying == nil {
+		return nil
+	}
+	d.mu.Unlock()
+	var err error
 	select {
-	case <-exited:
+	case <-dying:
+	case <-ctx.Done():
+		err = ctx.Err()
 	case <-time.After(killWait):
 		d.logger.Warn("delivery: a stopped ffmpeg hasn't ended yet (a stalled read?)", "delivery", d.id)
+		err = errors.New("delivery: the run before hasn't ended")
 	}
+	d.mu.Lock()
+	if err == nil && d.dying == dying {
+		d.dying = nil
+	}
+	return err
 }
 
 // segmentPath is segment n's file.
@@ -669,10 +712,11 @@ func (d *ffmpegDelivery) exitedWell() bool {
 	}
 }
 
-// failed says whether the run ended with an error. d.mu is held.
+// failed says whether the run ended with an error, or none runs nor is
+// about to. d.mu is held.
 func (d *ffmpegDelivery) failed() bool {
 	if d.cmd == nil {
-		return true
+		return d.switching == 0
 	}
 	select {
 	case <-d.exited:
@@ -724,7 +768,7 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 			// Unless the run makes the segment it would start at soon,
 			// and goes on to n (another request may have started it).
 			if !d.done[n] && (from < d.runStart || from > high+farAhead) {
-				if err := d.run(from); errors.Is(err, ErrGone) {
+				if err := d.run(ctx, from); errors.Is(err, ErrGone) || ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 					return nil, err
 				} else if err != nil {
 					return nil, busy("maker-failed")
@@ -837,6 +881,9 @@ func (m *FFmpegMaker) Stop(_ context.Context, id string) error {
 	d.mu.Lock()
 	d.stopped = true
 	d.kill()
+	// Its end waited for without the lock (the requests waiting see it
+	// stopped), so the folder goes once nothing writes into it.
+	d.waitDead(context.Background())
 	d.mu.Unlock()
 	d.file.Close()
 	return os.RemoveAll(d.dir)

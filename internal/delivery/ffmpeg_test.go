@@ -488,7 +488,7 @@ func TestFFmpegMakerRestartForgetsOldSegments(t *testing.T) {
 		os.WriteFile(d.segmentPath(n), []byte("old"), 0o600)
 	}
 	d.mu.Lock()
-	err = d.run(6)
+	err = d.run(context.Background(), 6)
 	high := d.refresh()
 	d.mu.Unlock()
 	if err != nil {
@@ -801,7 +801,7 @@ func TestFFmpegMakerNoRunAfterStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.mu.Lock()
-	err = d.run(5)
+	err = d.run(context.Background(), 5)
 	running := d.cmd != nil && d.cmd.ProcessState == nil
 	d.mu.Unlock()
 	if !errors.Is(err, ErrGone) {
