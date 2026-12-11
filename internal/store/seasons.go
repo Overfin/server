@@ -151,23 +151,23 @@ func setSeason(ctx context.Context, tx *sql.Tx, series string, se Season, at tim
 		}
 	}
 	if !se.Arranged {
-		if err := keepOwnSeason(ctx, tx, series, se); err != nil {
+		if err := keepOwnSeason(ctx, tx, series, se, at); err != nil {
 			return err
 		}
 	}
 	return showFiles(ctx, tx, series)
 }
 
-// SetOwnSeasons keeps a series' seasons as TMDB's own order has them, while
-// it's shown in another: which episode each file is.
-func (s *Store) SetOwnSeasons(ctx context.Context, series string, seasons []Season) error {
+// SetOwnSeasons keeps a series' seasons as TMDB's own order has them,
+// fetched at, while it's shown in another: which episode each file is.
+func (s *Store) SetOwnSeasons(ctx context.Context, series string, seasons []Season, at time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	for _, se := range seasons {
-		if err := keepOwnSeason(ctx, tx, series, se); err != nil {
+		if err := keepOwnSeason(ctx, tx, series, se, at); err != nil {
 			return err
 		}
 	}
@@ -250,8 +250,11 @@ func (s *Store) SeriesSeasonsKept(ctx context.Context, series string) ([]Season,
 }
 
 // PurgeSeasons deletes the seasons (and their episodes) not fetched again
-// since before.
+// since before, and TMDB's own specials' names (own_specials) too.
 func (s *Store) PurgeSeasons(ctx context.Context, before time.Time) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM own_specials WHERE fetched_at < ?`, before.Unix()); err != nil {
+		return err
+	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM catalog_seasons WHERE fetched_at < ?`, before.Unix())
 	return err
 }

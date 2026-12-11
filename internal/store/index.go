@@ -104,7 +104,8 @@ func (s *Store) MatchSeasonOf(ctx context.Context, series string, season int) ([
 
 // SetSeasonEnglishNames keeps a season's episodes' names in English, by
 // TMDB's ID of each episode (for a server in another language, whose
-// files are named in English).
+// files are named in English); a specials season's, TMDB's own specials'
+// too (own_specials), as TMDB's season 0 is theirs.
 func (s *Store) SetSeasonEnglishNames(ctx context.Context, series string, season int, names map[int]string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -115,6 +116,12 @@ func (s *Store) SetSeasonEnglishNames(ctx context.Context, series string, season
 		if _, err := tx.ExecContext(ctx, `UPDATE catalog_episodes SET name_en = ? WHERE series = ? AND season = ? AND tmdb_id = ?`,
 			nullString(name), series, season, id); err != nil {
 			return err
+		}
+		if season == 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE own_specials SET name_en = ? WHERE series = ? AND tmdb_id = ?`,
+				nullString(name), series, id); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 // Episodes go by TMDB's own IDs: series/tmdb/1399/e63056. A file is the
@@ -118,10 +119,25 @@ func (s *Store) PlaceTitle(ctx context.Context, r TitleRef) (TitleRef, error) {
 }
 
 // keepOwnSeason keeps a season as TMDB's own order has it, and gives its files
-// and what profiles did with its episodes their keys by ID.
-func keepOwnSeason(ctx context.Context, tx *sql.Tx, series string, se Season) error {
+// and what profiles did with its episodes their keys by ID. Specials keep
+// their names too, fetched at (own_specials).
+func keepOwnSeason(ctx context.Context, tx *sql.Tx, series string, se Season, at time.Time) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM own_episodes WHERE series = ? AND season = ?`, series, se.Number); err != nil {
 		return err
+	}
+	if se.Number == 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM own_specials WHERE series = ?`, series); err != nil {
+			return err
+		}
+		for _, e := range se.Episodes {
+			if e.ID <= 0 {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO own_specials (series, episode, tmdb_id, name, name_en, fetched_at)
+				VALUES (?, ?, ?, ?, ?, ?)`, series, e.Number, e.ID, e.Name, nullString(e.NameEn), at.Unix()); err != nil {
+				return err
+			}
+		}
 	}
 	for _, e := range se.Episodes {
 		if e.ID <= 0 {

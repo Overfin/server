@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"path"
 	"regexp"
 	"slices"
@@ -104,12 +105,33 @@ type tmdbSpecial struct {
 	names  []string
 }
 
+// tmdbSpecials are a series' specials as TMDB's own order numbers them
+// (own_specials), which files are named by. Without them (kept before
+// they were), the season shown's, unless an order was chosen: that one
+// numbers them otherwise, or has none, and the files stay as their
+// numbers say until TMDB's own are fetched.
 func (s *Store) tmdbSpecials(ctx context.Context, series string) ([]tmdbSpecial, error) {
-	rows, err := s.read.QueryContext(ctx, `SELECT tmdb_id, episode, name, coalesce(name_en, '') FROM catalog_episodes
-		WHERE series = ? AND season = 0 AND tmdb_id IS NOT NULL ORDER BY episode`, series)
+	rows, err := s.read.QueryContext(ctx, `SELECT tmdb_id, episode, name, coalesce(name_en, '') FROM own_specials
+		WHERE series = ?1 ORDER BY episode`, series)
 	if err != nil {
 		return nil, err
 	}
+	out, err := scanSpecials(rows)
+	if err != nil || len(out) > 0 {
+		return out, err
+	}
+	rows, err = s.read.QueryContext(ctx, `SELECT tmdb_id, episode, name, coalesce(name_en, '') FROM catalog_episodes
+		WHERE series = ?1 AND season = 0 AND tmdb_id IS NOT NULL
+			AND NOT EXISTS (SELECT 1 FROM series_orders WHERE series = ?1) ORDER BY episode`, series)
+	if err != nil {
+		return nil, err
+	}
+	return scanSpecials(rows)
+}
+
+// scanSpecials reads specials (TMDB ID, number, name, English name) and
+// closes rows.
+func scanSpecials(rows *sql.Rows) ([]tmdbSpecial, error) {
 	defer rows.Close()
 	var out []tmdbSpecial
 	for rows.Next() {
@@ -180,14 +202,17 @@ func words(name string) string {
 }
 
 // SpecialsWithoutEnglish lists the series (TMDB IDs) with a specials file
-// whose specials season is kept without their English names: kept before
-// they were, or never fetched in English.
+// whose specials season, or TMDB's own specials (own_specials), are kept
+// without their English names: kept before they were, or never fetched
+// in English.
 func (s *Store) SpecialsWithoutEnglish(ctx context.Context) ([]string, error) {
 	rows, err := s.read.QueryContext(ctx, `SELECT DISTINCT sr.tmdb FROM catalog_items c
 		JOIN catalog_items sr ON sr.id = c.series_id AND sr.kind = 'series' AND sr.tmdb IS NOT NULL
 		WHERE c.kind = 'episode' AND c.season_number = 0 AND c.file_name IS NOT NULL
-			AND EXISTS (SELECT 1 FROM catalog_episodes e WHERE e.series = sr.tmdb AND e.season = 0)
-			AND NOT EXISTS (SELECT 1 FROM catalog_episodes e WHERE e.series = sr.tmdb AND e.season = 0 AND e.name_en IS NOT NULL)
+			AND ((EXISTS (SELECT 1 FROM catalog_episodes e WHERE e.series = sr.tmdb AND e.season = 0)
+				AND NOT EXISTS (SELECT 1 FROM catalog_episodes e WHERE e.series = sr.tmdb AND e.season = 0 AND e.name_en IS NOT NULL))
+			OR (EXISTS (SELECT 1 FROM own_specials o WHERE o.series = sr.tmdb)
+				AND NOT EXISTS (SELECT 1 FROM own_specials o WHERE o.series = sr.tmdb AND o.name_en IS NOT NULL)))
 		ORDER BY 1`)
 	if err != nil {
 		return nil, err

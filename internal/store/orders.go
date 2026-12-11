@@ -29,7 +29,7 @@ func (s *Store) ArrangeSeries(ctx context.Context, series, group, name string, s
 	}
 	defer tx.Rollback()
 	for _, se := range own {
-		if err := keepOwnSeason(ctx, tx, series, se); err != nil {
+		if err := keepOwnSeason(ctx, tx, series, se, at); err != nil {
 			return err
 		}
 	}
