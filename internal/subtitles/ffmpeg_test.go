@@ -130,7 +130,7 @@ func TestReaderOnFFmpegFiles(t *testing.T) {
 			t.Fatalf("track %d: %v", c.index, err)
 		}
 		mine := webVTT(codec, blocks)
-		theirs, err := runFFmpeg(ctx, ffmpeg, ffmpegArguments(false, c.index, c.from, c.to, false, true, "", "matroska"), f, 1<<20)
+		theirs, err := runFFmpeg(ctx, ffmpeg, ffmpegArguments(false, c.index, c.from, c.to, false, true, "matroska"), f, 1<<20)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -172,9 +172,6 @@ func TestReaderOnFFmpegFiles(t *testing.T) {
 	out, err = r.Stretch(ctx, f, size, Track{External: true, Format: "subrip"}, 0, 10, 1<<20)
 	if err != nil || !strings.Contains(string(out), "Déjà vu") {
 		t.Errorf("sidecar: %q %v", out, err)
-	}
-	if textCharset(strings.NewReader("Déjà vu")) != "" || textCharset(strings.NewReader("D\xe9j\xe0")) != "CP1252" {
-		t.Error("textCharset")
 	}
 
 	// Limits: too large, not a stretch.

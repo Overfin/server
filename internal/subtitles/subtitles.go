@@ -96,11 +96,18 @@ func (r Reader) stretch(ctx context.Context, file *os.File, size int64, t Track,
 	if demuxer == "" {
 		return nil, ErrFailed
 	}
-	charset := ""
+	input := file
 	if t.External && !t.Pictures {
-		charset = textCharset(file)
+		if enc := textEncoding(file); enc != nil {
+			text, err := recoded(file, size, enc)
+			if err != nil {
+				return nil, err
+			}
+			defer text.Close()
+			input = text
+		}
 	}
-	return runFFmpeg(ctx, r.FFmpeg, ffmpegArguments(t.External, t.Index, from, to, t.Pictures, matroska, charset, demuxer), file, max)
+	return runFFmpeg(ctx, r.FFmpeg, ffmpegArguments(t.External, t.Index, from, to, t.Pictures, matroska, demuxer), input, max)
 }
 
 // fromMatroska reads a stretch with the Matroska reader; errNotRead when
