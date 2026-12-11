@@ -932,14 +932,7 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 			// No number: one episode per name (its versions together), not
 			// every numberless file of the season in one. Keys below -1, which no stored episode has (-1 is
 			// "none").
-			name := v.Name
-			if name == "" {
-				// reelid names an episode only after its numbers: the file's
-				// name then, its version label aside ("Bloopers 1080p").
-				base := path.Base(v.Path)
-				name = strings.Replace(strings.TrimSuffix(base, path.Ext(base)), v.Version, "", 1)
-			}
-			nk := [2]string{strconv.Itoa(season), analyse.Key(name)}
+			nk := [2]string{strconv.Itoa(season), analyse.Key(numberlessName(v))}
 			n, ok := numberless[nk]
 			if !ok {
 				n = -2 - len(numberless)
@@ -1012,6 +1005,11 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 				}
 			}
 		}
+		if item == "" && k[1] < -1 {
+			// A numberless episode is placed by no number: its file upgraded
+			// (all its files gone) keeps its item by name.
+			item = departedByName(w, known, seriesID, e.season, numberlessName(e.videos[0]), used)
+		}
 		if item == "" {
 			if id, ok := byPlace[[2]int{k[0], k[1]}]; ok && !used[id] {
 				item = id
@@ -1039,6 +1037,56 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 		b.versions(w, item, e.videos, byRel, known, eadded)
 	}
 	return nil
+}
+
+// numberlessName is a numberless episode's name: reelid names an episode
+// only after its numbers, so the file's name then, its version label
+// aside ("Bloopers 1080p").
+func numberlessName(v *analyse.Video) string {
+	if v.Name != "" {
+		return v.Name
+	}
+	base := path.Base(v.Path)
+	return strings.Replace(strings.TrimSuffix(base, path.Ext(base)), v.Version, "", 1)
+}
+
+// departedByName is the departed numberless episode of seriesID's season
+// whose old file's name agrees with name (the shorter of the two names
+// beginning the longer: the old one's version label isn't known), when
+// one does, or one alone does exactly; "" otherwise.
+func departedByName(w *work, known map[string]store.IndexedItem, seriesID string, season int, name string, used map[string]bool) string {
+	key := analyse.Key(name)
+	if key == "" {
+		return ""
+	}
+	stays := w.staying()
+	var exact, near []string
+	for _, o := range w.old {
+		it, ok := known[o.ItemID]
+		if !ok || it.Kind != "episode" || it.SeriesID != seriesID || it.Season != season || it.Episode >= 0 ||
+			stays[o.ItemID] || used[o.ItemID] {
+			continue
+		}
+		base := path.Base(filepath.ToSlash(o.Path))
+		old := analyse.Key(strings.TrimSuffix(base, path.Ext(base)))
+		switch {
+		case old == key:
+			if !slices.Contains(exact, o.ItemID) {
+				exact = append(exact, o.ItemID)
+			}
+		case strings.HasPrefix(old, key+" ") || strings.HasPrefix(key, old+" "):
+			if !slices.Contains(near, o.ItemID) {
+				near = append(near, o.ItemID)
+			}
+		}
+	}
+	switch {
+	case len(exact) == 1:
+		return exact[0]
+	case len(exact) == 0 && len(near) == 1:
+		return near[0]
+	}
+	return ""
 }
 
 // Status says where the index stands, for the control panel.
