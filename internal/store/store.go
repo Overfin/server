@@ -1510,14 +1510,23 @@ func (s *Store) Templates(ctx context.Context) ([]*Template, error) {
 	return out, rows.Err()
 }
 
+// existingCategories is the SQL of a template's categories (a jsonList,
+// the parameter ?n) with those deleted left out, in the write itself: a
+// category deleted as the template is saved doesn't stay in it.
+func existingCategories(n int) string {
+	p := fmt.Sprintf("?%d", n)
+	return `CASE WHEN ` + p + ` IS NULL THEN NULL ELSE (SELECT json_group_array(j.value) FROM json_each(` + p + `) j
+		WHERE j.value IN (SELECT id FROM categories)) END`
+}
+
 // CreateTemplate adds an account template, its profiles limited to some
-// categories (nil: no limit), in one write: never half made, and its name
-// checked as it's written.
+// categories (nil: no limit; those deleted left out), in one write: never
+// half made, and its name checked as it's written.
 func (s *Store) CreateTemplate(ctx context.Context, name string, maxStreams, maxProfiles int, reserveStreams bool, categories []string) (*Template, error) {
 	t := &Template{ID: ids.New(ids.Template), Name: name, MaxStreams: maxStreams, MaxProfiles: maxProfiles,
 		ReserveStreams: reserveStreams, Categories: categories}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO account_templates (id, name, max_streams, max_profiles, reserve_streams, categories, created_at)
-		SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE NOT EXISTS (SELECT 1 FROM account_templates WHERE name = ?2)`,
+		SELECT ?1, ?2, ?3, ?4, ?5, `+existingCategories(6)+`, ?7 WHERE NOT EXISTS (SELECT 1 FROM account_templates WHERE name = ?2)`,
 		t.ID, name, maxStreams, maxProfiles, reserveStreams, jsonList(categories), s.now().Unix())
 	if err != nil {
 		return nil, err
@@ -1532,7 +1541,7 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, maxStreams, max
 // write; every account on it follows at once.
 func (s *Store) UpdateTemplate(ctx context.Context, id, name string, maxStreams, maxProfiles int, reserveStreams bool, categories []string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE account_templates
-		SET name = ?1, max_streams = ?2, max_profiles = ?3, reserve_streams = ?4, categories = ?5
+		SET name = ?1, max_streams = ?2, max_profiles = ?3, reserve_streams = ?4, categories = `+existingCategories(5)+`
 		WHERE id = ?6 AND NOT EXISTS (SELECT 1 FROM account_templates WHERE name = ?1 AND id != ?6)`,
 		name, maxStreams, maxProfiles, reserveStreams, jsonList(categories), id)
 	if err != nil {
@@ -1555,15 +1564,23 @@ func (s *Store) DeleteTemplate(ctx context.Context, id string) error {
 	if id == DefaultTemplate {
 		return ErrTemplateInUse
 	}
-	var n int
-	if err := s.read.QueryRowContext(ctx, `SELECT count(*) FROM accounts WHERE template_id = ?`, id).Scan(&n); err != nil {
+	// In one write: an account moved onto it meanwhile keeps it, "in use".
+	res, err := s.db.ExecContext(ctx, `DELETE FROM account_templates
+		WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM accounts WHERE template_id = ?1)`, id)
+	if err != nil {
 		return err
 	}
-	if n > 0 {
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	var inUse bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM account_templates WHERE id = ?)`, id).Scan(&inUse); err != nil {
+		return err
+	}
+	if inUse {
 		return ErrTemplateInUse
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM account_templates WHERE id = ?`, id)
-	return oneRow(res, err)
+	return ErrNotFound
 }
 
 // SetAccountTemplate puts an account on a template.
