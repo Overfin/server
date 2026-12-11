@@ -36,8 +36,10 @@ For real names in the control panel, add a `[connector]`. With Pocket ID
 (`kind = "pocketid"`, `url = "https://auth.example.org"`), set
 `OVERFIN_CONNECTOR_TOKEN` to its `STATIC_API_KEY`: Overfin then also sets
 up its own login client and the groups named in the settings there, and
-invitation links lead to a one-person sign-up link (Pocket ID needs
-`ALLOW_USER_SIGNUPS=withToken`). With Authentik (`kind = "authentik"`),
+invitation links lead to a sign-up link for the uses the invitation has
+left (Pocket ID needs `ALLOW_USER_SIGNUPS=withToken`). That link goes
+when its invitation is deleted or used up; deleting an invitation while
+Pocket ID can't be reached is refused, so no link outlives it. With Authentik (`kind = "authentik"`),
 set it to an Authentik token of intent **API Token** (not an app
 password), for a user allowed only to **view users**.
 

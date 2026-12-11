@@ -99,6 +99,10 @@ type Host interface {
 	// used up, or when the provider has no such links (people then sign up
 	// as it lets them).
 	SignUpLink(ctx context.Context, previous string, uses int, until time.Time) (link, id string, err error)
+	// DropSignUpLink deletes the link with that ID at the identity
+	// provider, its invitation deleted or used up: nobody signs up with it
+	// any more. Nothing to do without one.
+	DropSignUpLink(ctx context.Context, id string) error
 	// DB is the feature's own database: its tables, and nothing else. The
 	// core's data is reached through the host, never directly.
 	DB() *sql.DB

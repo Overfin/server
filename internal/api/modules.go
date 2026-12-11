@@ -40,9 +40,16 @@ type Mount struct {
 	Peers []Mount
 	// SiteURL is the site's address, when known.
 	SiteURL string
-	// SignUp is feature.Host's SignUpLink; nil when the identity provider
-	// has no sign-up links.
-	SignUp func(ctx context.Context, previous string, uses int, until time.Time) (link, id string, err error)
+	// SignUps are feature.Host's sign-up links; nil when the identity
+	// provider has none.
+	SignUps SignUps
+}
+
+// SignUps are an identity provider's sign-up links, for invitations: see
+// feature.Host's SignUpLink and DropSignUpLink.
+type SignUps interface {
+	Link(ctx context.Context, previous string, uses int, until time.Time) (link, id string, err error)
+	Drop(ctx context.Context, id string) error
 }
 
 func (m Mount) Name() string { return m.Module.Info().Name }
@@ -70,10 +77,17 @@ func (h *host) Demo() bool { return h.mount.Library.Sessions != nil && h.mount.L
 var errNoRoutes = errors.New("routes are registered in Setup only")
 
 func (h *host) SignUpLink(ctx context.Context, previous string, uses int, until time.Time) (string, string, error) {
-	if h.mount.SignUp == nil {
+	if h.mount.SignUps == nil {
 		return "", "", nil
 	}
-	return h.mount.SignUp(ctx, previous, uses, until)
+	return h.mount.SignUps.Link(ctx, previous, uses, until)
+}
+
+func (h *host) DropSignUpLink(ctx context.Context, id string) error {
+	if h.mount.SignUps == nil || id == "" {
+		return nil
+	}
+	return h.mount.SignUps.Drop(ctx, id)
 }
 
 func (h *host) Templates(ctx context.Context) ([]feature.AccountTemplate, error) {

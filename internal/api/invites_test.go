@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -135,7 +137,9 @@ func TestInviteSignUpLinks(t *testing.T) {
 	}
 	var tmpl string
 	panel := http.NewServeMux()
-	srv, _ := newServerWith(t, options{modules: []feature.Feature{invites.Feature{}}, template: &tmpl, admin: panel, signUp: signUp})
+	var dropped []string
+	links := &fakeSignUps{link: signUp, drop: func(_ context.Context, id string) error { dropped = append(dropped, id); return nil }}
+	srv, _ := newServerWith(t, options{modules: []feature.Feature{invites.Feature{}}, template: &tmpl, admin: panel, signUps: links})
 	admin := func(method, path string, body any) map[string]any {
 		b, _ := json.Marshal(body)
 		rec := httptest.NewRecorder()
@@ -146,7 +150,9 @@ func TestInviteSignUpLinks(t *testing.T) {
 	}
 	it := admin("POST", "/templates", map[string]any{"name": "Family", "accountTemplate": tmpl,
 		"accessDays": 0, "validDays": 10, "maxUses": 3})
-	full, _ := admin("POST", "/invites", map[string]any{"template": it["id"], "label": "Them"})["link"].(string)
+	made := admin("POST", "/invites", map[string]any{"template": it["id"], "label": "Them"})
+	full, _ := made["link"].(string)
+	inv, _ := made["invite"].(map[string]any)["id"].(string)
 	link := strings.TrimPrefix(full, "https://media.example.org")
 	open := func() string {
 		_, page := openInvitation(t, srv, link)
@@ -166,6 +172,39 @@ func TestInviteSignUpLinks(t *testing.T) {
 	if fmt.Sprint(calls) != fmt.Sprint(want) {
 		t.Errorf("calls %v, want %v", calls, want)
 	}
+
+	// Deleted, its link at the provider goes first; the provider refusing,
+	// the invitation stays.
+	links.fail = true
+	rec := httptest.NewRecorder()
+	panel.ServeHTTP(rec, httptest.NewRequest("DELETE", "/admin/api/modules/invites/invites/"+inv, nil))
+	if rec.Code < 400 {
+		t.Errorf("deleted while its link couldn't be: %d", rec.Code)
+	}
+	links.fail = false
+	rec = httptest.NewRecorder()
+	panel.ServeHTTP(rec, httptest.NewRequest("DELETE", "/admin/api/modules/invites/invites/"+inv, nil))
+	if rec.Code != http.StatusNoContent || fmt.Sprint(dropped) != "[t1]" {
+		t.Errorf("deleting: %d, dropped %v", rec.Code, dropped)
+	}
+}
+
+// fakeSignUps are an identity provider's sign-up links, for tests.
+type fakeSignUps struct {
+	link func(ctx context.Context, previous string, uses int, until time.Time) (string, string, error)
+	drop func(ctx context.Context, id string) error
+	fail bool
+}
+
+func (f *fakeSignUps) Link(ctx context.Context, previous string, uses int, until time.Time) (string, string, error) {
+	return f.link(ctx, previous, uses, until)
+}
+
+func (f *fakeSignUps) Drop(ctx context.Context, id string) error {
+	if f.fail {
+		return errors.New("the provider is out of reach")
+	}
+	return f.drop(ctx, id)
 }
 
 // With accounts only by invitation, the site's admins still get theirs.
@@ -274,4 +313,65 @@ func TestInviteOfADeletedTemplate(t *testing.T) {
 	if b, _ := io.ReadAll(got.Body); got.StatusCode != 403 || !strings.Contains(string(b), "invitation-required") {
 		t.Errorf("an account from it: %d %s", got.StatusCode, b)
 	}
+}
+
+// An invitation's last use deletes its sign-up link at the identity
+// provider: the link would still make accounts there.
+func TestInviteUsedUpDropsItsLink(t *testing.T) {
+	var mu sync.Mutex
+	var dropped []string
+	links := &fakeSignUps{
+		link: func(context.Context, string, int, time.Time) (string, string, error) {
+			return "https://auth.example.org/st/tok1", "t1", nil
+		},
+		drop: func(_ context.Context, id string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			dropped = append(dropped, id)
+			return nil
+		}}
+	var tmpl string
+	panel := http.NewServeMux()
+	srv, _ := newServerWith(t, options{modules: []feature.Feature{invites.Feature{}}, template: &tmpl, admin: panel, signUps: links})
+	admin := func(method, path string, body any) map[string]any {
+		b, _ := json.Marshal(body)
+		rec := httptest.NewRecorder()
+		panel.ServeHTTP(rec, httptest.NewRequest(method, "/admin/api/modules/invites"+path, bytes.NewReader(b)))
+		var out map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+	it := admin("POST", "/templates", map[string]any{"name": "One", "accountTemplate": tmpl, "accessDays": 0, "validDays": 10, "maxUses": 1})
+	full, _ := admin("POST", "/invites", map[string]any{"template": it["id"], "label": "Bob"})["link"].(string)
+	res, _ := openInvitation(t, srv, strings.TrimPrefix(full, "https://media.example.org"))
+	var cookie *http.Cookie
+	for _, c := range res.Cookies() {
+		if c.Name == "__Host-overfin-invite" {
+			cookie = c
+		}
+	}
+	if cookie == nil {
+		t.Fatal("no invitation cookie")
+	}
+	req, _ := http.NewRequest("POST", srv.URL+"/api/v1/me", strings.NewReader("{}"))
+	req.Header.Set("Remote-User", "bob")
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(cookie)
+	r, err := client(srv, "bob").Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.StatusCode != 201 {
+		t.Fatalf("with the invitation: %d", r.StatusCode)
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		mu.Lock()
+		got := fmt.Sprint(dropped)
+		mu.Unlock()
+		if got == "[t1]" {
+			return
+		}
+	}
+	t.Errorf("the used-up invitation's link wasn't deleted: %v", dropped)
 }

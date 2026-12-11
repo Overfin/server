@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +43,7 @@ import (
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/ratings"
 	"github.com/overfin/server/internal/routes"
+	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/server"
 	"github.com/overfin/server/internal/site"
 	"github.com/overfin/server/internal/store"
@@ -281,7 +283,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	for _, m := range modules {
 		info := m.Info()
 		mounts = append(mounts, api.Mount{Module: m, Library: lib, DB: sh.moduleDBs[info.Name], Logger: logger, Admin: b.admin,
-			Settings: cfg.Modules[info.Name], SiteURL: siteURL(cfg), SignUp: signUp(cfg)})
+			Settings: cfg.Modules[info.Name], SiteURL: siteURL(cfg), SignUps: signUps(cfg, sh.keys)})
 		b.tabs = append(b.tabs, admin.Tab{Name: info.Name, Description: info.Description, UI: info.AdminUI})
 	}
 	for i := range mounts {
@@ -1092,11 +1094,15 @@ func restartOnly(old, new *config.Config) []string {
 	return changed
 }
 
-// signUp makes invitations' sign-up links at Pocket ID, whose accounts join
-// the group the site requires; nil with other providers.
-func signUp(cfg *config.Config) func(ctx context.Context, previous string, uses int, until time.Time) (string, string, error) {
+// signUps makes invitations' sign-up links at Pocket ID, whose accounts
+// join the group the site requires; nil with other providers.
+func signUps(cfg *config.Config, k *keys.Keys) api.SignUps {
 	cn := cfg.Connector
 	if cn.Kind != "pocketid" || !cfg.OIDC.Enabled() {
+		return nil
+	}
+	box, err := seal.New(k.TokenEncryption)
+	if err != nil {
 		return nil
 	}
 	p := &connector.PocketID{BaseURL: cn.URL, Key: cfg.Secrets.ConnectorToken, HTTP: oidc.NewClient(cn.Dial)}
@@ -1104,28 +1110,87 @@ func signUp(cfg *config.Config) func(ctx context.Context, previous string, uses 
 	if g := cfg.Identity.RequiredGroup; g != "" {
 		groups = append(groups, g)
 	}
-	// Pocket ID's issuer is its public address, where people go.
-	link := func(t connector.SignupToken) string {
-		return strings.TrimSuffix(cfg.OIDC.Issuer, "/") + "/st/" + url.PathEscape(t.Token)
+	return &pocketSignUps{p: p, box: box, groups: groups, issuer: strings.TrimSuffix(cfg.OIDC.Issuer, "/")}
+}
+
+// pocketSignUps are invitations' sign-up tokens at Pocket ID. Pocket ID 3
+// keeps only a token's hash, so the link's ID given to the invitation
+// holds the token itself, sealed with this server's key: "s1.<its ID>.
+// <the token, sealed>" (a bare ID is from before, its token read back from
+// Pocket ID, as Pocket ID 2 lists them).
+type pocketSignUps struct {
+	p      *connector.PocketID
+	box    *seal.Box
+	groups []string
+	issuer string
+}
+
+// signUpContext binds a sealed token to its ID.
+func signUpContext(id string) string { return "pocket id sign-up token " + id }
+
+// keyed is the link's ID for a token.
+func (s *pocketSignUps) keyed(t connector.SignupToken) string {
+	return "s1." + t.ID + "." + base64.RawURLEncoding.EncodeToString(s.box.Seal([]byte(t.Token), signUpContext(t.ID)))
+}
+
+// unkeyed is a link's ID's token ID and token ("" when it doesn't hold it).
+func (s *pocketSignUps) unkeyed(key string) (id, token string) {
+	rest, ok := strings.CutPrefix(key, "s1.")
+	if !ok {
+		return key, ""
 	}
-	return func(ctx context.Context, previous string, uses int, until time.Time) (string, string, error) {
-		if previous != "" {
-			t, err := p.FindSignupToken(ctx, previous)
-			switch {
-			case err == nil && t.UsedUp:
-				return "", t.ID, nil
-			case err == nil:
-				return link(t), t.ID, nil
-			case !errors.Is(err, connector.ErrNotFound):
+	id, sealed, _ := strings.Cut(rest, ".")
+	b, err := base64.RawURLEncoding.DecodeString(sealed)
+	if err != nil {
+		return id, ""
+	}
+	plain, err := s.box.Open(b, signUpContext(id))
+	if err != nil {
+		return id, ""
+	}
+	return id, string(plain)
+}
+
+// link is where people use a token: Pocket ID's issuer is its public
+// address.
+func (s *pocketSignUps) link(token string) string { return s.issuer + "/st/" + url.PathEscape(token) }
+
+// Link gives the previous token's link while it works, else a new one's.
+// One whose token can't be told any more is deleted for the new one.
+func (s *pocketSignUps) Link(ctx context.Context, previous string, uses int, until time.Time) (string, string, error) {
+	if previous != "" {
+		id, token := s.unkeyed(previous)
+		t, err := s.p.FindSignupToken(ctx, id)
+		switch {
+		case err == nil && t.UsedUp:
+			return "", previous, nil
+		case err == nil && token != "":
+			return s.link(token), previous, nil
+		case err == nil && t.Token != "":
+			// An ID from before, Pocket ID 2 listing its token: kept now.
+			return s.link(t.Token), s.keyed(t), nil
+		case err == nil:
+			if err := s.p.DeleteSignupToken(ctx, id); err != nil {
 				return "", "", err
 			}
-		}
-		t, err := p.NewSignupToken(ctx, uses, time.Until(until), groups)
-		if err != nil {
+		case !errors.Is(err, connector.ErrNotFound):
 			return "", "", err
 		}
-		return link(t), t.ID, nil
 	}
+	t, err := s.p.NewSignupToken(ctx, uses, time.Until(until), s.groups)
+	if err != nil {
+		return "", "", err
+	}
+	return s.link(t.Token), s.keyed(t), nil
+}
+
+// Drop deletes a token: its invitation was deleted or used up.
+func (s *pocketSignUps) Drop(ctx context.Context, key string) error {
+	id, _ := s.unkeyed(key)
+	if id == "" {
+		return nil
+	}
+	return s.p.DeleteSignupToken(ctx, id)
 }
 
 // Mail is the SMTP server's settings in effect, whether it has a password,

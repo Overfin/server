@@ -261,17 +261,27 @@ func (p *PocketID) ensureGroup(ctx context.Context, name string) error {
 }
 
 // groupID is the ID of the group of that name; empty when there's none.
+// The search finds names holding it: page after page, so that more than a
+// page of near names can't hide it (and a second group be made).
 func (p *PocketID) groupID(ctx context.Context, name string) (string, error) {
-	var res struct {
-		Data []struct{ ID, Name string } `json:"data"`
-	}
-	q := url.Values{"search": {name}, "pagination[limit]": {"100"}}
-	if err := p.do(ctx, http.MethodGet, "/api/user-groups?"+q.Encode(), nil, &res); err != nil {
-		return "", fmt.Errorf("listing groups: %w", err)
-	}
-	for _, g := range res.Data {
-		if g.Name == name {
-			return g.ID, nil
+	for page := 1; page <= 100; page++ {
+		var res struct {
+			Data       []struct{ ID, Name string } `json:"data"`
+			Pagination struct {
+				TotalPages int `json:"totalPages"`
+			} `json:"pagination"`
+		}
+		q := url.Values{"search": {name}, "pagination[page]": {strconv.Itoa(page)}, "pagination[limit]": {"100"}}
+		if err := p.do(ctx, http.MethodGet, "/api/user-groups?"+q.Encode(), nil, &res); err != nil {
+			return "", fmt.Errorf("listing groups: %w", err)
+		}
+		for _, g := range res.Data {
+			if g.Name == name {
+				return g.ID, nil
+			}
+		}
+		if page >= res.Pagination.TotalPages || len(res.Data) == 0 {
+			break
 		}
 	}
 	return "", nil
@@ -279,6 +289,8 @@ func (p *PocketID) groupID(ctx context.Context, name string) (string, error) {
 
 // SignupToken is a sign-up token in Pocket ID, used at its /st/<Token>.
 type SignupToken struct {
+	// Token is given when the token is made; Pocket ID 3 and later keep
+	// only its hash, and list it without (empty).
 	ID, Token string
 	// UsedUp: as many people signed up with it as it allows.
 	UsedUp bool
@@ -316,13 +328,15 @@ func (p *PocketID) NewSignupToken(ctx context.Context, uses int, ttl time.Durati
 }
 
 // FindSignupToken returns the sign-up token with that ID, or ErrNotFound
-// when Pocket ID no longer has it (expired, or deleted).
+// when Pocket ID no longer has it (deleted, or expired: one it still
+// lists past its time is skipped).
 func (p *PocketID) FindSignupToken(ctx context.Context, id string) (SignupToken, error) {
 	for page := 1; page <= 100; page++ {
 		var res struct {
 			Data []struct {
 				ID         string `json:"id"`
 				Token      string `json:"token"`
+				ExpiresAt  string `json:"expiresAt"`
 				UsageLimit int    `json:"usageLimit"`
 				UsageCount int    `json:"usageCount"`
 			} `json:"data"`
@@ -336,6 +350,10 @@ func (p *PocketID) FindSignupToken(ctx context.Context, id string) (SignupToken,
 		}
 		for _, t := range res.Data {
 			if t.ID == id {
+				// A time it doesn't write as RFC 3339 says nothing.
+				if at, err := time.Parse(time.RFC3339Nano, t.ExpiresAt); err == nil && !at.After(time.Now()) {
+					return SignupToken{}, ErrNotFound
+				}
 				return SignupToken{ID: t.ID, Token: t.Token, UsedUp: t.UsageCount >= t.UsageLimit}, nil
 			}
 		}
@@ -344,6 +362,16 @@ func (p *PocketID) FindSignupToken(ctx context.Context, id string) (SignupToken,
 		}
 	}
 	return SignupToken{}, ErrNotFound
+}
+
+// DeleteSignupToken deletes a sign-up token: nobody signs up with it any
+// more. One Pocket ID no longer has is gone already.
+func (p *PocketID) DeleteSignupToken(ctx context.Context, id string) error {
+	err := p.do(ctx, http.MethodDelete, "/api/signup-tokens/"+url.PathEscape(id), nil, nil)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("deleting a sign-up token: %w", err)
+	}
+	return nil
 }
 
 // Signups is Pocket ID's sign-up setting: "disabled", "withToken" or
