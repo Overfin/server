@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/msfp-io/msfp-go/wire"
+
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/streak"
 )
 
 type swapDB struct {
@@ -66,7 +68,7 @@ func TestReplacedFileNotMarked(t *testing.T) {
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	f := &file{fp: oldFP, path: p, item: "i", kind: "movie", versions: []store.Version{{ItemID: "i", SourceID: "i"}}}
 	u := units([]*file{f})[0]
-	n, err := k.run(context.Background(), libs, u, "")
+	n, err := k.run(context.Background(), libs, u, "", &streak.Pass{Suspects: &k.suspects})
 	if err != nil || n != 0 || oldFP == newFP || len(db.put) != 0 || len(db.failed) != 0 {
 		t.Errorf("run: %d %v; kept %v, failed %v", n, err, db.put, db.failed)
 	}

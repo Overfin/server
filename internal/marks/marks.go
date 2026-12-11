@@ -16,6 +16,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -33,10 +34,12 @@ import (
 	"github.com/C0PT3R/reelmark"
 	"github.com/msfp-io/msfp-go/describe"
 	"github.com/msfp-io/msfp-go/wire"
+
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/previews"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/streak"
 )
 
 // Keeper keeps the marks: a pass now, then every Every, or when woken (a
@@ -68,6 +71,8 @@ type Keeper struct {
 	Every    time.Duration
 	Logger   *slog.Logger
 	now      func() time.Time
+	// suspects are the files that failed once (streak).
+	suspects streak.Suspects
 }
 
 // retryFailed is how long a file reelmark couldn't read waits.
@@ -238,7 +243,22 @@ func (k *Keeper) pass(ctx context.Context) error {
 	if len(queue) == 0 {
 		return nil
 	}
+	suspected := func(u unit) bool {
+		for fp := range u.targets {
+			if k.suspects.Has(fp) {
+				return true
+			}
+		}
+		return false
+	}
 	slices.SortStableFunc(queue, func(a, b unit) int {
+		// A unit with a file that failed once is tried after the rest.
+		if sa, sb := suspected(a), suspected(b); sa != sb {
+			if sb {
+				return -1
+			}
+			return 1
+		}
 		if a.added != b.added {
 			if a.added {
 				return -1
@@ -260,11 +280,16 @@ func (k *Keeper) pass(ctx context.Context) error {
 		gpu = k.GPU(ctx)
 	}
 	marked := 0
+	failures := streak.Pass{Suspects: &k.suspects}
 	for _, u := range queue {
 		if on, err := k.On(ctx); err != nil || !on {
 			return err
 		}
-		n, err := k.runWhenIdle(ctx, libs, u, gpu)
+		n, err := k.runWhenIdle(ctx, libs, u, gpu, &failures)
+		if errors.Is(err, errStopped) {
+			k.Logger.Warn("marks: several files in a row couldn't be read: the pass stops, tried again at the next")
+			break
+		}
 		if err != nil {
 			return err
 		}
@@ -278,6 +303,9 @@ func (k *Keeper) pass(ctx context.Context) error {
 	}
 	return nil
 }
+
+// errStopped: a run reached streak.Limit failures in a row.
+var errStopped = errors.New("marks: failures in a row")
 
 // spread puts each file's kept marks on its versions that lack them (a
 // version that arrived with a file already marked).
@@ -414,7 +442,7 @@ func detected(basis string, version int) string {
 // runWhenIdle runs a unit while nothing is being converted: a conversion
 // starting stops it, and it starts again once none is (what reelmark
 // read so far is in its cache). It says how many files it marked.
-func (k *Keeper) runWhenIdle(ctx context.Context, libs files.Libraries, u unit, gpu string) (int, error) {
+func (k *Keeper) runWhenIdle(ctx context.Context, libs files.Libraries, u unit, gpu string, failures *streak.Pass) (int, error) {
 	for {
 		for k.Busy != nil && k.Busy() {
 			select {
@@ -441,7 +469,7 @@ func (k *Keeper) runWhenIdle(ctx context.Context, libs files.Libraries, u unit, 
 				}
 			}
 		}()
-		n, err := k.run(runCtx, libs, u, gpu)
+		n, err := k.run(runCtx, libs, u, gpu, failures)
 		cancel()
 		<-stopped
 		if ctx.Err() != nil {
@@ -458,7 +486,9 @@ func (k *Keeper) runWhenIdle(ctx context.Context, libs files.Libraries, u unit, 
 // run reads a unit with reelmark and keeps what it found of its targets.
 // Each file is opened through the libraries' checks and handed to
 // reelmark as the file Overfin holds open, never a path to resolve again.
-func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu string) (int, error) {
+// A file that couldn't be read is noted in failures; errStopped when
+// they stop the pass.
+func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu string, failures *streak.Pass) (int, error) {
 	paths := make([]string, len(u.compare))
 	fps := map[string]string{} // reelmark's path → fingerprint
 	for i, f := range u.compare {
@@ -512,6 +542,7 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 	}
 	marked := 0
 	at := k.clock()
+	stopped := false
 	for _, r := range results {
 		fp := fps[r.Path]
 		if !u.targets[fp] {
@@ -524,16 +555,28 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 			}
 		}
 		if r.Err != nil {
-			k.Logger.Warn("marks: a file couldn't be read; tried again in a week", "item", f.item, "err", r.Err)
-			if err := k.DB.MarksFailed(ctx, fp, u.basis, at); err != nil {
-				return marked, err
+			// Recorded at its second failure, in a later pass: three in
+			// a row are the machine's, likelier than the files'.
+			record, stop := failures.Failed(fp)
+			if record {
+				k.Logger.Warn("marks: a file couldn't be read again; tried again in a week", "item", f.item, "err", r.Err)
+				if err := k.DB.MarksFailed(ctx, fp, u.basis, at); err != nil {
+					return marked, err
+				}
+				continue
 			}
+			k.Logger.Warn("marks: a file couldn't be read; tried again at the next pass", "item", f.item, "err", r.Err)
+			stopped = stopped || stop
 			continue
 		}
 		if err := k.DB.PutFileMarks(ctx, fp, u.basis, segments(r.Segments), f.versions, at); err != nil {
 			return marked, err
 		}
 		marked++
+		failures.Went(fp)
+	}
+	if stopped {
+		return marked, errStopped
 	}
 	return marked, nil
 }
