@@ -154,8 +154,25 @@ func filesToIDs(ctx context.Context, tx *sql.Tx, series string, season int) erro
 }
 
 // showFiles says where a series' chosen order puts its files: where their
-// episodes are in it; a series on TMDB's own, nothing: their numbers.
+// episodes are in it; a series on TMDB's own, nothing: their numbers. An
+// episode a file is that the chosen order leaves out is listed at the end
+// of the chosen season holding its own season's number (left_out), in
+// its own order's; none when the chosen order has no such season.
 func showFiles(ctx context.Context, tx *sql.Tx, series string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_episodes WHERE series = ? AND left_out = 1`, series); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_episodes (series, season, episode, name, overview, tmdb_id, left_out)
+		SELECT ?1, o.season, (SELECT coalesce(max(c.episode), 0) FROM catalog_episodes c WHERE c.series = ?1 AND c.season = o.season)
+				+ row_number() OVER (PARTITION BY o.season ORDER BY o.episode), '', '', o.tmdb_id, 1
+			FROM own_episodes o
+			WHERE o.series = ?1 AND EXISTS (SELECT 1 FROM series_orders WHERE series = ?1)
+				AND EXISTS (SELECT 1 FROM catalog_seasons cs WHERE cs.series = ?1 AND cs.season = o.season)
+				AND NOT EXISTS (SELECT 1 FROM catalog_episodes c WHERE c.series = ?1 AND c.tmdb_id = o.tmdb_id)
+				AND EXISTS (SELECT 1 FROM catalog_items i WHERE i.kind = 'episode' AND i.season_number = o.season AND i.episode_number = o.episode
+					AND i.series_id IN (SELECT id FROM catalog_items WHERE kind = 'series' AND tmdb = ?1))`, series); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `UPDATE catalog_items SET
 			shown_season = CASE WHEN EXISTS (SELECT 1 FROM series_orders WHERE series = ?1) THEN (SELECT e.season FROM own_episodes o
 				JOIN catalog_episodes e ON e.series = o.series AND e.tmdb_id = o.tmdb_id
