@@ -193,7 +193,8 @@ Overfin's maintainer defines its product vision, architecture, security model an
 
 ## License
 
-[MIT](LICENSE). overfin-web, which the official build bundles, includes
+Copyright © 2026 The Overfin contributors. Licensed under the [GNU Affero General Public License, version 3](LICENSE) only (AGPL-3.0-only).
+overfin-web, which the official build bundles, includes
 [hls.js](https://github.com/video-dev/hls.js), unmodified, under the Apache License 2.0.
 Each country's languages, and their countries' names, come from
 [Unicode CLDR](https://cldr.unicode.org) 49.0.0, under the

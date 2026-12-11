@@ -74,7 +74,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
           # Overfin's licence and jellyfin-ffmpeg's, not only this repository's.
           labels: |
-            org.opencontainers.image.licenses=MIT AND GPL-3.0-only
+            org.opencontainers.image.licenses=AGPL-3.0-only AND GPL-3.0-only
             org.opencontainers.image.description=Overfin's backend, with jellyfin-ffmpeg (github.com/jellyfin/jellyfin-ffmpeg)
 
       - id: backend-build

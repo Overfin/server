@@ -3,8 +3,8 @@ info:
   title: Overfin apps API
   version: 1.0.0-draft
   license:
-    name: MIT
-    identifier: MIT
+    name: GNU Affero General Public License v3.0 only
+    identifier: AGPL-3.0-only
   description: |
     What an Overfin server shares with other apps the operator chooses
     (a storage manager, say): totals and values per title, never anything

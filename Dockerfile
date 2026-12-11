@@ -20,7 +20,7 @@ RUN mkdir /data /local /pairing
 # distroless/static: no shell, no package manager, runs as a non-root user.
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 LABEL org.opencontainers.image.source="https://github.com/Overfin/server" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="Overfin's gateway: the only part of Overfin the internet reaches"
 COPY --from=build /overfin-gateway /overfin-gateway
 # 65532 is the distroless "nonroot" user the container runs as. Its folder:

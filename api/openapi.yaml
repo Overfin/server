@@ -3,8 +3,8 @@ info:
   title: Overfin API
   version: 1.0.0-draft
   license:
-    name: MIT
-    identifier: MIT
+    name: GNU Affero General Public License v3.0 only
+    identifier: AGPL-3.0-only
   description: |
     Overfin serves your own media library through a secure gateway. Websites
     and apps use this API; they never reach Overfin's backend directly. See SECURITY.md and THREAT_MODEL.md for the rules behind it.

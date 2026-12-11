@@ -34,7 +34,7 @@ RUN apt-get update \
  && apt-get autoremove --yes \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 LABEL org.opencontainers.image.source="https://github.com/Overfin/server" \
-      org.opencontainers.image.licenses="MIT AND GPL-3.0-only" \
+      org.opencontainers.image.licenses="AGPL-3.0-only AND GPL-3.0-only" \
       org.opencontainers.image.description="Overfin's backend, with jellyfin-ffmpeg (github.com/jellyfin/jellyfin-ffmpeg)"
 COPY --from=build /overfin-backend /overfin-backend
 # Overfin's data and its secret key (apart, so a copy of the data never

@@ -3,7 +3,7 @@
 Overfin is a platform: this Go server, which reads and converts the
 media itself with ffmpeg (TMDB, with the operator's own token, needed for now) and
 Overfin's own apps (overfin-web first, its own repository). The server holds everything that matters (people, rules,
-limits); apps, official or not, use only its public API. MIT, public.
+limits); apps, official or not, use only its public API. AGPL-3.0-only, public.
 
 ## Non-negotiable
 - Follow every rule in SECURITY.md. Never add a passthrough or catch-all route;

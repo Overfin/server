@@ -2,7 +2,7 @@
   "name": "overfin-panel",
   "private": true,
   "description": "Overfin's control panel and setup, built into internal/admin/dist",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=22"
