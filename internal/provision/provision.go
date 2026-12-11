@@ -327,35 +327,30 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 	// nobody's sign-up.
 	p.shared().copying.Lock()
 	defer p.shared().copying.Unlock()
-	p.shared().mu.Lock()
-	defer p.shared().mu.Unlock()
 	now = time.Now() // as CopyInto does
 	// Again under the lock, as CopyInto does.
 	if !p.shared().attempts.allow(id.Subject, now) {
 		return nil, nil, ErrRateLimited
 	}
-
+	// A new account's checks under the accounts' lock, then the old server
+	// asked without it: that can take minutes, and other people's sign-ups
+	// don't wait for it.
+	if err := p.copyGates(ctx, id, hooks, now); err != nil {
+		return nil, nil, err
+	}
+	got, err := p.fetch(ctx, from, username, password, history, id.Subject, now)
+	p.shared().mu.Lock()
+	defer p.shared().mu.Unlock()
+	if err != nil {
+		p.shared().limiter.giveBack()
+		return nil, nil, err
+	}
+	// Someone may have made it meanwhile (signing in elsewhere).
 	if _, _, err := p.Find(ctx, id); !errors.Is(err, ErrNoAccount) {
+		p.shared().limiter.giveBack()
 		if err == nil {
 			return nil, nil, ErrAccountExists
 		}
-		return nil, nil, err
-	}
-	if !p.shared().limiter.allow(now) {
-		return nil, nil, ErrRateLimited
-	}
-	// Features have their say first (an invitation, say), before the old
-	// server is even asked.
-	// Refused, or the old server said no: no account made, none counted
-	// (wrong passwords have their own limit, attempts).
-	if err := hooks.before(ctx); err != nil {
-		p.shared().limiter.giveBack()
-		return nil, nil, err
-	}
-
-	got, err := p.fetch(ctx, from, username, password, history, id.Subject, now)
-	if err != nil {
-		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
 
@@ -389,6 +384,31 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		p.Created(acct)
 	}
 	return acct, owner, err
+}
+
+// copyGates is what CopyIn checks before asking the old server, under the
+// accounts' lock: no account yet, the new accounts' rate, the features'
+// say (an invitation). The rate's token is taken: CopyIn gives it back
+// if no account comes of it.
+func (p *Provisioner) copyGates(ctx context.Context, id identity.Identity, hooks *Hooks, now time.Time) error {
+	p.shared().mu.Lock()
+	defer p.shared().mu.Unlock()
+	if _, _, err := p.Find(ctx, id); !errors.Is(err, ErrNoAccount) {
+		if err == nil {
+			return ErrAccountExists
+		}
+		return err
+	}
+	if !p.shared().limiter.allow(now) {
+		return ErrRateLimited
+	}
+	// Features have their say first (an invitation, say), before the old
+	// server is even asked. Refused: none counted.
+	if err := hooks.before(ctx); err != nil {
+		p.shared().limiter.giveBack()
+		return err
+	}
+	return nil
 }
 
 func (p *Provisioner) existing(ctx context.Context, subject string) (*store.Account, *store.Profile, error) {
