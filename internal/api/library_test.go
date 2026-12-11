@@ -797,20 +797,22 @@ type testForgetter struct {
 	dbs     map[string]*sql.DB
 }
 
-func (f testForgetter) ForgetProfiles(ctx context.Context, ids []string) {
+func (f testForgetter) ForgetProfiles(ctx context.Context, ids []string, _ []string) []string {
 	for _, m := range f.modules {
 		if mf, ok := m.(feature.Forgetter); ok {
 			mf.ForgetProfiles(ctx, f.dbs[m.Info().Name], ids)
 		}
 	}
+	return nil
 }
 
-func (f testForgetter) ForgetAccount(ctx context.Context, id string) {
+func (f testForgetter) ForgetAccount(ctx context.Context, id string, _ []string) []string {
 	for _, m := range f.modules {
 		if mf, ok := m.(feature.Forgetter); ok {
 			mf.ForgetAccount(ctx, f.dbs[m.Info().Name], id)
 		}
 	}
+	return nil
 }
 
 // otherServer is the Jellyfin server a site replaces, for migration: its

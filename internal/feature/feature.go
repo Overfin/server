@@ -159,7 +159,9 @@ type Backend interface {
 // accounts: when the core deletes some, it tells every feature that has
 // them, and the feature deletes what it holds about
 // them (or, for what must stay counted, cuts the link). db is the feature's
-// own database. An error is logged; the deletion itself goes on.
+// own database. An error is logged and the feature told again by the
+// hourly housekeeping until it succeeds, so each must be safe to repeat;
+// the deletion itself goes on.
 type Forgetter interface {
 	ForgetProfiles(ctx context.Context, db *sql.DB, profileIDs []string) error
 	ForgetAccount(ctx context.Context, db *sql.DB, accountID string) error

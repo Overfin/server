@@ -7,8 +7,14 @@ import (
 
 type ctxForgetter struct{ profiles, account error }
 
-func (f *ctxForgetter) ForgetProfiles(ctx context.Context, _ []string) { f.profiles = ctx.Err() }
-func (f *ctxForgetter) ForgetAccount(ctx context.Context, _ string)    { f.account = ctx.Err() }
+func (f *ctxForgetter) ForgetProfiles(ctx context.Context, _, _ []string) []string {
+	f.profiles = ctx.Err()
+	return nil
+}
+func (f *ctxForgetter) ForgetAccount(ctx context.Context, _ string, _ []string) []string {
+	f.account = ctx.Err()
+	return nil
+}
 
 // The core's deletion committed, the request ending (its client gone)
 // doesn't stop the modules forgetting what they hold.

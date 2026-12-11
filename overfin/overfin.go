@@ -1040,6 +1040,10 @@ func purgeExpired(ctx context.Context, db *store.Store, logger *slog.Logger) {
 		if _, err := db.DeleteExpiredLogins(ctx); err != nil && ctx.Err() == nil {
 			logger.Error("purging expired logins failed", "err", err)
 		}
+		// Modules that failed to forget a deletion are told again.
+		if _, err := db.RetryForgets(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("telling modules again of deletions failed", "err", err)
+		}
 		if err := db.TrimRevokedLogins(ctx); err != nil && ctx.Err() == nil {
 			logger.Error("purging old revocations failed", "err", err)
 		}
