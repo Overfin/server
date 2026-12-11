@@ -147,22 +147,64 @@ func TestCreateGivesTemplate(t *testing.T) {
 	}
 }
 
-// A creation whose hook fails because the visitor left (its context
-// cancelled) is still undone: no account stays without what the hook
-// was to set (an invitation's limits, its end of access).
+// A visitor who leaves while their account is made leaves nothing of it:
+// no account without what its plan was to set (an invitation's limits,
+// its end of access).
 func TestUndoAfterTheVisitorLeft(t *testing.T) {
 	p := setup(t, "")
 	id := identity.Identity{Subject: "guest"}
 	ctx, cancel := context.WithCancel(context.Background())
-	hooks := &Hooks{After: func(ctx context.Context, acct *store.Account, _ *store.Profile) error {
-		cancel()
-		return p.Store.SetAccountExpiry(ctx, acct.ID, time.Now().Add(24*time.Hour))
-	}}
+	hooks := &Hooks{
+		Plan: func() store.AccountPlan { return store.AccountPlan{Expires: time.Now().Add(24 * time.Hour)} },
+		After: func(context.Context, *store.Account, *store.Profile) error {
+			cancel()
+			return nil
+		}}
 	if _, _, err := p.Ensure(ctx, id, hooks); err == nil {
 		t.Fatal("no error")
 	}
 	if acct, _, err := p.Find(context.Background(), id); err == nil {
 		t.Errorf("account %s stayed", acct.ID)
+	}
+}
+
+// An account is made whole or not at all: nothing of it shows before its
+// plan and the modules' say are written, and a module refusing it last
+// leaves nothing, with its plan.
+func TestAccountMadeWhole(t *testing.T) {
+	ctx := context.Background()
+	p := setup(t, "")
+	tpl, err := p.Store.CreateTemplate(ctx, "Guests", 1, 1, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(48 * time.Hour).Truncate(time.Second)
+	refuse := true
+	hooks := &Hooks{
+		Plan: func() store.AccountPlan { return store.AccountPlan{Template: tpl.ID, Expires: until, Label: "guest"} },
+		After: func(ctx context.Context, acct *store.Account, _ *store.Profile) error {
+			if _, err := p.Store.AccountBySubject(ctx, "guest"); !errors.Is(err, store.ErrNotFound) {
+				t.Errorf("the account showed before it was whole: %v", err)
+			}
+			if refuse {
+				return errors.New("invitation ran out")
+			}
+			return nil
+		}}
+	id := identity.Identity{Subject: "guest"}
+	if _, _, err := p.Create(ctx, id, hooks); err == nil {
+		t.Fatal("refused, yet made")
+	}
+	if _, err := p.Store.AccountBySubject(ctx, "guest"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("refused account stayed: %v", err)
+	}
+	refuse = false
+	acct, _, err := p.Create(ctx, id, hooks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acct.Template.ID != tpl.ID || acct.Label != "guest" || !acct.Expires.Equal(until) {
+		t.Errorf("plan: template %s, label %q, expires %v", acct.Template.ID, acct.Label, acct.Expires)
 	}
 }
 

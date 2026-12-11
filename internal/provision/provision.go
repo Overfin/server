@@ -109,11 +109,14 @@ func (p *Provisioner) Find(ctx context.Context, id identity.Identity) (*store.Ac
 	return acct, prof, nil
 }
 
-// Hooks give modules a say in creating an account. Both run under the
+// Hooks give modules a say in creating an account. All run under the
 // creation lock. Before runs when nothing is created yet; an error refuses.
-// After runs once the account exists; an error undoes it.
+// Plan, after Before, shapes the account. After runs once the account's
+// rows are written, before they're committed (store.NewAccount's
+// Writing); an error leaves nothing of it.
 type Hooks struct {
 	Before func(ctx context.Context) error
+	Plan   func() store.AccountPlan
 	After  func(ctx context.Context, acct *store.Account, owner *store.Profile) error
 }
 
@@ -124,11 +127,16 @@ func (h *Hooks) before(ctx context.Context) error {
 	return h.Before(ctx)
 }
 
-func (h *Hooks) after(ctx context.Context, acct *store.Account, owner *store.Profile) error {
-	if h == nil || h.After == nil {
-		return nil
+// account is the new account the hooks shape, for subject.
+func (h *Hooks) account(subject string) store.NewAccount {
+	n := store.NewAccount{Subject: subject, Owner: store.NewOwner{Name: OwnerProfileName}}
+	if h != nil && h.Plan != nil {
+		n.Plan = h.Plan()
 	}
-	return h.After(ctx, acct, owner)
+	if h != nil {
+		n.Writing = h.After
+	}
+	return n
 }
 
 // Ensure returns the account for id, creating a fresh one on the first
@@ -170,20 +178,12 @@ func (p *Provisioner) Create(ctx context.Context, id identity.Identity, hooks *H
 		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
-	acct, owner, err := p.create(ctx, id.Subject)
-	if err != nil {
+	if err := p.create(ctx, hooks.account(id.Subject)); err != nil {
 		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
-	if err := hooks.after(ctx, acct, owner); err != nil {
-		// Undone: the account goes; the person behind it stays.
-		if derr := p.Store.UndoAccount(context.WithoutCancel(ctx), acct.ID); derr != nil {
-			p.Logger.Error("undoing an account failed", "account", p.logID(acct.ID), "err", derr)
-		}
-		return nil, nil, err
-	}
 	// Read back whole: its template, which an invitation may have chosen.
-	acct, owner, err = p.Find(ctx, id)
+	acct, owner, err := p.Find(ctx, id)
 	if err == nil && p.Created != nil {
 		p.Created(acct)
 	}
@@ -357,33 +357,20 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		return nil, nil, err
 	}
 
-	acct, owner, err := p.create(ctx, id.Subject)
-	if err != nil {
+	n := hooks.account(id.Subject)
+	n.Copy = &store.CopiedHistory{Server: got.server, User: got.user, States: got.states}
+	if err := p.create(ctx, n); err != nil {
 		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
-	err = p.Store.RecordCopy(ctx, got.server, got.user, acct.ID)
 	states, skipped := got.states, got.skipped
-	if err == nil {
-		err = p.Store.MergePersonal(ctx, owner.ID, states)
-	}
-	if err == nil {
-		err = hooks.after(ctx, acct, owner)
-	}
-	if err != nil {
-		// Undone: the account and what was copied go; the person stays.
-		if derr := p.Store.UndoAccount(context.WithoutCancel(ctx), acct.ID); derr != nil {
-			p.Logger.Error("undoing an account failed", "account", p.logID(acct.ID), "err", derr)
-		}
-		return nil, nil, err
-	}
 	p.shared().attempts.reset(id.Subject)
 	p.shared().attempts.reset(oldUser(username))
 	p.Logger.Info("account made with a copied history", "user", p.logID(id.Subject),
 		"titles", len(states), "left out", skipped)
 	// Read back whole, as Create does (an invitation's template), and
 	// told like any account made: its "joined" notice.
-	acct, owner, err = p.Find(ctx, id)
+	acct, owner, err := p.Find(ctx, id)
 	if err == nil && p.Created != nil {
 		p.Created(acct)
 	}
@@ -436,14 +423,13 @@ func (p *Provisioner) existing(ctx context.Context, subject string) (*store.Acco
 	return acct, profiles[0], nil
 }
 
-// create makes a new account.
-func (p *Provisioner) create(ctx context.Context, subject string) (*store.Account, *store.Profile, error) {
-	acct, prof, err := p.Store.CreateAccount(ctx, subject, store.NewOwner{Name: OwnerProfileName})
-	if err != nil {
-		return nil, nil, err
+// create makes a new account, all of it at once (store.MakeAccount).
+func (p *Provisioner) create(ctx context.Context, n store.NewAccount) error {
+	if _, _, err := p.Store.MakeAccount(ctx, n); err != nil {
+		return err
 	}
-	p.Logger.Info("account provisioned", "user", p.logID(subject))
-	return acct, prof, nil
+	p.Logger.Info("account provisioned", "user", p.logID(n.Subject))
+	return nil
 }
 
 // AddProfile creates another profile in an account. A kids profile's

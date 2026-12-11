@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -134,6 +135,25 @@ func (s *Store) showOrderedFiles(ctx context.Context) error {
 // way two copies of one title add up: watched if either is, the furthest
 // position, the most plays, the latest play, a favorite if either is.
 func (s *Store) MergePersonal(ctx context.Context, profileID string, states []Personal) error {
+	states, err := s.ownKeys(ctx, states)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := mergePersonal(ctx, tx, profileID, states); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ownKeys names what's brought in by the keys kept here: a key TMDB
+// replaced by the new one, an episode by its own key.
+func (s *Store) ownKeys(ctx context.Context, states []Personal) ([]Personal, error) {
+	states = slices.Clone(states)
 	for i := range states {
 		states[i].Title = s.CurrentKey(ctx, states[i].Title)
 	}
@@ -142,16 +162,16 @@ func (s *Store) MergePersonal(ctx context.Context, profileID string, states []Pe
 		if r, ok := ParseTitleKey(p.Title); ok && r.Kind == "episode" {
 			key, err := s.ownEpisodeKey(ctx, r)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			states[i].Title = key
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return states, nil
+}
+
+// mergePersonal merges states, already under the keys kept here, in tx.
+func mergePersonal(ctx context.Context, tx *sql.Tx, profileID string, states []Personal) error {
 	// Plays brought in are real plays (played_at).
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
 		played, play_count, last_played_at, played_at, favorite, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -179,7 +199,7 @@ func (s *Store) MergePersonal(ctx context.Context, profileID string, states []Pe
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // PersonalStates returns what a profile did with these titles, by title
@@ -550,7 +570,19 @@ func keepCopies(ctx context.Context, tx *sql.Tx, accountID string) error {
 // RecordCopy notes that a user of another Jellyfin server had their
 // history copied into account.
 func (s *Store) RecordCopy(ctx context.Context, serverID, userID, account string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO history_copies (server_id, user_id, account_id, copied_at)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := recordCopy(ctx, tx, serverID, userID, account); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func recordCopy(ctx context.Context, tx *sql.Tx, serverID, userID, account string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO history_copies (server_id, user_id, account_id, copied_at)
 		VALUES (?, ?, ?, ?)`, serverID, userID, account, time.Now().Unix())
 	return err
 }

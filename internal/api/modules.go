@@ -338,15 +338,16 @@ func creationHooks(r *http.Request, mounts []Mount, prov *provision.Provisioner)
 			}
 			return nil
 		},
-		After: func(ctx context.Context, acct *store.Account, owner *store.Profile) error {
+		// The first plan given shapes the account.
+		Plan: func() store.AccountPlan {
 			for _, s := range said {
 				if s.plan != nil {
-					if err := applyPlan(ctx, prov.Store, acct.ID, s.plan); err != nil {
-						return err
-					}
-					break
+					return store.AccountPlan{Template: s.plan.Template, Expires: s.plan.Expires, Label: s.plan.Label}
 				}
 			}
+			return store.AccountPlan{}
+		},
+		After: func(ctx context.Context, acct *store.Account, owner *store.Profile) error {
 			for _, s := range said {
 				if err := s.gate.AccountCreated(ctx, &host{mount: s.mount}, r, acct.ID, s.plan); err != nil {
 					return err
@@ -355,25 +356,4 @@ func creationHooks(r *http.Request, mounts []Mount, prov *provision.Provisioner)
 			return nil
 		},
 	}
-}
-
-// applyPlan shapes a new account: its template, when its access ends, and
-// its label.
-func applyPlan(ctx context.Context, db *store.Store, accountID string, plan *feature.AccountPlan) error {
-	if plan.Template != "" {
-		if err := db.SetAccountTemplate(ctx, accountID, plan.Template); err != nil {
-			return fmt.Errorf("plan: template %q: %w", plan.Template, err)
-		}
-	}
-	if !plan.Expires.IsZero() {
-		if err := db.SetAccountExpiry(ctx, accountID, plan.Expires); err != nil {
-			return err
-		}
-	}
-	if plan.Label != "" {
-		if err := db.SetAccountLabel(ctx, accountID, plan.Label); err != nil {
-			return err
-		}
-	}
-	return nil
 }

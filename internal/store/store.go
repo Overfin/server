@@ -366,10 +366,54 @@ type NewOwner struct {
 // CreateAccount creates an account and its owner profile together: an
 // account never exists without its owner.
 func (s *Store) CreateAccount(ctx context.Context, subject string, owner NewOwner) (*Account, *Profile, error) {
+	return s.MakeAccount(ctx, NewAccount{Subject: subject, Owner: owner})
+}
+
+// AccountPlan shapes a new account; zero fields leave the defaults.
+type AccountPlan struct {
+	// Template is the account template's ID; empty for Default.
+	Template string
+	// Expires is when its access ends; zero for never.
+	Expires time.Time
+	Label   string
+}
+
+// CopiedHistory is a history read from another server, for a new account's
+// owner.
+type CopiedHistory struct {
+	Server, User string
+	States       []Personal
+}
+
+// NewAccount is all MakeAccount writes.
+type NewAccount struct {
+	Subject string
+	Owner   NewOwner
+	Plan    AccountPlan
+	// Copy, when not nil, is recorded as copied into the account and
+	// merged into its owner profile.
+	Copy *CopiedHistory
+	// Writing runs once the account's rows are written, before they're
+	// committed: an error leaves nothing of it. It mustn't write through
+	// this store, whose one writer the transaction holds.
+	Writing func(ctx context.Context, acct *Account, owner *Profile) error
+}
+
+// MakeAccount makes an account with its owner profile, its plan and a
+// history copied for it, in one transaction: a crash or a failure leaves
+// either all of it or none.
+func (s *Store) MakeAccount(ctx context.Context, n NewAccount) (*Account, *Profile, error) {
 	now := s.now().UTC()
-	acct := &Account{ID: ids.New(ids.Account), Subject: subject, Created: now}
+	acct := &Account{ID: ids.New(ids.Account), Subject: n.Subject, Created: now}
 	prof := &Profile{
-		ID: ids.New(ids.Profile), AccountID: acct.ID, Name: owner.Name, Kind: "standard", Owner: true,
+		ID: ids.New(ids.Profile), AccountID: acct.ID, Name: n.Owner.Name, Kind: "standard", Owner: true,
+	}
+	var copied []Personal
+	if n.Copy != nil {
+		var err error
+		if copied, err = s.ownKeys(ctx, n.Copy.States); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -380,16 +424,54 @@ func (s *Store) CreateAccount(ctx context.Context, subject string, owner NewOwne
 
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO accounts (id, subject, created_at) VALUES (?, ?, ?)`,
-		acct.ID, subject, now.Unix()); err != nil {
+		acct.ID, n.Subject, now.Unix()); err != nil {
 		return nil, nil, fmt.Errorf("store: creating account: %w", err)
 	}
 	if err := insertProfile(ctx, tx, prof, now); err != nil {
 		return nil, nil, err
 	}
+	if err := planAccount(ctx, tx, acct.ID, n.Plan); err != nil {
+		return nil, nil, err
+	}
+	if n.Copy != nil {
+		if err := recordCopy(ctx, tx, n.Copy.Server, n.Copy.User, acct.ID); err != nil {
+			return nil, nil, err
+		}
+		if err := mergePersonal(ctx, tx, prof.ID, copied); err != nil {
+			return nil, nil, err
+		}
+	}
+	if n.Writing != nil {
+		if err := n.Writing(ctx, acct, prof); err != nil {
+			return nil, nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, nil, err
 	}
 	return acct, prof, nil
+}
+
+// planAccount writes a new account's plan.
+func planAccount(ctx context.Context, tx *sql.Tx, accountID string, plan AccountPlan) error {
+	if plan.Template != "" && plan.Template != DefaultTemplate {
+		res, err := tx.ExecContext(ctx, `UPDATE accounts SET template_id = ?
+			WHERE id = ? AND EXISTS (SELECT 1 FROM account_templates WHERE id = ?)`, plan.Template, accountID, plan.Template)
+		if err := oneRow(res, err); err != nil {
+			return fmt.Errorf("plan: template %q: %w", plan.Template, err)
+		}
+	}
+	if !plan.Expires.IsZero() {
+		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET expires_at = ? WHERE id = ?`, plan.Expires.Unix(), accountID); err != nil {
+			return err
+		}
+	}
+	if plan.Label != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET label = ? WHERE id = ?`, plan.Label, accountID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func insertProfile(ctx context.Context, tx *sql.Tx, p *Profile, now time.Time) error {
@@ -1256,17 +1338,6 @@ func (s *Store) ForgetSealed(ctx context.Context) (pins, logins, peers int64, er
 // DeleteAccount deletes an account and everything the database holds about
 // it: profiles, sessions, PINs (by cascade), and the logins of its identity.
 func (s *Store) DeleteAccount(ctx context.Context, accountID string) error {
-	return s.deleteAccount(ctx, accountID, false)
-}
-
-// UndoAccount deletes an account just made whose making failed, as
-// DeleteAccount does, but keeps the person behind it: with managed
-// sign-in, their email, password and logins stay, to try again.
-func (s *Store) UndoAccount(ctx context.Context, accountID string) error {
-	return s.deleteAccount(ctx, accountID, true)
-}
-
-func (s *Store) deleteAccount(ctx context.Context, accountID string, keepPerson bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1299,31 +1370,28 @@ func (s *Store) deleteAccount(ctx context.Context, accountID string, keepPerson 
 	// With managed sign-in, the person's email and password go too; never
 	// the last admin's (ErrLastAdmin: the server would start on its setup
 	// again), checked in the same statement, as DeleteUser does.
-	if !keepPerson {
-		res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE subject = ?
-			AND (admin = 0 OR (SELECT count(*) FROM users WHERE admin = 1) > 1)`, subject)
-		if err != nil {
+	res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE subject = ?
+		AND (admin = 0 OR (SELECT count(*) FROM users WHERE admin = 1) > 1)`, subject)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		var last bool
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) > 0 FROM users WHERE subject = ? AND admin = 1`, subject).Scan(&last); err != nil {
 			return err
 		}
-		if n, err := res.RowsAffected(); err != nil {
-			return err
-		} else if n == 0 {
-			var last bool
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) > 0 FROM users WHERE subject = ? AND admin = 1`, subject).Scan(&last); err != nil {
-				return err
-			}
-			if last {
-				return ErrLastAdmin
-			}
+		if last {
+			return ErrLastAdmin
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM logins WHERE subject = ?`, subject); err != nil {
-			return err
-		}
-		// Its history copies outlive it (rule 87); an account undone,
-		// never made, had none to keep.
-		if err := keepCopies(ctx, tx, accountID); err != nil {
-			return err
-		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM logins WHERE subject = ?`, subject); err != nil {
+		return err
+	}
+	// Its history copies outlive it (rule 87).
+	if err := keepCopies(ctx, tx, accountID); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM accounts WHERE id = ?`, accountID); err != nil {
 		return err
