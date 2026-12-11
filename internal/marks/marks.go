@@ -510,10 +510,19 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 	}
 	var stats unitStats
 	began := time.Now()
+	// A picture read that failed (its ffmpeg) leaves every recap it may
+	// have shown unfound: the unit's markings aren't finished.
+	var picturesFailed error
 	a := reelmark.Analyser{
 		Reader: reelmark.Reader{Tools: reelmark.Tools{FFmpeg: k.FFmpeg, FFprobe: k.FFprobe, GPU: gpu}, CacheDir: filepath.Join(k.CacheDir, "reelmark"),
 			Measure: stats.add},
-		Pictures: func(path string) []reelmark.Picture { return k.pictures(ctx, path, fps[path]) },
+		Pictures: func(path string) []reelmark.Picture {
+			p, err := k.pictures(ctx, path, fps[path])
+			if err != nil && picturesFailed == nil {
+				picturesFailed = err
+			}
+			return p
+		},
 		// Its key frames' darkness, measured when its previews were made.
 		Dark: func(path string) []reelmark.Frame {
 			if k.Previews == nil {
@@ -555,6 +564,9 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 			if c.fp == fp {
 				f = c
 			}
+		}
+		if r.Err == nil && picturesFailed != nil {
+			r.Err = fmt.Errorf("marks: recap pictures: %w", picturesFailed)
 		}
 		if r.Err != nil {
 			// Recorded at its second failure, in a later pass: three in
@@ -601,11 +613,11 @@ func segments(in []reelmark.Segment) []wire.CopySegment {
 // previews' thumbnails when Overfin made them, hashed; else small
 // pictures Overfin makes of its own (key frames, one every 10 s), kept by
 // fingerprint. nil when neither can be had.
-func (k *Keeper) pictures(ctx context.Context, path, fp string) []reelmark.Picture {
+func (k *Keeper) pictures(ctx context.Context, path, fp string) ([]reelmark.Picture, error) {
 	if k.Previews != nil && fp != "" {
 		if set, ok := k.Previews.Get(fp); ok {
 			if p := fromSheets(k.Previews, fp, set); p != nil {
-				return p
+				return p, nil
 			}
 		}
 	}
@@ -669,9 +681,9 @@ func ownArguments(file *os.File) []string {
 // ffmpeg decodes its key frames, one every 10 s, shrunk to 9 × 8 grey,
 // at the lowest priority; each is hashed as reelmark hashes, and the
 // hashes kept by fingerprint.
-func (k *Keeper) ownPictures(ctx context.Context, path, fp string) []reelmark.Picture {
+func (k *Keeper) ownPictures(ctx context.Context, path, fp string) ([]reelmark.Picture, error) {
 	if fp == "" || !files.FingerprintForm.MatchString(fp) {
-		return nil
+		return nil, nil
 	}
 	dir := filepath.Join(k.CacheDir, "pictures")
 	name := filepath.Join(dir, fp+".txt")
@@ -682,12 +694,12 @@ func (k *Keeper) ownPictures(ctx context.Context, path, fp string) []reelmark.Pi
 		// playlist can't make ffmpeg read another (as the previews).
 		file, err := os.Open(path)
 		if err != nil {
-			return nil
+			return nil, err
 		}
 		defer file.Close()
 		args := ownArguments(file)
 		if args == nil {
-			return nil
+			return nil, nil // not a type ffmpeg reads here: no pictures, for good
 		}
 		cmd := exec.CommandContext(ctx, k.FFmpeg, args...)
 		cmd.ExtraFiles = []*os.File{file}
@@ -695,11 +707,11 @@ func (k *Keeper) ownPictures(ctx context.Context, path, fp string) []reelmark.Pi
 		cmd.Stdout = &out
 		cmd.WaitDelay = 2 * time.Second
 		if err := cmd.Start(); err != nil {
-			return nil
+			return nil, err
 		}
 		syscall.Setpriority(syscall.PRIO_PROCESS, cmd.Process.Pid, 19)
 		if err := cmd.Wait(); err != nil {
-			return nil
+			return nil, err
 		}
 		var sb strings.Builder
 		raw := out.Bytes()
@@ -724,7 +736,7 @@ func (k *Keeper) ownPictures(ctx context.Context, path, fp string) []reelmark.Pi
 			pics = append(pics, reelmark.Picture{AtMs: int64(i) * ownInterval, Hash: h})
 		}
 	}
-	return pics
+	return pics, nil
 }
 
 // hashGrey is reelmark's difference hash (HashPicture) of a 9 × 8 grey
