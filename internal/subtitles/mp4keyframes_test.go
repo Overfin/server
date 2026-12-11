@@ -167,3 +167,18 @@ func TestMP4KeyframesOverflow(t *testing.T) {
 		t.Errorf("read: %v", got)
 	}
 }
+
+// A keyframe whose decode time passes int64's (samples 2^32-1 ticks apart,
+// one at sample 2^32-1) makes the file's keyframes unreadable: it isn't
+// left out quietly, the others kept as if they were all.
+func TestMP4KeyframesPastInt64(t *testing.T) {
+	full := func(kind string, parts ...[]byte) []byte { return box(kind, append([][]byte{u32s(0)}, parts...)...) }
+	trak := box("trak", box("mdia",
+		full("mdhd", u32s(0, 0, 1000, 0xFFFFFFFF)),
+		full("hdlr", u32s(0), []byte("vide"), make([]byte, 12)),
+		box("minf", box("stbl", full("stts", u32s(1, 0xFFFFFFFF, 0xFFFFFFFF)), full("stss", u32s(3, 1, 2, 0xFFFFFFFF))))))
+	f := bytes.Join([][]byte{box("ftyp", []byte("isom"), u32s(512)), box("moov", full("mvhd", u32s(0, 0, 1000, 0xFFFFFFFF)), trak)}, nil)
+	if got, err := Keyframes(context.Background(), bytes.NewReader(f), int64(len(f))); err == nil {
+		t.Errorf("read: %v", got)
+	}
+}
