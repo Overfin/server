@@ -74,6 +74,9 @@ type Stream struct {
 	// earliestTicks is the earliest position it was at: its start, or a
 	// report before it.
 	earliestTicks int64
+	// counted: a playback it replaced counted the title watched already
+	// (Inherit), so it doesn't again.
+	counted bool
 	// reported: a progress report came; before one, it is at its start.
 	reported bool
 	paused   bool
@@ -161,6 +164,8 @@ type Ended struct {
 	Reason string // "taken-over", "expired", "stopped", "replaced" or "ended-by-admin"
 	By     string // for "taken-over": the device that took over
 	at     time.Time
+	// stream is the playback, as it ended.
+	stream *Stream
 }
 
 // Snapshot is a stream's activity at one moment.
@@ -170,6 +175,8 @@ type Snapshot struct {
 	// EarliestTicks is the earliest position the playback was at, its
 	// start included.
 	EarliestTicks int64
+	// Counted: a playback it replaced counted its title watched already.
+	Counted bool
 }
 
 // Tickets is the registry of playbacks.
@@ -614,20 +621,44 @@ func (t *Tickets) progress(s *Stream, positionTicks int64, paused bool, now time
 	s.earliestTicks = min(s.earliestTicks, positionTicks)
 }
 
-// Inherit makes s, which replaced the ended from, start where from did,
-// unless from ended at or past belowTicks (its title's watched mark): the
-// two count as one playback, watched once. A renewal (renewed) starts
-// where the buffer ends, ahead of the viewer: until its first report, it
-// is where from was, and ended or replaced before one, it ends there.
+// Inherit makes s, which replaced the ended from (of the same title,
+// another version maybe: positions are times in both), start where from
+// did, unless from ended at or past belowTicks (its own watched mark): the
+// two count as one playback, watched once. From counted itself watched (or
+// one it replaced did), s doesn't again: another version's mark may fall
+// later. A renewal (renewed) starts where the buffer ends, ahead of the
+// viewer: until its first report, it is where from was, and ended or
+// replaced before one, it ends there.
 func (t *Tickets) Inherit(s, from *Stream, belowTicks int64, renewed bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	s.counted = s.counted || from.counted
 	if from.positionTicks < belowTicks {
 		s.earliestTicks = min(s.earliestTicks, from.earliestTicks)
 		if renewed && !s.reported {
 			s.positionTicks = from.positionTicks
 		}
+	} else if from.earliestTicks < belowTicks {
+		s.counted = true
 	}
+}
+
+// Lapsed is the playback id of profileID's that the server ended by time
+// (idle, or paused too long), lately, or that is over by time and not
+// ended yet; nil for any other. A renewal of it starts from where it was.
+func (t *Tickets) Lapsed(id, profileID string, now time.Time) *Stream {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if s, ok := t.byID[id]; ok {
+		if s.ProfileID == profileID && t.expired(s, now) {
+			return s
+		}
+		return nil
+	}
+	if e, ok := t.ended[id+"/"+profileID]; ok && e.Reason == "expired" && now.Sub(e.at) < endedFor {
+		return e.stream
+	}
+	return nil
 }
 
 // Current reports whether s is still live, not ended.
@@ -641,7 +672,7 @@ func (t *Tickets) Current(s *Stream) bool {
 func (t *Tickets) Snapshot(s *Stream) Snapshot {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return Snapshot{PositionTicks: s.positionTicks, Paused: s.paused, EarliestTicks: s.earliestTicks}
+	return Snapshot{PositionTicks: s.positionTicks, Paused: s.paused, EarliestTicks: s.earliestTicks, Counted: s.counted}
 }
 
 // Remove ends a playback and remembers why. It returns false if the
@@ -670,7 +701,7 @@ func (t *Tickets) remove(s *Stream, reason, by string, now time.Time) bool {
 			o.takenBy, o.takeover = nil, false
 		}
 	}
-	t.ended[s.ID+"/"+s.ProfileID] = Ended{Reason: reason, By: by, at: now}
+	t.ended[s.ID+"/"+s.ProfileID] = Ended{Reason: reason, By: by, at: now, stream: s}
 	for k, e := range t.ended {
 		if now.Sub(e.at) >= endedFor {
 			delete(t.ended, k)

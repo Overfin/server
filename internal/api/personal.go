@@ -49,7 +49,9 @@ func (pb Playback) record(ctx context.Context, s *playback.Stream, positionMs in
 		if !ending {
 			return
 		}
-		if pb.Tickets.Snapshot(s).EarliestTicks/10_000 >= watched {
+		// Past the mark from its start, or counted already by a playback
+		// it replaced (another version's mark falling earlier).
+		if snap := pb.Tickets.Snapshot(s); snap.EarliestTicks/10_000 >= watched || snap.Counted {
 			return
 		}
 		finished = true
