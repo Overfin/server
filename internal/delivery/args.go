@@ -124,13 +124,12 @@ func outWidth(v *wire.VideoStream, h int) int {
 	return (sw * h / sh) &^ 1
 }
 
-// hdr says whether the copy's picture is HDR (PQ or HLG).
+// hdr says whether the copy's picture is HDR (PQ, HLG or Dolby Vision).
 func hdr(v *wire.VideoStream) bool {
-	if v == nil || v.Colour == nil || v.Colour.Transfer == nil {
-		return false
-	}
-	t := *v.Colour.Transfer
-	return t == wire.TransferPQ || t == wire.TransferHLG
+	// As the plan judges it (wire's HighDynamicRange): Dolby Vision too,
+	// whose profile 5 carries no transfer tag. Taken for SDR, its picture
+	// came out purple and green.
+	return v != nil && v.HighDynamicRange()
 }
 
 // ffmpegArgs are ffmpeg's arguments for a job, on hw: closed values only,
