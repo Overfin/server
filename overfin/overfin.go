@@ -985,9 +985,6 @@ func newShared(cfg *config.Config, db *store.Store, moduleDBs map[string]*sql.DB
 			}
 			return nil
 		}}
-	if cn := cfg.Connector; cn.Enabled() {
-		sh.directory = &connector.Cache{Directory: connector.New(cn.Kind, cn.URL, cfg.Secrets.ConnectorToken, oidc.NewClient(cn.Dial))}
-	}
 	return sh, nil
 }
 

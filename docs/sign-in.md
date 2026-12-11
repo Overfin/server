@@ -32,16 +32,16 @@ With a required group, let your provider send an ID token with the groups
 claim on refresh too: Overfin takes a claim that's missing to mean no
 groups, and without an ID token logins end within 12 hours.
 
-For real names in the control panel, add a `[connector]`. With Pocket ID
-(`kind = "pocketid"`, `url = "https://auth.example.org"`), set
-`OVERFIN_CONNECTOR_TOKEN` to its `STATIC_API_KEY`: Overfin then also sets
-up its own login client and the groups named in the settings there, and
+With Pocket ID, add a `[connector]` (`kind = "pocketid"`,
+`url = "https://auth.example.org"`) and set `OVERFIN_CONNECTOR_TOKEN` to
+its `STATIC_API_KEY`: Overfin then sets up its own login client and the groups named in the settings there, and
 invitation links lead to a sign-up link for the uses the invitation has
 left (Pocket ID needs `ALLOW_USER_SIGNUPS=withToken`). That link goes
 when its invitation is deleted or used up; deleting an invitation while
-Pocket ID can't be reached is refused, so no link outlives it. With Authentik (`kind = "authentik"`),
-set it to an Authentik token of intent **API Token** (not an app
-password), for a user allowed only to **view users**.
+Pocket ID can't be reached is refused, so no link outlives it. Authentik's `[connector]`
+(`kind = "authentik"`) serves only the import below: set the token to an
+Authentik token of intent **API Token** (not an app password), for a user
+allowed only to **view users**.
 
 **Leaving your identity provider for Overfin's own sign-in?** While it's
 still configured (with its `[connector]`), run

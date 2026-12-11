@@ -148,8 +148,7 @@ type Panel struct {
 	Store      *store.Store
 	// Provisioner is the one in effect now: the features change live.
 	Provisioner func() *provision.Provisioner
-	// Directory, when set, tells who the people behind accounts are. It
-	// keeps what it read briefly (connector.Cache).
+	// Directory, when set, tells who the people behind accounts are.
 	Directory connector.Directory
 	// Modules, when set, lists the switched-on modules for their tabs.
 	Modules Modules

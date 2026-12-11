@@ -243,8 +243,9 @@ type Admin struct {
 	TLSKey  string `toml:"tls_key"`
 }
 
-// Connector reads people from the identity provider's own API, for the
-// control panel: their names, and later invitations. Off unless Kind is set.
+// Connector is the identity provider's own API: Pocket ID's login client,
+// groups and sign-up links, and the people -import-people reads. Off
+// unless Kind is set.
 type Connector struct {
 	// Kind is the provider: "authentik" or "pocketid".
 	Kind string `toml:"kind"`

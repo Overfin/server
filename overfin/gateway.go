@@ -108,9 +108,6 @@ type shared struct {
 	// searches limits searches per account, across reloads.
 	searches *api.AccountLimiter
 	lookups  *api.AccountLimiter
-	// directory is the identity provider's connector, when configured:
-	// who the people behind accounts are, kept briefly in memory.
-	directory *connector.Cache
 	// mail is the SMTP server emails go through, nil for none: the
 	// configuration file's (mailInFile), or the control panel's.
 	mail       atomic.Pointer[mail.Sender]
