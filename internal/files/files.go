@@ -5,8 +5,9 @@
 // path names. A path is never logged or kept: only what a file holds (its
 // fingerprint, its facts) is.
 //
-// Its Cache keeps each version's fingerprint while the file's size and
-// time don't change, for the seek-bar previews and the copies alike.
+// Its Cache keeps each version's fingerprint while the file's size, time,
+// inode and change time don't change, for the seek-bar previews and the
+// copies alike.
 package files
 
 import (
