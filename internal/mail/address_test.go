@@ -12,6 +12,7 @@ func TestCleanAddress(t *testing.T) {
 		"Ann <ann@example.org>":     false,
 		"ann@localhost":             false,
 		"ann@intranet":              false,
+		"a@[127.0.0.1]":             false,
 		"ann":                       false,
 		"a@b.c, d@e.f":              false,
 		"ann@example.org\r\nBcc: x": false,

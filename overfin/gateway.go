@@ -487,7 +487,7 @@ func (g *gateway) SendInvitation(ctx context.Context, to, link string) error {
 		return err
 	}
 	if err := s.SendMessage(ctx, to, msg); err != nil {
-		return admin.Problem("It didn't go through: " + mail.Detail(err))
+		return admin.Problem("It didn't go through: " + mail.Reason(err))
 	}
 	return nil
 }
@@ -500,11 +500,11 @@ func (g *gateway) CanSendMail() bool { return g.sh.mail.Load() != nil }
 func (g *gateway) SendPairingCode(ctx context.Context, to, code, group string, expires time.Time) error {
 	s := g.sh.mail.Load()
 	if s == nil {
-		return problem("Email is off: set it up first.")
+		return admin.Problem("Email is off: set it up first.")
 	}
 	// Only pairing codes go out this way.
 	if !strings.HasPrefix(code, "msfp-pair-0.") || len(code) > 1200 {
-		return problem("That isn't a pairing code.")
+		return admin.Problem("That isn't a pairing code.")
 	}
 	_, lang, _, _ := g.sh.db.Languages(ctx)
 	msg, err := g.sh.emails.Write(ctx, "code", lang, emails.Vars{Code: code, Group: group, Date: expires})
@@ -512,7 +512,7 @@ func (g *gateway) SendPairingCode(ctx context.Context, to, code, group string, e
 		return err
 	}
 	if err := s.SendMessage(ctx, to, msg); err != nil {
-		return problemf("It didn't go through: %s", mail.Detail(err))
+		return admin.Problem("It didn't go through: " + mail.Reason(err))
 	}
 	return nil
 }
@@ -1092,11 +1092,11 @@ func (g *gateway) MailTemplates() ([]admin.MailTemplate, string) {
 // language, with a made-up code.
 func (g *gateway) SendSample(ctx context.Context, name, to string) error {
 	if !slices.Contains(emails.Names, name) {
-		return problem("There's no such email.")
+		return admin.Problem("There's no such email.")
 	}
 	s := g.sh.mail.Load()
 	if s == nil {
-		return problem("Email is off: set it up first.")
+		return admin.Problem("Email is off: set it up first.")
 	}
 	_, lang, _, _ := g.sh.db.Languages(ctx)
 	// A link that leads where the real one would, but works for nobody.
@@ -1116,7 +1116,7 @@ func (g *gateway) SendSample(ctx context.Context, name, to string) error {
 		return err
 	}
 	if err := s.SendMessage(ctx, to, msg); err != nil {
-		return problemf("It didn't go through: %s", mail.Detail(err))
+		return admin.Problem("It didn't go through: " + mail.Reason(err))
 	}
 	return nil
 }
@@ -1130,7 +1130,7 @@ func (g *gateway) SetMail(ctx context.Context, m config.Mail, password, testTo s
 	inFile := g.sh.mailInFile
 	g.mu.Unlock()
 	if inFile {
-		return "", problem("Email is set in Overfin's configuration file: change it there.")
+		return "", admin.Problem("Email is set in Overfin's configuration file: change it there.")
 	}
 	m.Host, m.From, m.Username = strings.TrimSpace(m.Host), strings.TrimSpace(m.From), strings.TrimSpace(m.Username)
 	if m.Host == "" {
@@ -1149,7 +1149,7 @@ func (g *gateway) SetMail(ctx context.Context, m config.Mail, password, testTo s
 		password = old.Password
 	}
 	if m.Username != "" && password == "" {
-		return "", problem("With a username, the SMTP server's password is needed too.")
+		return "", admin.Problem("With a username, the SMTP server's password is needed too.")
 	}
 	s := senderFor(m, password, g.sh.db)
 	_, lang, _, _ := g.sh.db.Languages(ctx)
@@ -1158,7 +1158,7 @@ func (g *gateway) SetMail(ctx context.Context, m config.Mail, password, testTo s
 		return "", err
 	}
 	if err := s.SendMessage(ctx, testTo, msg); err != nil {
-		return "", problemf("A test email to %s didn't go through, so nothing changed: %s", testTo, mail.Detail(err))
+		return "", admin.Problem("A test email to " + testTo + " didn't go through, so nothing changed: " + mail.Reason(err))
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {

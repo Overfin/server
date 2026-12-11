@@ -20,8 +20,8 @@ import (
 )
 
 // A server refusing the username repeats it, as some do: the error's text
-// keeps it out (it reaches the log, where addresses never go, rule 54);
-// Detail has it, for the administrator.
+// keeps it out (it reaches the log, where addresses never go, rule 54,
+// and the control panel).
 func TestAuthRefusalKeepsTheUsernameOut(t *testing.T) {
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test"},
@@ -78,7 +78,7 @@ func TestAuthRefusalKeepsTheUsernameOut(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "bob") || !strings.Contains(err.Error(), "535") {
 		t.Fatalf("error: %v", err)
 	}
-	if d := Detail(err); !strings.Contains(d, "bob@example.org") || !strings.Contains(d, "username or password") {
-		t.Errorf("detail: %q", d)
+	if !strings.Contains(err.Error(), "username or password") {
+		t.Errorf("error: %v", err)
 	}
 }

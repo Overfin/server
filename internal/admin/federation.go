@@ -12,6 +12,7 @@ import (
 
 	"github.com/msfp-io/msfp-go"
 	"github.com/msfp-io/msfp-go/wire"
+
 	ofmail "github.com/overfin/server/internal/mail"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/textclean"
@@ -431,7 +432,10 @@ func (p *Panel) createPairingCode(w http.ResponseWriter, r *http.Request, s *ses
 		}
 		if err := p.CodeMail.SendPairingCode(r.Context(), email, text, group, c.Expires); err != nil {
 			// Said as the invitations' emails say it.
-			j.MailProblem = err.Error()
+			j.MailProblem = "It didn't go through: Overfin's log says why."
+			if plain := Problem(""); errors.As(err, &plain) {
+				j.MailProblem = string(plain)
+			}
 			p.Logger.Warn("a pairing code couldn't be emailed", "code", c.ID, "error", err)
 		} else {
 			j.MailedTo = email
@@ -715,7 +719,12 @@ func (p *Panel) emailCode(w http.ResponseWriter, r *http.Request, s *session) {
 		}
 	}
 	if err := p.CodeMail.SendPairingCode(ctx, email, text, group, expires); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"type": "unreachable", "detail": err.Error()})
+		var plain Problem
+		if !errors.As(err, &plain) {
+			p.fail(w, "emailing an invite", err)
+			return
+		}
+		writeJSON(w, http.StatusBadGateway, map[string]string{"type": "unreachable", "detail": string(plain)})
 		return
 	}
 	p.Logger.Info("an invite was emailed from the control panel", "code", id, "by", s.logID)
