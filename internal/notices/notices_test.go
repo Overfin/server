@@ -246,3 +246,108 @@ func TestJoinedFromInvitation(t *testing.T) {
 		t.Errorf("joined from an invitation: %+v", got)
 	}
 }
+
+// The admins' email and the webhook are recorded apart: with both on and
+// email not set up yet, the webhook gets the notice, and the admins get
+// it once email is, the webhook not again.
+func TestEmailAndWebhookApart(t *testing.T) {
+	ctx := context.Background()
+	n, db, m, h, url := setup(t)
+	var on bool
+	n.Mail = func() Sender {
+		if on {
+			return m
+		}
+		return nil
+	}
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	db.CreateUser(ctx, "admin@example.org", true)
+	acct, _, _ := db.CreateAccount(ctx, "s", store.NewOwner{Name: "Alex"})
+	db.SetAccountExpiry(ctx, acct.ID, now.Add(3*24*time.Hour))
+	db.SetNoticeSettings(ctx, store.NoticeSettings{Expiring: true, Days: 7, Admins: true, Webhook: url})
+	if err := n.Check(ctx, now); err != nil || len(h.got()) != 1 || len(m.all()) != 0 {
+		t.Fatalf("before email: %v, %d posts, %d emails", err, len(h.got()), len(m.all()))
+	}
+	on = true
+	if err := n.Check(ctx, now.Add(time.Hour)); err != nil || len(h.got()) != 1 || len(m.all()) != 1 {
+		t.Errorf("once email is set up: %v, %d posts, %+v", err, len(h.got()), m.all())
+	}
+}
+
+// deletingStore deletes the first account due, as an admin might during
+// a check.
+type deletingStore struct {
+	*store.Store
+}
+
+func (d deletingStore) NoticesDue(ctx context.Context, kind string, from, until time.Time) ([]*store.Account, error) {
+	due, err := d.Store.NoticesDue(ctx, kind, from, until)
+	if err == nil && len(due) > 0 {
+		d.Store.DeleteAccount(ctx, due[0].ID)
+	}
+	return due, err
+}
+
+// failingStore can't read the languages: no notice's words are written.
+type failingStore struct {
+	*store.Store
+	fail *bool
+}
+
+func (f failingStore) Languages(ctx context.Context) ([]string, string, bool, error) {
+	if *f.fail {
+		return nil, "", false, io.ErrUnexpectedEOF
+	}
+	return f.Store.Languages(ctx)
+}
+
+// An account deleted during a check is skipped, the others still noticed;
+// a notice whose words couldn't be written isn't recorded, and goes at
+// the next check.
+func TestCheckSkipsAndRetries(t *testing.T) {
+	ctx := context.Background()
+	n, db, _, h, url := setup(t)
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	for i, name := range []string{"Ann", "Bob"} {
+		a, _, _ := db.CreateAccount(ctx, name, store.NewOwner{Name: name})
+		db.SetAccountExpiry(ctx, a.ID, now.Add(time.Duration(i+1)*24*time.Hour))
+	}
+	db.SetNoticeSettings(ctx, store.NoticeSettings{Expiring: true, Days: 7, Webhook: url})
+	n.Store = deletingStore{db}
+	if err := n.Check(ctx, now); err != nil {
+		t.Fatalf("an account deleted during the check: %v", err)
+	}
+	if posts := h.got(); len(posts) != 2 || posts[1].Account.Name != "Bob" {
+		t.Fatalf("after one deleted: %+v", posts)
+	}
+
+	c, _, _ := db.CreateAccount(ctx, "Cy", store.NewOwner{Name: "Cy"})
+	db.SetAccountExpiry(ctx, c.ID, now.Add(2*24*time.Hour))
+	fail := true
+	n.Store = failingStore{db, &fail}
+	if err := n.Check(ctx, now); err != nil || len(h.got()) != 2 {
+		t.Fatalf("words not written: %v, %d posts", err, len(h.got()))
+	}
+	fail = false
+	if err := n.Check(ctx, now.Add(time.Hour)); err != nil || len(h.got()) != 3 || h.got()[2].Account.Name != "Cy" {
+		t.Errorf("at the next check: %v, %+v", err, h.got())
+	}
+}
+
+// A name's markup shows as written in Slack and Discord: no mention, no
+// masked link.
+func TestWebhookTextEscaped(t *testing.T) {
+	ctx := context.Background()
+	n, db, _, h, url := setup(t)
+	acct, _, _ := db.CreateAccount(ctx, "s", store.NewOwner{Name: "<@U123> [here](https://evil.example)"})
+	db.SetNoticeSettings(ctx, store.NoticeSettings{Joined: true, Days: 7, Webhook: url})
+	n.send(ctx, store.NoticeSettings{Joined: true, Webhook: url}, Event{Kind: "joined", Account: acct}, byHook)
+	posts := h.got()
+	if len(posts) != 1 {
+		t.Fatalf("posts: %+v", posts)
+	}
+	if p := posts[0]; !strings.Contains(p.Text, "&lt;@U123&gt;") || strings.Contains(p.Text, "<@") ||
+		!strings.Contains(p.Content, `\[here\]\(https://evil.example\)`) || p.Account.Name != "<@U123> [here](https://evil.example)" {
+		t.Errorf("text %q, content %q, name %q", p.Text, p.Content, p.Account.Name)
+	}
+}

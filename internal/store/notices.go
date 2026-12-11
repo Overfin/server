@@ -128,9 +128,12 @@ func (s *Store) NoticesDue(ctx context.Context, kind string, from, until time.Ti
 	return out, rows.Err()
 }
 
-// NoticeSent records a notice of kind for the account's end of access.
+// NoticeSent records a notice of kind ("expiring", "expired", their
+// webhook's "expiring-hook" and "expired-hook", "warned") for the
+// account's end of access; nothing for an account deleted meanwhile.
 func (s *Store) NoticeSent(ctx context.Context, accountID, kind string, expires, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO notices_sent (account_id, kind, expires_at, sent_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT DO NOTHING`, accountID, kind, expires.Unix(), at.Unix())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO notices_sent (account_id, kind, expires_at, sent_at)
+		SELECT id, ?, ?, ? FROM accounts WHERE id = ?
+		ON CONFLICT DO NOTHING`, kind, expires.Unix(), at.Unix(), accountID)
 	return err
 }
