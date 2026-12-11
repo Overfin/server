@@ -120,7 +120,7 @@ func (l Library) sourcesOf(ctx context.Context, p *store.Profile, id, language s
 // alone.
 func speaks(audio []string, language string) bool {
 	for _, a := range audio {
-		if a == language || lang.Base(a) == lang.Base(language) {
+		if a == language || lang.Same(a, language) {
 			return true
 		}
 	}
