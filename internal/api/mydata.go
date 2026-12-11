@@ -153,7 +153,10 @@ type exportSessionJSON struct {
 
 // export answers with what Overfin holds about the account (from the owner
 // profile) or about the active profile only (from any other), never
-// secrets (rule 75). The whole account needs the
+// secrets (rule 75). The account's covers the owner profile and its kids
+// profiles whole; of the other standard profiles, only what the owner
+// sees anyway, their limits and preferences: what they do is their own
+// (rules 59, 73). The whole account needs the
 // account holder's fresh login; a profile's own data needs only that
 // profile's PIN, if it has one: the people using other profiles don't know
 // the account's login, and without a PIN the profile is open to anyone at
@@ -222,6 +225,24 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 	names := map[string]string{}
 	for _, p := range profiles {
 		names[p.ID] = p.Name
+		settings := exportProfileJSON{
+			ID: p.ID, Name: p.Name, Kind: p.Kind, Owner: p.Owner, Language: p.Language,
+			AudioLanguage: p.AudioLanguage, SubtitleLanguage: p.SubtitleLanguage,
+			MaxAge: p.MaxAge, Categories: p.Categories, Libraries: p.Libraries, BlockedTags: p.BlockedTags,
+			KidsTitles: p.KidsTitles, Theme: p.Theme, HasPIN: p.HasPIN, CreatedAt: p.Created.Format(time.RFC3339),
+			Titles: []exportTitleJSON{},
+		}
+		wishesOff, err := a.Sessions.Store.WishesOff(ctx, p.ID)
+		if err != nil {
+			a.Logger.Error("reading a profile's wishing for an export failed", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
+		settings.WishesOff = wishesOff // the owner's choice for it
+		if p.ID != c.Profile.ID && p.Kind != "kids" {
+			out.Profiles = append(out.Profiles, settings) // another standard profile's (rule 59)
+			continue
+		}
 		kept, err := a.Sessions.Store.AllPersonal(ctx, p.ID)
 		if err != nil {
 			a.Logger.Error("reading a profile's titles for an export failed", "err", err)
@@ -294,12 +315,6 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 		for k, at := range uninterested {
 			notInterested[k] = at.Format(time.RFC3339)
 		}
-		wishesOff, err := a.Sessions.Store.WishesOff(ctx, p.ID)
-		if err != nil {
-			a.Logger.Error("reading a profile's wishing for an export failed", "err", err)
-			problem.Send(w, problem.Internal, "")
-			return
-		}
 		trackChoices := map[string]exportTracksJSON{}
 		for k, t := range chosen {
 			trackChoices[k] = exportTracksJSON{Audio: t.Audio, Subtitles: t.Subtitles}
@@ -308,14 +323,10 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 		for k, at := range dismissed {
 			hidden[k] = at.Format(time.RFC3339)
 		}
-		out.Profiles = append(out.Profiles, exportProfileJSON{
-			ID: p.ID, Name: p.Name, Kind: p.Kind, Owner: p.Owner, Language: p.Language,
-			AudioLanguage: p.AudioLanguage, SubtitleLanguage: p.SubtitleLanguage, Tracks: trackChoices,
-			MaxAge: p.MaxAge, Categories: p.Categories, Libraries: p.Libraries, BlockedTags: p.BlockedTags,
-			KidsTitles: p.KidsTitles, Theme: p.Theme, HasPIN: p.HasPIN, CreatedAt: p.Created.Format(time.RFC3339),
-			Titles: titles, Modules: mods, OutOfContinue: hidden, NotInterested: notInterested,
-			Wishlist: wishlist, WishesOff: wishesOff, WishesArrived: arrived,
-		})
+		settings.Tracks, settings.Titles, settings.Modules = trackChoices, titles, mods
+		settings.OutOfContinue, settings.NotInterested = hidden, notInterested
+		settings.Wishlist, settings.WishesArrived = wishlist, arrived
+		out.Profiles = append(out.Profiles, settings)
 	}
 	sessions, err := a.Sessions.Store.Sessions(ctx, c.Account.ID)
 	if err != nil {

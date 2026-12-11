@@ -470,8 +470,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     too.
 75. People can download what Overfin holds about them, except secrets
     (tokens, PIN hashes, keys). The owner profile's download covers the
-    account; any other profile's, only itself. A kids profile has no
-    download of its own: it's in the owner's.
+    account, the owner profile and its kids profiles; of the other
+    profiles, only their limits and preferences (rule 73), never what
+    they did (rule 59). Any other profile's covers only itself. A kids
+    profile has no download of its own: it's in the owner's.
 76. overfin-web loads nothing from third parties: no fonts, scripts or
     icons from elsewhere.
 77. Titles are served without file names, tags (TMDB's keywords), or

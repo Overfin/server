@@ -891,8 +891,10 @@ paths:
     post:
       operationId: exportMyData
       summary: Download what Overfin holds about this account or profile
-      description: From the owner profile, it covers the whole account and
-        needs a fresh login. From any other profile, it covers only that
+      description: From the owner profile, it covers the account, the owner
+        profile and the kids profiles, and needs a fresh login; of the other
+        standard profiles, only their limits and preferences, never what they
+        did (their `titles` are empty). From any other profile, it covers only that
         profile's own data, since profiles are private from each other, and
         needs that profile's `pin` if it has one (the people using other
         profiles don't know the account's login). Kids profiles get
