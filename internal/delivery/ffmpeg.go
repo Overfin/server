@@ -168,15 +168,25 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 		return nil, err
 	}
 	var starts []float64
+	// offset is a Matroska file's first keyframe time, when its times
+	// don't start at 0 (cut from a broadcast, say): its index's times are
+	// the file's own, while the player's and ffmpeg's -ss count from the
+	// file's start. Taken off, a restart at the keyframe of 14 s in a file
+	// starting at 10 s no longer began at 22 s.
+	var offset int64
 	if copied {
 		kf, err := m.keyframesOf(ctx, c.Fingerprint, file)
 		if err != nil {
 			file.Close()
 			return nil, err
 		}
+		if j.Demuxer == "matroska" && len(kf) > 0 && kf[0] > 0 {
+			offset = kf[0]
+			j.Offset = float64(offset) / 1000
+		}
 		for _, k := range kf {
-			if k < c.Facts.DurationMs {
-				starts = append(starts, float64(k)/1000)
+			if k-offset < c.Facts.DurationMs {
+				starts = append(starts, float64(k-offset)/1000)
 			}
 		}
 		if len(starts) == 0 {
@@ -225,7 +235,7 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 		d.audioFrom = func(ctx context.Context, from float64) bool {
 			ctx, cancel := context.WithTimeout(ctx, audioWait)
 			defer cancel()
-			ok, err := m.AudioFrom(ctx, file, file.Info.Size(), a.Index, from)
+			ok, err := m.AudioFrom(ctx, file, file.Info.Size(), a.Index, from+float64(offset)/1000) // the file's own times
 			return ok || err != nil
 		}
 	}

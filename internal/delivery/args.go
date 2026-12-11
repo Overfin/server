@@ -77,6 +77,11 @@ type job struct {
 	// past the keyframe, which ffmpeg's seek would land before).
 	StartSeconds float64
 	SeekSeconds  float64
+	// Offset is the file's own time at the film's start (a Matroska
+	// file's first keyframe, when its times don't start at 0): ffmpeg
+	// keeps the file's times (-copyts), so a time compared to its packets'
+	// or frames' adds it. Its -ss counts from the start already.
+	Offset float64
 }
 
 // errArgs is an order Overfin's ffmpeg doesn't make.
@@ -237,7 +242,7 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 			if j.StartSeconds > 0 {
 				// The audio before the start, which the picture's keyframe
 				// brought in, is dropped.
-				a = append(a, "-bsf:a", fmt.Sprintf("noise=drop='lt(pts*tb\\,%.3f)'", j.StartSeconds))
+				a = append(a, "-bsf:a", fmt.Sprintf("noise=drop='lt(pts*tb\\,%.3f)'", j.StartSeconds+j.Offset))
 			}
 		} else {
 			aa, err := audioArgs(au, j.AudioChannels)
@@ -247,7 +252,7 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 			if o.Video != nil && o.Video.Copy && j.StartSeconds > 0 {
 				// The audio before the start, which the picture's keyframe
 				// brought in, is dropped.
-				trim := fmt.Sprintf("atrim=start=%.3f", j.StartSeconds)
+				trim := fmt.Sprintf("atrim=start=%.3f", j.StartSeconds+j.Offset)
 				if i := slices.Index(aa, "-af"); i >= 0 {
 					aa[i+1] = trim + "," + aa[i+1]
 				} else {
