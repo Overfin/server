@@ -135,6 +135,10 @@ func Shape(pr *describe.Probe, f media.VideoFile) (wire.Copy, map[string]int, *s
 	c.Parts = 0
 	if f.Parts > 1 {
 		c.Parts = min(f.Parts, wire.MaxCopyParts)
+		// A stacked film's own subtitle tracks are read from its first
+		// part alone (package subtitles): left out. The files beside it
+		// stay.
+		c.SubtitleTracks = slices.DeleteFunc(c.SubtitleTracks, func(t wire.CopySubtitle) bool { return !t.External })
 	}
 	streams := map[string]int{}
 	byKind := map[string][]describe.Stream{}

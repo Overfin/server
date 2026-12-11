@@ -89,7 +89,8 @@ func TestFFmpegMakerRemuxStartOffset(t *testing.T) {
 func offsetSetup(t *testing.T) (*FFmpegMaker, Order) {
 	t.Helper()
 	m, o := ffmpegSetup(t)
-	in, _ := m.Path(context.Background(), "", "")
+	ins, _ := m.Path(context.Background(), "", "")
+	in := ins[0]
 	gen := exec.Command(m.FFmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=20",
 		"-f", "lavfi", "-i", "sine=frequency=440:duration=20", "-c:v", "libx264", "-g", "50", "-c:a", "aac",
 		"-output_ts_offset", "10", "-y", in)

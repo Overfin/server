@@ -3,6 +3,8 @@ package copies
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -129,6 +131,31 @@ type version struct {
 	place     int
 	size, mod int64
 	added     bool // a new arrival
+	// parts are a stacked film's files after its first (Path), in order.
+	parts []part
+}
+
+// part is one of a stacked film's files after its first: its path, its
+// fingerprint (read at each pass: the fingerprint cache keeps one file a
+// version), its size and time.
+type part struct {
+	path, fingerprint string
+	size, mod         int64
+}
+
+// externals is externals' hash of the version, with a stacked film's
+// other parts: one changed, its copy is shaped again.
+func (v version) externals() string {
+	_, h := externals(v.f)
+	if len(v.parts) == 0 {
+		return h
+	}
+	sum := sha256.New()
+	sum.Write([]byte(h + "\n"))
+	for _, p := range v.parts {
+		sum.Write([]byte(p.fingerprint + "\n"))
+	}
+	return hex.EncodeToString(sum.Sum(nil))[:32]
 }
 
 // pass lists every version, keeps a copy of each (shaped from its kept
@@ -175,6 +202,22 @@ func (k *Keeper) pass(ctx context.Context) error {
 		}
 		v.copyID, v.real = CopyID(k.CopyKey, v.fingerprint), file.Real
 		v.size, v.mod = file.Info.Size(), file.Info.ModTime().Unix()
+		if len(f.PartPaths) > 1 {
+			for _, p := range f.PartPaths[1:] {
+				pf, err := libs.Open(p)
+				if err != nil {
+					seen[key] = true // its copy stays as it is
+					return true
+				}
+				fp, err := files.Fingerprint(pf)
+				v.parts = append(v.parts, part{path: p, fingerprint: fp, size: pf.Info.Size(), mod: pf.Info.ModTime().Unix()})
+				pf.Close()
+				if err != nil {
+					seen[key] = true
+					return true
+				}
+			}
+		}
 		v.added = start.Sub(file.Info.ModTime()) < newFor
 		listed = append(listed, v)
 		return true
@@ -374,11 +417,8 @@ func (k *Keeper) refresh(ctx context.Context, v version, failed map[string]bool)
 	if err != nil {
 		return false, err
 	}
-	_, extHash := externals(v.f)
-	var layout *wire.PreviewLayout
-	if k.Layout != nil {
-		layout, _ = k.Layout(v.fingerprint)
-	}
+	extHash := v.externals()
+	layout := k.layout(v)
 	canProbe := k.Prober != nil && !failed[v.fingerprint]
 	same := ok && old.CopyID == v.copyID && old.Fingerprint == v.fingerprint && old.Position == v.position && old.Place == v.place &&
 		old.Externals == extHash && old.Parts == max(v.f.Parts, 1)
@@ -402,7 +442,9 @@ func (k *Keeper) refresh(ctx context.Context, v version, failed map[string]bool)
 	if found {
 		if pr, err := parseKept(kept.Raw); err == nil {
 			if !same || kept.ProbeVersion >= Version || old.Minimal {
-				if err := k.put(ctx, v, pr, layout, kept.ProbeVersion, time.Time{}); err != nil {
+				if err := k.put(ctx, v, pr, layout, kept.ProbeVersion, time.Time{}); errors.Is(err, errPartsUnread) {
+					return canProbe, nil
+				} else if err != nil {
 					return false, err
 				}
 			}
@@ -448,7 +490,23 @@ func (k *Keeper) minimal(v version, layout *wire.PreviewLayout, extHash string) 
 // probedAt; zero: when it was, as kept) shapes it.
 func (k *Keeper) put(ctx context.Context, v version, pr *describe.Probe, layout *wire.PreviewLayout, probeVersion int, probedAt time.Time) error {
 	facts, streams, languages := Shape(pr, v.f)
-	_, extHash := externals(v.f)
+	extHash := v.externals()
+	if len(v.parts) > 0 {
+		// A stacked film: as long as its parts together, once each is
+		// read and like the first; until then minimal (not played).
+		ms, size, ok, err := k.partsLength(ctx, v, pr)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			if err := k.DB.PutCopy(ctx, k.minimal(v, nil, extHash)); err != nil {
+				return err
+			}
+			return errPartsUnread
+		}
+		facts.DurationMs += ms
+		facts.Size += size
+	}
 	if probedAt.IsZero() {
 		if old, ok, err := k.DB.CopyOf(ctx, v.f.ItemID, v.f.SourceID); err != nil {
 			return err
@@ -484,6 +542,9 @@ func (k *Keeper) probe(ctx context.Context, libs files.Libraries, queue []versio
 			continue
 		}
 		pr, dir, err := k.read(ctx, libs, v)
+		if err == nil {
+			err = k.readParts(ctx, libs, v)
+		}
 		if passing(err) {
 			continue // changed or gone meanwhile: the next pass
 		}
@@ -554,11 +615,9 @@ func (k *Keeper) shapeKept(ctx context.Context, v version) (bool, error) {
 	if err != nil {
 		return false, nil
 	}
-	var layout *wire.PreviewLayout
-	if k.Layout != nil {
-		layout, _ = k.Layout(v.fingerprint)
-	}
-	if err := k.put(ctx, v, pr, layout, kept.ProbeVersion, time.Time{}); err != nil && !errors.Is(err, store.ErrNoItem) {
+	if err := k.put(ctx, v, pr, k.layout(v), kept.ProbeVersion, time.Time{}); errors.Is(err, errPartsUnread) {
+		return false, nil // its parts read next
+	} else if err != nil && !errors.Is(err, store.ErrNoItem) {
 		return false, err
 	}
 	return true, nil
@@ -656,11 +715,7 @@ func (k *Keeper) readFrames(ctx context.Context, libs files.Libraries, twins []v
 		return err
 	}
 	for _, t := range twins {
-		var layout *wire.PreviewLayout
-		if k.Layout != nil {
-			layout, _ = k.Layout(t.fingerprint)
-		}
-		if err := k.put(ctx, t, pr, layout, kept.ProbeVersion, now); err != nil && !errors.Is(err, store.ErrNoItem) {
+		if err := k.put(ctx, t, pr, k.layout(t), kept.ProbeVersion, now); err != nil && !errors.Is(err, store.ErrNoItem) && !errors.Is(err, errPartsUnread) {
 			return err
 		}
 	}
@@ -698,6 +753,99 @@ func (k *Keeper) read(ctx context.Context, libs files.Libraries, v version) (*de
 	return pr, file.Root, nil
 }
 
+// errPartsUnread is a stacked film one of whose parts isn't read yet (or
+// is unlike its first): its copy is minimal meanwhile.
+var errPartsUnread = errors.New("copies: a stacked film's part unread, or unlike its first")
+
+// layout is a version's previews' layout; none for a stacked film (its
+// previews would be its first part's only).
+func (k *Keeper) layout(v version) *wire.PreviewLayout {
+	if k.Layout == nil || len(v.parts) > 0 {
+		return nil
+	}
+	l, _ := k.Layout(v.fingerprint)
+	return l
+}
+
+// partsLength is the length (ms) and size of a stacked film's parts after
+// its first, from their kept probes; ok false when one isn't kept (of
+// this Version) or its streams aren't the first's (ffmpeg reads the parts
+// as one: stream by stream).
+func (k *Keeper) partsLength(ctx context.Context, v version, first *describe.Probe) (ms, size int64, ok bool, err error) {
+	for _, p := range v.parts {
+		kept, found, err := k.DB.CopyProbeOf(ctx, p.fingerprint)
+		if err != nil {
+			return 0, 0, false, err
+		}
+		if !found || kept.ProbeVersion < Version {
+			return 0, 0, false, nil
+		}
+		pr, err := parseKept(kept.Raw)
+		if err != nil || !sameStreams(first, pr) {
+			return 0, 0, false, nil
+		}
+		c, _, _ := Shape(pr, media.VideoFile{})
+		if c.DurationMs <= 0 {
+			return 0, 0, false, nil
+		}
+		ms, size = ms+c.DurationMs, size+p.size
+	}
+	return ms, size, true, nil
+}
+
+// PartLength is the length (ms) of a file the keeper read, by its
+// fingerprint, from its kept probe: a stacked film's part's, for ffmpeg's
+// list of the parts (delivery). ok false when none of this Version is
+// kept.
+func PartLength(ctx context.Context, db *store.Store, fingerprint string) (int64, bool, error) {
+	kept, found, err := db.CopyProbeOf(ctx, fingerprint)
+	if err != nil || !found || kept.ProbeVersion < Version {
+		return 0, false, err
+	}
+	pr, err := parseKept(kept.Raw)
+	if err != nil {
+		return 0, false, nil
+	}
+	c, _, _ := Shape(pr, media.VideoFile{})
+	return c.DurationMs, c.DurationMs > 0, nil
+}
+
+// sameStreams says whether two probes have the same streams, of the same
+// kinds and codecs, in the same order.
+func sameStreams(a, b *describe.Probe) bool {
+	return slices.EqualFunc(a.Streams, b.Streams, func(x, y describe.Stream) bool {
+		return x.Index == y.Index && x.CodecType == y.CodecType && x.CodecName == y.CodecName
+	})
+}
+
+// readParts reads a stacked film's parts after its first that have no
+// probe of this Version kept, and keeps theirs (their copies are the
+// film's: put).
+func (k *Keeper) readParts(ctx context.Context, libs files.Libraries, v version) error {
+	for _, p := range v.parts {
+		kept, found, err := k.DB.CopyProbeOf(ctx, p.fingerprint)
+		if err != nil {
+			return err
+		}
+		if found && kept.ProbeVersion >= Version {
+			continue
+		}
+		pr, dir, err := k.read(ctx, libs, version{f: media.VideoFile{Path: p.path}, size: p.size, mod: p.mod})
+		if err != nil {
+			return err
+		}
+		b, err := keepable(pr, dir)
+		if err != nil {
+			return err
+		}
+		if err := k.DB.PutCopyProbe(ctx, store.CopyProbe{Fingerprint: p.fingerprint, ProbeVersion: Version, MediaType: pr.MediaType,
+			Size: pr.Size, Raw: b}, k.clock()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // keep keeps a probe (raw, without paths) and the copy it shapes.
 func (k *Keeper) keep(ctx context.Context, v version, pr *describe.Probe, dir string) error {
 	b, err := keepable(pr, dir)
@@ -709,9 +857,5 @@ func (k *Keeper) keep(ctx context.Context, v version, pr *describe.Probe, dir st
 		Size: pr.Size, Raw: b, FramesPending: describe.NeedsFrames(pr)}, now); err != nil {
 		return err
 	}
-	var layout *wire.PreviewLayout
-	if k.Layout != nil {
-		layout, _ = k.Layout(v.fingerprint)
-	}
-	return k.put(ctx, v, pr, layout, Version, now)
+	return k.put(ctx, v, pr, k.layout(v), Version, now)
 }

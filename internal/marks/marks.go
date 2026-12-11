@@ -150,7 +150,9 @@ func (k *Keeper) listed(ctx context.Context, libs files.Libraries, items map[str
 		// media type sniffed, never a playlist or a script (SECURITY.md
 		// rule 141), and still the file probed (below).
 		want, isProbed := probed[v]
-		if !ok || !isProbed {
+		if !ok || !isProbed || f.Parts > 1 {
+			// A stacked film's marks would be its first part's: its
+			// credits halfway through.
 			return true
 		}
 		fl, err := libs.Open(f.Path)

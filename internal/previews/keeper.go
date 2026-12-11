@@ -144,6 +144,9 @@ func (k *Keeper) pass(ctx context.Context) error {
 		}
 		listed++
 		versions[[2]string{f.ItemID, f.SourceID}] = true
+		if f.Parts > 1 {
+			return true // a stacked film: its first part's pictures alone would be shown along all of it
+		}
 		fp, real, newFile, err := k.fingerprint(ctx, libs, f, start)
 		if err != nil {
 			return true // unreadable now, or not a library's: next pass

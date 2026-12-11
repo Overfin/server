@@ -57,7 +57,7 @@ func ffmpegSetupOf(t *testing.T, video, audio string, durationMs int64) (*FFmpeg
 		t.Fatalf("%v: %s", err, out)
 	}
 	m := &FFmpegMaker{FFmpeg: ff, Dir: t.TempDir(),
-		Path:      func(context.Context, string, string) (string, error) { return in, nil },
+		Path:      func(context.Context, string, string) ([]string, error) { return []string{in}, nil },
 		Libraries: func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{media}), nil },
 		Hardware:  func(context.Context) Hardware { return Hardware{} },
 		Keyframes: func(context.Context, string) ([]int64, bool, error) {
@@ -437,7 +437,7 @@ func TestFFmpegMakerChecksTheFile(t *testing.T) {
 	lf, _ := files.NewLibraries([]string{media}).Open(list)
 	fp, _ := files.Fingerprint(lf)
 	lf.Close()
-	m.Path = func(context.Context, string, string) (string, error) { return list, nil }
+	m.Path = func(context.Context, string, string) ([]string, error) { return []string{list}, nil }
 	m.Libraries = func(context.Context) (files.Libraries, error) { return files.NewLibraries([]string{media}), nil }
 	o.Copy.Fingerprint = fp
 	if _, err := m.Start(context.Background(), o); AsRefusal(err) == nil {
@@ -721,7 +721,8 @@ func TestFFmpegMakerRemuxCloseKeyframes(t *testing.T) {
 		t.Skip("no ffprobe")
 	}
 	m, o := ffmpegSetupOf(t, "12", "12", 12_000)
-	in, _ := m.Path(context.Background(), "", "")
+	ins, _ := m.Path(context.Background(), "", "")
+	in := ins[0]
 	gen := exec.Command(m.FFmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=12",
 		"-c:v", "libx264", "-g", "1000", "-sc_threshold", "0", "-force_key_frames", "0,0.04,2,4,6,8,10", "-y", in)
 	if out, err := gen.CombinedOutput(); err != nil {

@@ -1089,7 +1089,13 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      copy's file, opened through rule 78's checks, checked to be the
      copy's (its fingerprint) and held open for the delivery's life:
      ffmpeg gets it as a descriptor, read as the type its first bytes
-     sniff to (rule 141) with the file protocol only, never a path. It writes the media playlist itself, complete, from the
+     sniff to (rule 141) with the file protocol only, never a path. A
+     stacked film's parts (CD1, CD2) are each opened and checked so (each
+     sniffing to the first's type, none starting with an ID3 tag) and read
+     as one through a list Overfin writes in memory, naming them by their
+     descriptors with their lengths; ffmpeg may use only the concat
+     demuxer and the parts' own type then. Such a film is converted only,
+     never served as a file or copied. It writes the media playlist itself, complete, from the
      copy's length or its keyframes (rule 10). What was
      made is checked against what was asked:
      a stream copied or converted otherwise, another codec, a picture

@@ -632,8 +632,17 @@ func run(logger *slog.Logger) error {
 			f, err := indexedVersion(ctx, db, item, source)
 			return f.Path, err
 		}
+		// A version's files for ffmpeg: a stacked film's parts in order.
+		versionParts := func(ctx context.Context, item, source string) ([]string, error) {
+			f, err := indexedVersion(ctx, db, item, source)
+			if len(f.PartPaths) > 1 {
+				return f.PartPaths, err
+			}
+			return []string{f.Path}, err
+		}
 		sh.maker = &delivery.FFmpegMaker{FFmpeg: ffmpegPath(), Dir: filepath.Join(cacheRoot(getenv), "deliveries"),
-			Path: versionPath, Libraries: libraryFolders, Hardware: hardware(db), Keyframes: db.Keyframes,
+			Path: versionParts, Libraries: libraryFolders, Hardware: hardware(db), Keyframes: db.Keyframes,
+			PartLength:    func(ctx context.Context, fp string) (int64, bool, error) { return copies.PartLength(ctx, db, fp) },
 			ReadKeyframes: subtitles.Keyframes,
 			AudioFrom:     subtitles.AudioFrom,
 			SaveKeyframes: func(ctx context.Context, fingerprint string, times []int64) error {

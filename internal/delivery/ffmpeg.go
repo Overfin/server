@@ -40,9 +40,13 @@ type FFmpegMaker struct {
 	// Dir is the folder deliveries are written in, each in its own; its
 	// content is Overfin's alone (Clear empties it).
 	Dir string
-	// Path is a version's file, opened only within Libraries.
-	Path      func(ctx context.Context, itemID, sourceID string) (string, error)
+	// Path is a version's files, opened only within Libraries: one,
+	// or a stacked film's parts in order.
+	Path      func(ctx context.Context, itemID, sourceID string) ([]string, error)
 	Libraries func(ctx context.Context) (files.Libraries, error)
+	// PartLength is a stacked film's part's length (ms), by its file's
+	// fingerprint, as the copies keeper read it; ok false when it hasn't.
+	PartLength func(ctx context.Context, fingerprint string) (ms int64, ok bool, err error)
 	// Hardware is where pictures are converted now (the control panel's
 	// choice).
 	Hardware func(ctx context.Context) Hardware
@@ -105,9 +109,9 @@ type ffmpegDelivery struct {
 	dir     string
 	ext     string
 	ffmpeg  string
-	// file is the copy's file, open for the delivery's life: each run's
-	// input.
-	file   *files.File
+	// file is the copy's file (or files), open for the delivery's life:
+	// each run's input.
+	file   *input
 	hw     Hardware
 	tmpl   job
 	starts []float64
@@ -175,7 +179,7 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	// starting at 10 s no longer began at 22 s.
 	var offset int64
 	if copied {
-		kf, err := m.keyframesOf(ctx, c.Fingerprint, file)
+		kf, err := m.keyframesOf(ctx, c.Fingerprint, file.File)
 		if err != nil {
 			file.Close()
 			return nil, err
@@ -330,32 +334,83 @@ func (m *FFmpegMaker) keyframesOf(ctx context.Context, fingerprint string, file 
 	return kf, nil
 }
 
-func (m *FFmpegMaker) jobOf(ctx context.Context, o Order) (job, *files.File, error) {
+func (m *FFmpegMaker) jobOf(ctx context.Context, o Order) (job, *input, error) {
 	c := o.Copy
-	path, err := m.Path(ctx, c.ItemID, c.SourceID)
-	if err != nil {
+	paths, err := m.Path(ctx, c.ItemID, c.SourceID)
+	if err != nil || len(paths) == 0 {
 		return job{}, nil, unreachable("no-file")
 	}
 	libs, err := m.Libraries(ctx)
 	if err != nil {
 		return job{}, nil, err
 	}
-	f, err := libs.Open(path)
+	first, err := libs.Open(paths[0])
 	if err != nil {
 		return job{}, nil, unreachable("no-file")
 	}
-	if fp, err := files.Fingerprint(f); err != nil || fp != c.Fingerprint {
+	f := &input{File: first}
+	if fp, err := files.Fingerprint(first); err != nil || fp != c.Fingerprint {
 		f.Close()
 		return job{}, nil, unreachable("no-file")
 	}
 	head := make([]byte, describe.SniffSize)
-	n, _ := f.ReadAt(head, 0)
+	n, _ := first.ReadAt(head, 0)
 	demuxer := describe.Demuxer(describe.Sniff(head[:n]))
 	if demuxer == "" {
 		f.Close()
 		return job{}, nil, refused("not-made")
 	}
-	j := job{Demuxer: demuxer, Order: o, Video: c.Facts.Video}
+	if len(paths) > 1 {
+		// A stacked film: its parts read as one (input), converted only
+		// (Executor.Plan): copied, each part's keyframes and times are
+		// its own.
+		if o.Video != nil && o.Video.Copy || o.Audio != nil && o.Audio.Copy || startsWithID3(head[:n]) || m.PartLength == nil {
+			f.Close()
+			return job{}, nil, refused("not-made")
+		}
+		var lengths []int64
+		length := func(fp string) error {
+			ms, ok, err := m.PartLength(ctx, fp)
+			switch {
+			case err != nil:
+				return err
+			case !ok || ms <= 0:
+				return refused("not-read") // the copies keeper reads it first
+			}
+			lengths = append(lengths, ms)
+			return nil
+		}
+		if err := length(c.Fingerprint); err != nil {
+			f.Close()
+			return job{}, nil, err
+		}
+		for _, p := range paths[1:] {
+			part, err := libs.Open(p)
+			if err != nil {
+				f.Close()
+				return job{}, nil, unreachable("no-file")
+			}
+			f.more = append(f.more, part)
+			n, _ := part.ReadAt(head, 0)
+			if describe.Demuxer(describe.Sniff(head[:n])) != demuxer || startsWithID3(head[:n]) {
+				f.Close()
+				return job{}, nil, refused("not-made")
+			}
+			fp, err := files.Fingerprint(part)
+			if err == nil {
+				err = length(fp)
+			}
+			if err != nil {
+				f.Close()
+				return job{}, nil, err
+			}
+		}
+		if f.list, err = concatList(lengths); err != nil {
+			f.Close()
+			return job{}, nil, err
+		}
+	}
+	j := job{Demuxer: demuxer, Parts: len(paths), Order: o, Video: c.Facts.Video}
 	if o.Video != nil {
 		v, ok := c.Streams["v"]
 		if !ok {
@@ -403,7 +458,7 @@ func (m *FFmpegMaker) Try(ctx context.Context, c store.IndexedCopy, hw Hardware)
 	args = append(append(args[:len(args)-2:len(args)-2], "-t", strconv.Itoa(TestSeconds)), out...)
 	cmd := exec.CommandContext(ctx, m.FFmpeg, args...)
 	cmd.Dir = j.Dir
-	cmd.ExtraFiles = []*os.File{file.File}
+	cmd.ExtraFiles = file.descriptors()
 	var log strings.Builder
 	cmd.Stderr = &limitedWriter{w: &log, left: 64 << 10}
 	start := time.Now()
@@ -612,7 +667,7 @@ func (d *ffmpegDelivery) run(ctx context.Context, n int) error {
 	}
 	cmd := exec.Command(d.ffmpeg, args...)
 	cmd.Dir = d.dir
-	cmd.ExtraFiles = []*os.File{d.file.File}
+	cmd.ExtraFiles = d.file.descriptors()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
