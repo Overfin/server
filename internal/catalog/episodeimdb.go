@@ -64,8 +64,8 @@ func (e *EpisodeIMDb) Run(ctx context.Context) {
 	}
 }
 
-// Once deletes what's too old to keep, then, with IMDb's data on, asks
-// every episode not asked lately. An episode TMDB fails on is left an
+// Once deletes what's too old to keep, then, while IMDb's data is on
+// (read before each episode), asks every episode not asked lately. An episode TMDB fails on is left an
 // hour; ten failures in a row stop the pass.
 func (e *EpisodeIMDb) Once(ctx context.Context) error {
 	if err := e.Store.PurgeEpisodeIMDb(ctx, e.clock().Add(-Kept)); err != nil {
@@ -100,6 +100,10 @@ func (e *EpisodeIMDb) Once(ctx context.Context) error {
 		for _, ep := range todo {
 			if failed[ep.TMDBID] {
 				continue
+			}
+			// Switched off meanwhile: nothing more asked (rule 115).
+			if on, err := e.On(ctx); err != nil || !on {
+				return err
 			}
 			progress = true
 			id, err := strconv.Atoi(ep.Series)

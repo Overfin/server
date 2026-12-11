@@ -21,8 +21,8 @@ import (
 // The logos kept before they were taken only in their language are
 // checked again with TMDB, once, on a French server: the English one
 // becomes the French one, else the one without text, else none; the other
-// language's texts get theirs; a title TMDB fails on stays for later, one
-// it doesn't know is taken off; then the list is empty.
+// language's texts get theirs; a title TMDB fails on stays for later, an
+// hour on, one it doesn't know is taken off; then the list is empty.
 func TestLogosCheckedAgain(t *testing.T) {
 	ctx := context.Background()
 	path := storetest.Path(t)
@@ -153,6 +153,12 @@ func TestLogosCheckedAgain(t *testing.T) {
 	}
 	logos.Source = source
 	failing.Store(false)
+	// The title TMDB failed on is left an hour: not asked again before.
+	before = asked.Load()
+	if done, err := logos.Once(ctx); err != nil || done || asked.Load() != before {
+		t.Errorf("within the hour: %v %v, %d requests", done, err, asked.Load()-before)
+	}
+	logos.now = func() time.Time { return time.Now().Add(failedFor + time.Minute) }
 	if done, err := logos.Once(ctx); err != nil || !done {
 		t.Fatalf("second pass: %v %v", done, err)
 	}
