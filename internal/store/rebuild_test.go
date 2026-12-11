@@ -34,7 +34,11 @@ func TestProfilesLoseOldUserColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.RecordPlay(ctx, prof.ID, "movie/tmdb/949", "item", 60_000, false, time.Now())
+	// Kept as Overfin did then (no played_at yet).
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms, last_played_at, updated_at)
+		VALUES (?, 'movie/tmdb/949', 'item', 60000, ?2, ?2)`, prof.ID, time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
 	var nulls int
 	s.db.QueryRowContext(ctx, `SELECT count(*) FROM profiles WHERE jellyfin_user_id IS NULL
 		AND jellyfin_username IS NULL AND jellyfin_token IS NULL`).Scan(&nulls)

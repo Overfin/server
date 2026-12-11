@@ -43,7 +43,8 @@
   children").
 - **Continue watching, a list and favorites (each with a page of its
   own), and watched marks** per profile, and **a history**: each film and
-  episode the profile watched, the latest first, with its date; and the
+  episode the profile played or marked watched, the latest first, with its
+  date (unmarking one marked by mistake takes it out again); and the
   right to download what's kept about them, or delete it.
 - **Their account's limits**, spelled out with their profiles: how many
   profiles, how many streams at once, and how profiles share them.

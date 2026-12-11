@@ -193,8 +193,8 @@ func mergeMarks(ctx context.Context, tx *sql.Tx, from string, args ...any) error
 	}
 	for _, m := range moves {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms, played, play_count,
-				last_played_at, favorite, updated_at)
-			SELECT profile_id, ?, item_id, position_ms, played, play_count, last_played_at, favorite, updated_at
+				last_played_at, played_at, favorite, updated_at)
+			SELECT profile_id, ?, item_id, position_ms, played, play_count, last_played_at, played_at, favorite, updated_at
 			FROM profile_titles WHERE profile_id = ? AND title = ? AND true
 			ON CONFLICT (profile_id, title) DO UPDATE SET
 				item_id = coalesce(excluded.item_id, item_id),
@@ -202,6 +202,7 @@ func mergeMarks(ctx context.Context, tx *sql.Tx, from string, args ...any) error
 				played = max(played, excluded.played),
 				play_count = max(play_count, excluded.play_count),
 				last_played_at = nullif(max(coalesce(last_played_at, 0), coalesce(excluded.last_played_at, 0)), 0),
+				played_at = nullif(max(coalesce(played_at, 0), coalesce(excluded.played_at, 0)), 0),
 				favorite = max(favorite, excluded.favorite),
 				updated_at = max(updated_at, excluded.updated_at)`, m.new, m.profile, m.title); err != nil {
 			return err

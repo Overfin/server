@@ -150,14 +150,16 @@ func (s *Store) MergePersonal(ctx context.Context, profileID string, states []Pe
 		return err
 	}
 	defer tx.Rollback()
+	// Plays brought in are real plays (played_at).
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
-		played, play_count, last_played_at, favorite, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		played, play_count, last_played_at, played_at, favorite, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (profile_id, title) DO UPDATE SET
 			item_id = coalesce(excluded.item_id, item_id),
 			position_ms = max(position_ms, excluded.position_ms),
 			played = max(played, excluded.played),
 			play_count = max(play_count, excluded.play_count),
 			last_played_at = nullif(max(coalesce(last_played_at, 0), coalesce(excluded.last_played_at, 0)), 0),
+			played_at = nullif(max(coalesce(played_at, 0), coalesce(excluded.played_at, 0)), 0),
 			favorite = max(favorite, excluded.favorite),
 			updated_at = excluded.updated_at`)
 	if err != nil {
@@ -171,7 +173,7 @@ func (s *Store) MergePersonal(ctx context.Context, profileID string, states []Pe
 			last = p.LastPlayedAt.Unix()
 		}
 		if _, err := stmt.ExecContext(ctx, profileID, p.Title, nullString(p.ItemID), p.PositionMs,
-			boolInt(p.Played), p.PlayCount, last, boolInt(p.Favorite), now); err != nil {
+			boolInt(p.Played), p.PlayCount, last, last, boolInt(p.Favorite), now); err != nil {
 			return err
 		}
 	}
@@ -264,16 +266,17 @@ func (s *Store) RecordPlay(ctx context.Context, profileID, title, itemID string,
 	title = s.CurrentKey(ctx, title)
 	if finished {
 		_, err := s.db.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
-			played, play_count, last_played_at, updated_at) VALUES (?, ?, ?, 0, 1, 1, ?, ?)
+			played, play_count, last_played_at, played_at, updated_at) VALUES (?, ?, ?, 0, 1, 1, ?4, ?4, ?5)
 			ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), position_ms = 0, played = 1,
-				play_count = play_count + 1, last_played_at = excluded.last_played_at, updated_at = excluded.updated_at`,
+				play_count = play_count + 1, last_played_at = excluded.last_played_at, played_at = excluded.played_at,
+				updated_at = excluded.updated_at`,
 			profileID, title, nullString(itemID), at.Unix(), at.Unix())
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
-		last_played_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+		last_played_at, played_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
 		ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), position_ms = excluded.position_ms,
-			last_played_at = excluded.last_played_at, updated_at = excluded.updated_at`,
+			last_played_at = excluded.last_played_at, played_at = excluded.played_at, updated_at = excluded.updated_at`,
 		profileID, title, nullString(itemID), positionMs, at.Unix(), at.Unix())
 	return err
 }
@@ -281,7 +284,9 @@ func (s *Store) RecordPlay(ctx context.Context, profileID, title, itemID string,
 // SetPlayed marks titles (title key → item ID, "" for a title no library
 // has) watched or not. Watched, a
 // title's position goes back to the start and it counts as played at
-// least once; not watched, its position and count start over.
+// least once; not watched, its position and count start over, and its
+// last play goes back to its last real one (played_at): a title marked
+// watched by mistake, never played, leaves History (decided 2026-12-10).
 func (s *Store) SetPlayed(ctx context.Context, profileID string, titles map[string]string, played bool, at time.Time) error {
 	titles = s.currentKeyMap(ctx, titles)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -299,7 +304,7 @@ func (s *Store) SetPlayed(ctx context.Context, profileID string, titles map[stri
 		} else {
 			q = `INSERT INTO profile_titles (profile_id, title, item_id, last_played_at, updated_at) VALUES (?, ?, ?, NULL, ?)
 				ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), played = 0, position_ms = 0,
-					play_count = 0, updated_at = excluded.updated_at`
+					play_count = 0, last_played_at = played_at, updated_at = excluded.updated_at`
 		}
 		args := []any{profileID, title, nullString(itemID), at.Unix(), at.Unix()}
 		if !played {
