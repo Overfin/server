@@ -191,6 +191,14 @@ func (l limitsJSON) limits() msfp.Limits {
 // limitsDetail says what the panel's limits may be.
 const limitsDetail = "Streams and transcodes go from 0 to 1,000, with no more transcodes than streams; the bitrate cap from 0 (none) to 1,000,000 kbps, the download speed cap from 0 (10,000 kbps when downloads are allowed) to 1,000,000 kbps; downloads at once from 0 (none) to 1,000, a day from 0 (no daily cap) to 10,000; scans a day from 0 (none) to 1,000,000."
 
+// poolOK is what the engine accepts as a group's pool (SetGroupPool):
+// checked before a group's code is spent.
+func poolOK(l msfp.Limits) bool {
+	return l.Streams >= 0 && l.Streams <= 50 && l.Transcodes >= 0 && l.Transcodes <= l.Streams && l.BitrateKbps >= 0
+}
+
+const poolDetail = "A group is lent 0 to 50 streams, with no more transcodes than streams, and a bitrate cap from 0 (none) up."
+
 // stamp is t for the panel, "" for the zero time (never).
 func stamp(t time.Time) string {
 	if t.IsZero() {
@@ -527,20 +535,31 @@ func (p *Panel) usePairingCode(w http.ResponseWriter, r *http.Request, s *sessio
 	}
 	ctx := r.Context()
 	pv, _ := eng.ReadCode(ctx, req.Code)
+	// The limits lent a group are checked before the code is spent: refused,
+	// nothing is joined.
+	if pv.Group != "" && req.Limits != nil && !poolOK(req.Limits.limits()) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": poolDetail})
+		return
+	}
 	peer, err := eng.RedeemCode(ctx, req.Code)
 	if err != nil {
 		p.pairingProblem(w, err)
 		return
 	}
 	if pv.Group != "" {
+		err := error(nil)
 		if req.Limits != nil {
-			l := req.Limits.limits()
-			if err := eng.SetGroupPool(ctx, pv.Group, l); err != nil {
-				p.Logger.Warn("federation: the limits for a group being joined couldn't be set", "group", pv.Group, "error", err)
-			}
+			err = eng.SetGroupPool(ctx, pv.Group, req.Limits.limits())
 		}
-		if err := eng.SetGroupOffers(ctx, pv.Group, req.Offer); err != nil {
-			p.Logger.Warn("federation: what is shared with a group being joined couldn't be set", "group", pv.Group, "error", err)
+		if err == nil {
+			err = eng.SetGroupOffers(ctx, pv.Group, req.Offer)
+		}
+		if err != nil {
+			// The code is spent and the join asked: said, not hidden.
+			p.Logger.Error("federation: what is shared with a group being joined couldn't be saved", "group", pv.Group, "error", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "sharing-not-saved",
+				"detail": "The group was joined, but what this server shares with it and the limits it lends it couldn't be saved. Set them again in the group's Settings."})
+			return
 		}
 	}
 	p.Logger.Info("a pairing code was used in the control panel", "peer", peer.ID, "by", s.logID)
