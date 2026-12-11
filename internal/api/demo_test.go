@@ -43,7 +43,7 @@ func demoSend(t *testing.T, b *http.Client, srv *httptest.Server, method, path s
 // the password (signed in, chosen at sign-in, or by a reset link, and no
 // link is sent), deleting the account, profiles and their PINs, the
 // account's language, signing other devices out. The rest works: a
-// profile's own theme and languages, the wishlist, though no wish goes
+// profile's own languages, the wishlist, though no wish goes
 // anywhere; /me says it's a demo.
 func TestDemoMode(t *testing.T) {
 	box := &mailbox{}
@@ -110,8 +110,8 @@ func TestDemoMode(t *testing.T) {
 	}
 
 	// A profile's own look and languages, and the wishlist: as always.
-	if c, out := demoSend(t, b, srv, "PATCH", "/api/v1/profiles/"+owner, map[string]any{"theme": "light", "subtitleLanguage": "fr"}); c != 200 {
-		t.Errorf("own theme and subtitles: %d %v", c, out)
+	if c, out := demoSend(t, b, srv, "PATCH", "/api/v1/profiles/"+owner, map[string]any{"subtitleLanguage": "fr"}); c != 200 {
+		t.Errorf("own subtitles: %d %v", c, out)
 	}
 	if c, out := demoSend(t, b, srv, "GET", "/api/v1/me/wishlist", nil); c != 200 {
 		t.Errorf("the wishlist: %d %v", c, out)

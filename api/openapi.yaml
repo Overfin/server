@@ -68,7 +68,7 @@ info:
     visitors who share its accounts answers `demo-mode` (403): changing a
     password (signed in, at sign-in or by a reset link, which isn't sent),
     deleting the account, changing its language, adding, changing or
-    removing a profile (a profile's own theme and languages excepted) or a
+    removing a profile (a profile's own languages excepted) or a
     PIN, a profile's wishing, and ending sessions.
     Any endpoint answers `invalid-request` (400) to a request it can't take,
     and `rate-limited` (429) over its limits. Requests from another site
@@ -2034,8 +2034,8 @@ paths:
       operationId: updateProfile
       summary: Change some of a profile's settings
       description: |
-        Changing a profile's own `theme` or `kidsTitles` (alone) is open to
-        that profile; everything else is owner profile only. Changing its
+        Changing a profile's own `kidsTitles`, `audioLanguage` or
+        `subtitleLanguage` (alone) is open to that profile; everything else is owner profile only. Changing its
         limits (`kind`, either way, `maxAge`, `libraries`, `blockedTags` or
         `categories`) needs the owner profile's PIN in `pin` when it has
         one; the owner profile itself has no limits.
@@ -5048,11 +5048,6 @@ components:
             series' or season's), matched regardless of case; absent, none.
           items:
             type: string
-        theme:
-          type: string
-          description: The profile's look; absent, it follows the device.
-            Overfin's own site is always dark and doesn't use it.
-          enum: [light, dark]
 
     ProfileCreate:
       type: object
@@ -5106,11 +5101,6 @@ components:
           items:
             type: string
             pattern: "^cat_[a-z2-7]{26}$"
-        theme:
-          type: string
-          description: The profile's look; empty or absent, it follows the
-            device. Overfin's own site is always dark and doesn't use it.
-          enum: [light, dark, ""]
 
     ProfileUpdate:
       description: Only the fields sent are changed; `pin` alone changes

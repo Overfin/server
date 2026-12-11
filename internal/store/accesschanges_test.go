@@ -23,11 +23,11 @@ func TestAccessChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := last()
-	if err := s.SetProfileTheme(ctx, acct.ID, prof.ID, "dark"); err != nil {
+	if err := s.SetAudioLanguage(ctx, acct.ID, prof.ID, "original"); err != nil {
 		t.Fatal(err)
 	}
 	if last() != start {
-		t.Error("a theme counted as an access change")
+		t.Error("a profile's own choice counted as an access change")
 	}
 	steps := []struct {
 		name string

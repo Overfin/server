@@ -354,8 +354,6 @@ type Profile struct {
 	// "original" each title's own, or a language tag ("fr-CA").
 	// SubtitleLanguage, the subtitles: a language tag, "" for none.
 	AudioLanguage, SubtitleLanguage string
-	// Theme is its look: "light" or "dark"; "" follows the device.
-	Theme string
 }
 
 // NewOwner describes the owner profile created with an account.
@@ -520,7 +518,7 @@ func (s *Store) Profiles(ctx context.Context, accountID string) ([]*Profile, err
 const profileSelect = `
 	SELECT id, account_id, name, kind, owner, language, max_age, libraries, blocked_tags,
 		pin_hash IS NOT NULL, created_at,
-		subtitle_language, theme, categories, kids_titles, audio_language
+		subtitle_language, categories, kids_titles, audio_language
 	FROM profiles`
 
 // scanner is what *sql.Row and *sql.Rows have in common.
@@ -529,12 +527,12 @@ type scanner interface{ Scan(dest ...any) error }
 func (s *Store) scanProfile(sc scanner) (*Profile, error) {
 	var p Profile
 	var owner int
-	var language, subtitles, theme, audio sql.NullString
+	var language, subtitles, audio sql.NullString
 	var maxAge sql.NullInt64
 	var kidsTitles *bool
 	var libraries, tags, categories *string
 	var created int64
-	err := sc.Scan(&p.ID, &p.AccountID, &p.Name, &p.Kind, &owner, &language, &maxAge, &libraries, &tags, &p.HasPIN, &created, &subtitles, &theme, &categories, &kidsTitles, &audio)
+	err := sc.Scan(&p.ID, &p.AccountID, &p.Name, &p.Kind, &owner, &language, &maxAge, &libraries, &tags, &p.HasPIN, &created, &subtitles, &categories, &kidsTitles, &audio)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -542,7 +540,7 @@ func (s *Store) scanProfile(sc scanner) (*Profile, error) {
 		return nil, err
 	}
 	p.Owner = owner == 1
-	p.Language, p.SubtitleLanguage, p.Theme = language.String, subtitles.String, theme.String
+	p.Language, p.SubtitleLanguage = language.String, subtitles.String
 	p.AudioLanguage = audio.String
 	if maxAge.Valid {
 		age := int(maxAge.Int64)
@@ -771,20 +769,6 @@ func (s *Store) RenameProfile(ctx context.Context, accountID, profileID, name st
 		return ErrNotFound
 	}
 	return tx.Commit()
-}
-
-// SetProfileTheme sets a profile's look: "light", "dark", or "" to follow
-// the device.
-func (s *Store) SetProfileTheme(ctx context.Context, accountID, profileID, theme string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE profiles SET theme = ? WHERE id = ? AND account_id = ?`,
-		nullable(theme), profileID, accountID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 // SetAudioLanguage sets the audio a profile prefers: "", "original" or a

@@ -22,7 +22,7 @@ func TestProfilesLoseOldUserColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE profiles SET theme = 'dark', audio_language = 'original',
+	if _, err := s.db.ExecContext(ctx, `UPDATE profiles SET audio_language = 'original',
 		subtitle_language = 'fr', kids_titles = 1 WHERE id = ?`, prof.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestProfilesLoseOldUserColumns(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("profiles: %v %v", got, err)
 	}
-	if p := got[0]; p.ID != prof.ID || !p.Owner || p.Theme != "dark" || p.AudioLanguage != "original" ||
+	if p := got[0]; p.ID != prof.ID || !p.Owner || p.AudioLanguage != "original" ||
 		p.SubtitleLanguage != "fr" || p.KidsTitles == nil || !*p.KidsTitles {
 		t.Errorf("owner: %+v", p)
 	}

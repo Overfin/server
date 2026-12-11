@@ -20,7 +20,7 @@ func TestExportMyData(t *testing.T) {
 		t.Fatalf("export without a fresh login: %d %s", code, body)
 	}
 	stepUp(t, srv, idp, subject, time.Now())
-	if code, body := put(t, srv, "PATCH", "/api/v1/profiles/"+ownerID(t, srv), `{"kidsTitles":true,"theme":"dark"}`); code != 200 {
+	if code, body := put(t, srv, "PATCH", "/api/v1/profiles/"+ownerID(t, srv), `{"kidsTitles":true}`); code != 200 {
 		t.Fatalf("settings: %d %s", code, body)
 	}
 
@@ -58,7 +58,7 @@ func TestExportMyData(t *testing.T) {
 		t.Fatalf("export: %d %s", res.StatusCode, res.Header.Get("Content-Disposition"))
 	}
 	for _, want := range []string{`"account":{"id":"acct_`, `"owner":true`, `"titles":[`, `"sessions":[{`,
-		`"kidsTitles":true`, `"theme":"dark"`, `"wishesArrived":{"movie/tmdb/949":"`,
+		`"kidsTitles":true`, `"wishesArrived":{"movie/tmdb/949":"`,
 		`"title":"movie/tmdb/14160","positionMs":1800000`, `"title":"movie/tmdb/680"`, `"favorite":true`, `"played":true`,
 		`"series/tmdb/1399":{"audio":"fr","subtitles":""}`, `"series/tmdb/70523":"2026-11-20T20:00:00Z"`} {
 		if !strings.Contains(body, want) {

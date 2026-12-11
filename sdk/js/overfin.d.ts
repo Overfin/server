@@ -64,8 +64,6 @@ export interface Profile {
   libraries?: string[];
   /** Tags hidden from the profile. */
   blockedTags?: string[];
-  /** The profile's look; absent, it follows the device. */
-  theme?: 'light' | 'dark';
 }
 
 /** The brand a site shows; files are addresses on the server. */
@@ -781,10 +779,10 @@ export class Overfin {
   profile(id: string): Promise<Profile>;
   createProfile(profile: { name: string; kind?: 'standard' | 'kids'; maxAge?: number; libraries?: string[] | null; blockedTags?: string[] | null; categories?: string[] | null }): Promise<Profile>;
   /**
-   * Each profile may change its own `theme` (`''` follows the device); the rest is the owner's.
+   * Each profile may change its own `kidsTitles`, `audioLanguage` and `subtitleLanguage`; the rest is the owner's.
    * `libraries: null` gives every library again; `blockedTags: null` hides no tag.
    */
-  updateProfile(id: string, changes: { name?: string; theme?: '' | 'light' | 'dark'; kind?: 'standard' | 'kids'; maxAge?: number; libraries?: string[] | null; blockedTags?: string[] | null; categories?: string[] | null; kidsTitles?: boolean | null; audioLanguage?: string; subtitleLanguage?: string; pin?: string }): Promise<Profile>;
+  updateProfile(id: string, changes: { name?: string; kind?: 'standard' | 'kids'; maxAge?: number; libraries?: string[] | null; blockedTags?: string[] | null; categories?: string[] | null; kidsTitles?: boolean | null; audioLanguage?: string; subtitleLanguage?: string; pin?: string }): Promise<Profile>;
   deleteProfile(id: string): Promise<null>;
   activateProfile(id: string, pin?: string): Promise<Profile>;
   setPin(id: string, pin: string, ownerPin?: string): Promise<null>;

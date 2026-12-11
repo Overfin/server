@@ -116,9 +116,6 @@ func (p Profiles) get(w http.ResponseWriter, r *http.Request) {
 type profileRequest struct {
 	Name *string `json:"name"`
 	Kind *string `json:"kind"`
-	// Theme is the profile's look: "light", "dark", or "" to follow the
-	// device. Each profile may change its own.
-	Theme *string `json:"theme"`
 	// MaxAge is a kids profile's age (0 to 21): it sees titles for that
 	// age at most, films and series alike.
 	MaxAge *int `json:"maxAge"`
@@ -317,8 +314,7 @@ func (p Profiles) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req profileRequest
-	if !decode(r, &req) || req.Name == nil || !tidyName(req.Name) || req.PIN != "" ||
-		(req.Theme != nil && *req.Theme != "" && *req.Theme != "light" && *req.Theme != "dark") {
+	if !decode(r, &req) || req.Name == nil || !tidyName(req.Name) || req.PIN != "" {
 		problem.Send(w, problem.InvalidRequest, "")
 		return
 	}
@@ -374,14 +370,6 @@ func (p Profiles) create(w http.ResponseWriter, r *http.Request) {
 		p.Logger.Error("creating a profile failed", "err", err)
 		problem.Send(w, problem.Internal, "")
 	default:
-		// Its look, if one was chosen: kept like a change made later.
-		if req.Theme != nil && *req.Theme != "" {
-			if err := p.Store.SetProfileTheme(r.Context(), c.Account.ID, prof.ID, *req.Theme); err != nil {
-				p.Logger.Error("setting a new profile's look failed", "err", err)
-			} else {
-				prof.Theme = *req.Theme
-			}
-		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		writeOK(w, toProfileJSON(prof))
@@ -391,12 +379,11 @@ func (p Profiles) create(w http.ResponseWriter, r *http.Request) {
 func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 	var req profileRequest
 	if !decode(r, &req) ||
-		(req.Name == nil && req.Theme == nil && req.Kind == nil && req.MaxAge == nil &&
+		(req.Name == nil && req.Kind == nil && req.MaxAge == nil &&
 			!req.Libraries.Set && !req.BlockedTags.Set && !req.Categories.Set && !req.KidsTitles.Set &&
 			req.AudioLanguage == nil && req.SubtitleLanguage == nil) || !validAge(req.MaxAge) ||
 		(req.AudioLanguage != nil && *req.AudioLanguage != "" && *req.AudioLanguage != "original" && lang.Tag(*req.AudioLanguage) == "") ||
 		(req.SubtitleLanguage != nil && *req.SubtitleLanguage != "" && lang.Tag(*req.SubtitleLanguage) == "") ||
-		(req.Theme != nil && *req.Theme != "" && *req.Theme != "light" && *req.Theme != "dark") ||
 		!tidyName(req.Name) ||
 		(req.Kind != nil && *req.Kind != "standard" && *req.Kind != "kids") {
 		problem.Send(w, problem.InvalidRequest, "")
@@ -415,7 +402,7 @@ func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 	}
 	// A profile's own look and languages are its own business; the rest
 	// is the owner's.
-	ownLook := (req.Theme != nil || req.KidsTitles.Set || req.AudioLanguage != nil || req.SubtitleLanguage != nil) && req.Name == nil && req.Kind == nil &&
+	ownLook := (req.KidsTitles.Set || req.AudioLanguage != nil || req.SubtitleLanguage != nil) && req.Name == nil && req.Kind == nil &&
 		req.MaxAge == nil && !req.Libraries.Set && !req.BlockedTags.Set && !req.Categories.Set &&
 		c.Profile != nil && c.Profile.ID == pr.ID
 	// In demo mode, only that.
@@ -450,12 +437,6 @@ func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 			problem.Send(w, problem.NameTaken, "")
 			return
 		} else if err != nil {
-			p.changeFailed(w, err)
-			return
-		}
-	}
-	if req.Theme != nil {
-		if err := p.Store.SetProfileTheme(ctx, c.Account.ID, id, *req.Theme); err != nil {
 			p.changeFailed(w, err)
 			return
 		}

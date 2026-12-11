@@ -73,7 +73,7 @@ func TestProfilesAndSwitching(t *testing.T) {
 	if code, _ := post(t, srv, "/api/v1/profiles", `{"name":"Partner"}`); code != http.StatusConflict {
 		t.Errorf("same name twice: %d", code)
 	}
-	for _, bad := range []string{`{"name":""}`, `{"name":"<b>x</b>"}`, `{"name":"x","kind":"kids"}`, `{"name":"x","pin":"1234"}`, `{"name":"` + strings.Repeat("a", 40) + `"}`, `{"name":"x","theme":"blue"}`} {
+	for _, bad := range []string{`{"name":""}`, `{"name":"<b>x</b>"}`, `{"name":"x","kind":"kids"}`, `{"name":"x","pin":"1234"}`, `{"name":"` + strings.Repeat("a", 40) + `"}`} {
 		if code, _ := post(t, srv, "/api/v1/profiles", bad); code != http.StatusBadRequest {
 			t.Errorf("%s: %d", bad, code)
 		}
@@ -365,59 +365,6 @@ func TestCurrentPlaybackIsPerProfile(t *testing.T) {
 	}
 }
 
-// Each profile picks its own look; only the owner changes another's.
-func TestProfileTheme(t *testing.T) {
-	srv, _ := newServer(t)
-	_, me := getAs(t, srv, subject, "/api/v1/me")
-	var m struct{ ActiveProfile struct{ ID string } }
-	json.Unmarshal([]byte(me), &m)
-	main := m.ActiveProfile.ID
-	_, body := post(t, srv, "/api/v1/profiles", `{"name":"Partner"}`)
-	var partner struct{ ID string }
-	json.Unmarshal([]byte(body), &partner)
-
-	if code, _ := put(t, srv, "PATCH", "/api/v1/profiles/"+main, `{"theme":"blue"}`); code != http.StatusBadRequest {
-		t.Errorf("unknown theme: %d", code)
-	}
-	if code, body := put(t, srv, "PATCH", "/api/v1/profiles/"+main, `{"theme":"light"}`); code != 200 || !strings.Contains(body, `"theme":"light"`) {
-		t.Errorf("owner's own: %d %s", code, body)
-	}
-	post(t, srv, "/api/v1/profiles/"+partner.ID+"/activate", `{}`)
-	if code, body := put(t, srv, "PATCH", "/api/v1/profiles/"+partner.ID, `{"theme":"dark"}`); code != 200 || !strings.Contains(body, `"theme":"dark"`) {
-		t.Errorf("partner's own: %d %s", code, body)
-	}
-	if code, _ := put(t, srv, "PATCH", "/api/v1/profiles/"+main, `{"theme":""}`); code != http.StatusForbidden {
-		t.Errorf("partner changed the owner's: %d", code)
-	}
-	if code, _ := put(t, srv, "PATCH", "/api/v1/profiles/"+partner.ID, `{"theme":"","name":"P2"}`); code != http.StatusForbidden {
-		t.Errorf("partner renamed itself with its theme: %d", code)
-	}
-	if _, me := getAs(t, srv, subject, "/api/v1/me"); !strings.Contains(me, `"theme":"dark"`) {
-		t.Errorf("me: %s", me)
-	}
-	// Back to the device's.
-	if code, body := put(t, srv, "PATCH", "/api/v1/profiles/"+partner.ID, `{"theme":""}`); code != 200 || strings.Contains(body, `"theme"`) {
-		t.Errorf("device: %d %s", code, body)
-	}
-}
-
-// A profile made with a look keeps it.
-func TestNewProfileKeepsItsTheme(t *testing.T) {
-	srv, _ := newServer(t)
-	code, body := post(t, srv, "/api/v1/profiles", `{"name":"Night","theme":"dark"}`)
-	if code != http.StatusCreated {
-		t.Fatalf("create: %d %s", code, body)
-	}
-	var made struct{ ID string }
-	json.Unmarshal([]byte(body), &made)
-	if code, body := post(t, srv, "/api/v1/profiles/"+made.ID+"/activate", `{}`); code != 200 {
-		t.Fatalf("activate: %d %s", code, body)
-	}
-	if _, body := getAs(t, srv, subject, "/api/v1/me"); !strings.Contains(body, `"theme":"dark"`) {
-		t.Errorf("its look: %s", body)
-	}
-}
-
 // A profile's name is counted in characters, not bytes, and its spaces
 // are tidied: 30 accented letters fit; 33 don't.
 func TestProfileNameInCharacters(t *testing.T) {
@@ -441,7 +388,7 @@ func TestProfileNameInCharacters(t *testing.T) {
 // who's watching takes its name, kind and PIN's presence (rule 73).
 func TestSiblingProfilesPrivate(t *testing.T) {
 	srv, _ := newServer(t)
-	code, body := post(t, srv, "/api/v1/profiles", `{"name":"Kid","kind":"kids","maxAge":12,"theme":"dark"}`)
+	code, body := post(t, srv, "/api/v1/profiles", `{"name":"Kid","kind":"kids","maxAge":12}`)
 	if code != http.StatusCreated {
 		t.Fatalf("kid: %d %s", code, body)
 	}
@@ -465,7 +412,7 @@ func TestSiblingProfilesPrivate(t *testing.T) {
 		if code != 200 || !strings.Contains(seen, `"name":"Kid"`) || !strings.Contains(seen, `"kind":"kids"`) {
 			t.Errorf("%s: %d %s", path, code, seen)
 		}
-		if strings.Contains(seen, "maxAge") || strings.Contains(seen, `"theme":"dark"`) {
+		if strings.Contains(seen, "maxAge") {
 			t.Errorf("%s shows a sibling's limits: %s", path, seen)
 		}
 	}
