@@ -70,7 +70,7 @@ func (p Problem) Error() string { return string(p) }
 
 // Handler serves the setup page, with the control panel's guards: private
 // addresses only, same-origin JSON requests.
-func (s *Setup) Handler() http.Handler { return privateOnly(s.handler()) }
+func (s *Setup) Handler() http.Handler { return pagesOnly(s.handler()) }
 
 func (s *Setup) handler() http.Handler {
 	mux := http.NewServeMux()
@@ -285,6 +285,12 @@ func (s *Setup) panelLogin(w http.ResponseWriter, r *http.Request, body json.Raw
 	}
 	if s.PanelLogin == nil {
 		http.NotFound(w, r)
+		return
+	}
+	// Once only, as the first admin: the wizard shows a saved step locked,
+	// so a second save is no one's but a stranger's.
+	if s.saved[stepPanel] {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "The control panel's login is made already."})
 		return
 	}
 	username := strings.TrimSpace(req.Username)

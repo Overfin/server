@@ -224,7 +224,7 @@ func (p *Panel) clock() time.Time {
 
 // Handler returns the panel's handler, with its guards, for its own
 // listener: private addresses only.
-func (p *Panel) Handler() http.Handler { return privateOnly(p.handler()) }
+func (p *Panel) Handler() http.Handler { return pagesOnly(p.handler()) }
 
 func (p *Panel) handler() http.Handler {
 	mux := http.NewServeMux()
@@ -414,6 +414,20 @@ func (p *Panel) handler() http.Handler {
 }
 
 // ---- Guards -----------------------------------------------------------------
+
+// pagesOnly is privateOnly for the panel and the setup page, which a
+// browser signs in to: nor do they answer a name a web page could have
+// pointed at them (ownHost). The apps' API, beside them, takes keys, not
+// a browser's cookies.
+func pagesOnly(next http.Handler) http.Handler {
+	return privateOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/apps/") && !ownHost(r) {
+			notOwnHost(w)
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
 
 // PrivateOnly is privateOnly, for a listener serving more than the panel.
 func PrivateOnly(next http.Handler) http.Handler { return privateOnly(next) }

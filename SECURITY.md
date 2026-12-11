@@ -862,7 +862,11 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 129. The backend's own listener serves the control panel, the setup page,
      and the apps' API; it answers only private addresses (loopback, link-local, private
      ranges, 100.64.0.0/10, unique-local IPv6) and refuses anything else,
-     saying so in its log. Plain http: the LAN or a VPN carries it.
+     saying so in its log. Plain http: the LAN or a VPN carries it. Over
+     plain http, the panel and the setup page answer only when named by an
+     IP address, localhost or the machine's own name: a web page on the
+     LAN can't reach them by pointing its own name at the server (DNS
+     rebinding).
 130. The control panel has its own login: one account, a username and a
      password made on the setup page (or with `-set-panel-password`),
      hashed at the backend, nothing in common with the site's accounts.
