@@ -595,7 +595,10 @@ func (t *msfpTx) PutPeerTitles(peer string, reading int64, titles []msfp.Title) 
 // before move under it (their ages and tags are the new series'), what
 // is under both keeps the new key's, and the series' row under the key
 // before goes. Without it, the episodes stayed under the old series,
-// judged by its age, and its row stayed until a whole reading.
+// judged by its age, and its row stayed until a whole reading. What
+// profiles did with it follows when the peer sends the same IMDb ID for
+// both (followPeerKeys: a TheTVDB-keyed title, the peer's word is all
+// there is).
 func (t *msfpTx) rekeySeries(peer, peerKey, key string) error {
 	rows, err := t.tx.QueryContext(t.ctx, `SELECT title_key FROM peer_titles WHERE peer_id = ? AND peer_key = ? AND title_key != ?`,
 		peer, peerKey, key)
@@ -616,6 +619,9 @@ func (t *msfpTx) rekeySeries(peer, peerKey, key string) error {
 		return err
 	}
 	for _, o := range old {
+		if err := t.followPeerKeys(peer, `d.title_key = ?`, `k.title_key = ?`, o, key); err != nil {
+			return err
+		}
 		// Only what came of this series (by the paired server's keys): a
 		// series it keys by TMDB under the key before keeps its own.
 		if err := t.exec(`UPDATE OR IGNORE peer_titles SET title_key = ? || substr(title_key, ?)
@@ -737,8 +743,11 @@ func (t *msfpTx) DropPeerTitles(peer string, keys []string) error {
 // about to go (dropped, of peer_titles d) to the peer's title of the same
 // kind with the same IMDb ID that stays (kept, of peer_titles k): the
 // peer's copy under a new key, TMDB having merged its entry into another.
-// The IMDb IDs are those Overfin holds for the titles (catalog_titles;
-// proposal 17 sends none with a TMDB key), else those the peer sent.
+// The IMDb IDs are those Overfin holds for the titles (catalog_titles),
+// else, for a title the peer keys by TheTVDB only (its peer_key; kept
+// here under the TMDB ID the peer gives), the one the peer sent (rule
+// 100: a peer's word doesn't move marks between TMDB's titles; proposal
+// 17 sends none with a TMDB key).
 // Its history follows, as for a library title (MoveGone); one that would
 // go to two titles stays, and so does one the library or another peer
 // still has (the library's is retired by its own refresh).
@@ -753,7 +762,8 @@ func (t *msfpTx) followPeerKeys(peer, dropped, kept string, droppedArg, keptArg 
 		moves = append(moves, m)
 		return nil
 	}, `WITH imdb AS (
-			SELECT p.title_key, p.kind, p.seen, p.peer_key, coalesce(c.imdb, json_extract(p.ids, '$.imdb')) AS imdb FROM peer_titles p
+			SELECT p.title_key, p.kind, p.seen, p.peer_key, coalesce(c.imdb,
+				CASE WHEN p.peer_key LIKE p.kind || '/tvdb/%' THEN json_extract(p.ids, '$.imdb') END) AS imdb FROM peer_titles p
 			LEFT JOIN catalog_titles c ON c.kind = p.kind AND c.tmdb = substr(p.title_key, length(p.kind) + 7)
 			WHERE p.peer_id = ? AND p.kind IN ('movie', 'series'))
 		SELECT d.title_key, min(k.title_key) FROM imdb d
