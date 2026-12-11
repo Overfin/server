@@ -1319,6 +1319,11 @@ func (s *Store) deleteAccount(ctx context.Context, accountID string, keepPerson 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM logins WHERE subject = ?`, subject); err != nil {
 			return err
 		}
+		// Its history copies outlive it (rule 87); an account undone,
+		// never made, had none to keep.
+		if err := keepCopies(ctx, tx, accountID); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM accounts WHERE id = ?`, accountID); err != nil {
 		return err

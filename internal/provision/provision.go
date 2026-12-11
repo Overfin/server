@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -230,6 +231,7 @@ func (p *Provisioner) fetch(ctx context.Context, from *personal.Server, username
 		if personal.IsStatus(err, http.StatusUnauthorized) || personal.IsStatus(err, http.StatusForbidden) ||
 			personal.IsStatus(err, http.StatusNotFound) || personal.IsStatus(err, http.StatusBadRequest) {
 			p.shared().attempts.fail(subject, now)
+			p.shared().attempts.fail(oldUser(username), now)
 			p.Logger.Info("history copy failed: wrong credentials", "user", p.logID(subject))
 			return copied{}, ErrClaimFailed
 		}
@@ -265,7 +267,7 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 		return ErrClaimNotAllowed
 	}
 	now := time.Now()
-	if !p.shared().attempts.allow(subject, now) {
+	if !p.shared().attempts.allow(subject, now) || !p.shared().attempts.allow(oldUser(username), now) {
 		return ErrRateLimited
 	}
 	p.shared().copying.Lock()
@@ -275,7 +277,7 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 	now = time.Now()
 	// Again under the lock: tries sent together all passed the first check
 	// while none had failed yet (fetch counts a failure under the lock).
-	if !p.shared().attempts.allow(subject, now) {
+	if !p.shared().attempts.allow(subject, now) || !p.shared().attempts.allow(oldUser(username), now) {
 		return ErrRateLimited
 	}
 	if _, done, err := p.Store.AccountCopy(ctx, accountID); err != nil {
@@ -298,6 +300,7 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 		return err
 	}
 	p.shared().attempts.reset(subject)
+	p.shared().attempts.reset(oldUser(username))
 	p.Logger.Info("a history was copied into an account", "user", p.logID(subject),
 		"titles", len(got.states), "left out", got.skipped)
 	return nil
@@ -319,7 +322,7 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		return nil, nil, err
 	}
 	now := time.Now()
-	if !p.shared().attempts.allow(id.Subject, now) {
+	if !p.shared().attempts.allow(id.Subject, now) || !p.shared().attempts.allow(oldUser(username), now) {
 		return nil, nil, ErrRateLimited
 	}
 
@@ -329,7 +332,7 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 	defer p.shared().copying.Unlock()
 	now = time.Now() // as CopyInto does
 	// Again under the lock, as CopyInto does.
-	if !p.shared().attempts.allow(id.Subject, now) {
+	if !p.shared().attempts.allow(id.Subject, now) || !p.shared().attempts.allow(oldUser(username), now) {
 		return nil, nil, ErrRateLimited
 	}
 	// A new account's checks under the accounts' lock, then the old server
@@ -375,6 +378,7 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		return nil, nil, err
 	}
 	p.shared().attempts.reset(id.Subject)
+	p.shared().attempts.reset(oldUser(username))
 	p.Logger.Info("account made with a copied history", "user", p.logID(id.Subject),
 		"titles", len(states), "left out", skipped)
 	// Read back whole, as Create does (an invitation's template), and
@@ -475,8 +479,10 @@ func (p *Provisioner) logID(id string) string {
 
 // ---- Claim attempts -----------------------------------------------------------
 
-// failures counts failed claims per identity: at most maxFailures within
-// failureWindow, so the claim endpoint can't be used to guess passwords.
+// failures counts failed claims per identity, and per username on the
+// old server (oldUser): at most maxFailures within failureWindow, so the
+// claim endpoint can't be used to guess passwords, nor many identities
+// to guess one person's there (whose own server may lock them out).
 type failures struct {
 	mu   sync.Mutex
 	seen map[string][]time.Time
@@ -509,6 +515,14 @@ func (f *failures) fail(subject string, now time.Time) {
 	if f.seen == nil {
 		f.seen = make(map[string][]time.Time)
 	}
+	// Those whose failures are all past the window go, now and then.
+	if len(f.seen) >= 1024 {
+		for k := range f.seen {
+			if len(f.recent(k, now)) == 0 {
+				delete(f.seen, k)
+			}
+		}
+	}
 	f.seen[subject] = append(f.recent(subject, now), now)
 }
 
@@ -517,6 +531,9 @@ func (f *failures) reset(subject string) {
 	defer f.mu.Unlock()
 	delete(f.seen, subject)
 }
+
+// oldUser keys failures by a username on the old server.
+func oldUser(username string) string { return "old-server:" + strings.ToLower(username) }
 
 // ---- Rate limit ---------------------------------------------------------------
 

@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
@@ -497,12 +499,52 @@ func (s *Store) ClearPersonal(ctx context.Context, profileID string) error {
 // their history copied into; "" if none.
 func (s *Store) CopiedInto(ctx context.Context, serverID, userID string) (string, error) {
 	var account string
-	err := s.read.QueryRowContext(ctx, `SELECT account_id FROM history_copies WHERE server_id = ? AND user_id = ?`,
-		serverID, userID).Scan(&account)
+	err := s.read.QueryRowContext(ctx, `SELECT account_id FROM history_copies WHERE server_id = ?1 AND user_id = ?2
+		UNION ALL SELECT ?3 FROM history_copies_kept WHERE old_key = ?4 LIMIT 1`,
+		serverID, userID, CopiedIntoDeleted, oldCopyKey(serverID, userID)).Scan(&account)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return account, err
+}
+
+// CopiedIntoDeleted is CopiedInto's answer for an old account copied into
+// an Overfin account deleted since: copied all the same.
+const CopiedIntoDeleted = "deleted"
+
+// oldCopyKey is what's kept of an old account copied into an Overfin
+// account deleted since: a hash of its server's ID and its user ID.
+func oldCopyKey(serverID, userID string) string {
+	h := sha256.Sum256([]byte(serverID + "\x00" + userID))
+	return hex.EncodeToString(h[:])
+}
+
+// keepCopies keeps the old accounts copied into an Overfin account about
+// to be deleted (their hashed keys), so none is copied into another.
+func keepCopies(ctx context.Context, tx *sql.Tx, accountID string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT server_id, user_id FROM history_copies WHERE account_id = ?`, accountID)
+	if err != nil {
+		return err
+	}
+	var keys []string
+	for rows.Next() {
+		var server, user string
+		if err := rows.Scan(&server, &user); err != nil {
+			rows.Close()
+			return err
+		}
+		keys = append(keys, oldCopyKey(server, user))
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO history_copies_kept (old_key) VALUES (?)`, k); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RecordCopy notes that a user of another Jellyfin server had their

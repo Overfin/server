@@ -20,6 +20,9 @@ func TestFromServer(t *testing.T) {
 		map[string]any{"Id": id(3), "Type": "Movie", "ProviderIds": map[string]string{"Tmdb": "x/../1"}, "UserData": map[string]any{"Played": true}},
 		map[string]any{"Id": id(4), "Type": "Episode", "SeriesId": id(9), "ParentIndexNumber": one(1), "IndexNumber": one(2), "UserData": map[string]any{"Played": true}},
 		map[string]any{"Id": id(5), "Type": "Episode", "SeriesId": id(9), "UserData": map[string]any{"Played": true}},
+		// TMDB's ID of the episode given: that, whatever its numbers there.
+		map[string]any{"Id": id(7), "Type": "Episode", "SeriesId": id(8), "ParentIndexNumber": one(2), "IndexNumber": one(5),
+			"ProviderIds": map[string]string{"Tmdb": "63056", "Tvdb": "3254641"}, "UserData": map[string]any{"Played": true}},
 	}
 	resumable := []any{
 		map[string]any{"Id": id(6), "Type": "Episode", "SeriesId": id(9), "ParentIndexNumber": one(1), "IndexNumber": one(3),
@@ -27,6 +30,7 @@ func TestFromServer(t *testing.T) {
 	}
 	favorites := []any{
 		map[string]any{"Id": id(9), "Type": "Series", "ProviderIds": map[string]string{"Tvdb": "81189"}, "UserData": map[string]any{"IsFavorite": true}},
+		map[string]any{"Id": id(8), "Type": "Series", "ProviderIds": map[string]string{"Tmdb": "1399"}, "UserData": map[string]any{"IsFavorite": true}},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -67,6 +71,8 @@ func TestFromServer(t *testing.T) {
 		"series/tvdb/81189/s1/e2": func(s store.Personal) bool { return s.Played },
 		"series/tvdb/81189/s1/e3": func(s store.Personal) bool { return s.PositionMs == 600_000 && !s.LastPlayedAt.IsZero() },
 		"series/tvdb/81189":       func(s store.Personal) bool { return s.Favorite },
+		"series/tmdb/1399":        func(s store.Personal) bool { return s.Favorite },
+		"series/tmdb/1399/e63056": func(s store.Personal) bool { return s.Played },
 	}
 	for key, ok := range want {
 		if s, found := got[key]; !found || !ok(s) {

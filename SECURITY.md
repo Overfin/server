@@ -574,11 +574,14 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     username and password, reads what they watched, where they stopped and
     their favorites, keeps a copy, and signs out; it changes nothing there.
     The password and that server's token are used for that one sign-in,
-    never stored or logged. Failed tries are limited per person, and wrong
-    usernames and wrong passwords get the same answer. An account there
-    can be copied into one Overfin account only, once (an admin can allow
-    another copy), never into a kids profile. Nothing is matched by name
-    or email.
+    never stored or logged. Failed tries are limited per person and per
+    username there, and wrong usernames and wrong passwords get the same
+    answer. A plain `http://` address is used only on this machine or the
+    local network (the password would cross the internet in clear). An
+    account there can be copied into one Overfin account only, once (an
+    admin can allow another copy), never into a kids profile; deleting
+    that Overfin account doesn't free it (a hash of its key is kept).
+    Nothing is matched by name or email.
 
 ### Features
 

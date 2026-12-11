@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -64,8 +65,49 @@ func NewServer(baseURL string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Server{base: *u, http: &http.Client{Timeout: 30 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	c := &http.Client{Timeout: 30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if u.Scheme == "http" {
+		// Plain HTTP carries the person's password in clear: only to this
+		// machine or the local network, its address checked as dialed (no
+		// proxy in between).
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.Proxy = nil
+		t.DialContext = dialPrivate
+		c.Transport = t
+	}
+	return &Server{base: *u, http: c}, nil
+}
+
+// ErrPlainPublic is an http:// address that isn't on this machine or the
+// local network.
+var ErrPlainPublic = errors.New("other server: an http:// address must be on this machine or the local network; use https://")
+
+// dialPrivate connects to addr only at a private or loopback address: its
+// host looked up once, every address checked, one of them dialed.
+func dialPrivate(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	for _, ip := range ips {
+		if ip = ip.Unmap(); !ip.IsPrivate() && !ip.IsLoopback() {
+			return nil, ErrPlainPublic
+		}
+	}
+	var last error = ErrPlainPublic
+	for _, ip := range ips {
+		c, err := (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
+		if err == nil {
+			return c, nil
+		}
+		last = err
+	}
+	return nil, last
 }
 
 // StatusError is a non-success answer. Only the status is kept.

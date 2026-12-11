@@ -8,6 +8,7 @@ import (
 	"errors"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/overfin/server/internal/store"
@@ -27,7 +28,8 @@ var ErrTooMuch = errors.New("personal: the other server sent too many items")
 // watched, where they stopped, their favorites), named by title keys so it
 // joins with this server's titles whatever their item IDs: a film by its
 // TMDB or IMDb ID, a show by its TMDB, TVDB or IMDb ID, an episode by its
-// show's and its numbers (store.TitleKeys). What can't be named that way
+// TMDB ID when the other server gives it (and its show's is TMDB's), else
+// by its show's and its numbers (store.TitleKeys). What can't be named that way
 // is left out; skipped counts it.
 func FromServer(ctx context.Context, jf *Server, a Auth, userID string) (states []store.Personal, skipped int, err error) {
 	items := map[string]item{}
@@ -114,9 +116,17 @@ func FromServer(ctx context.Context, jf *Server, a Auth, userID string) (states 
 		case "Series":
 			key = showKey(it.ProviderIds)
 		case "Episode":
-			if id, err := NormalizeID(it.SeriesId); err == nil && shows[id] != "" &&
-				it.ParentIndexNumber != nil && it.IndexNumber != nil {
-				key = shows[id] + "/s" + strconv.Itoa(*it.ParentIndexNumber) + "/e" + strconv.Itoa(*it.IndexNumber)
+			id, err := NormalizeID(it.SeriesId)
+			show := shows[id]
+			switch {
+			case err != nil || show == "":
+			case strings.HasPrefix(show, "series/tmdb/") && tmdbNumber(it.ProviderIds["Tmdb"]) != "":
+				// TMDB's ID of the episode, where the other server gives
+				// it: the episode whatever order its numbers are in there
+				// (TVDB's, a DVD's).
+				key = show + "/e" + tmdbNumber(it.ProviderIds["Tmdb"])
+			case it.ParentIndexNumber != nil && it.IndexNumber != nil:
+				key = show + "/s" + strconv.Itoa(*it.ParentIndexNumber) + "/e" + strconv.Itoa(*it.IndexNumber)
 			}
 		}
 		// Only a key Overfin reads (numbers another server sends may be -1
