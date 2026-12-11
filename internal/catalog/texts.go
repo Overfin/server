@@ -28,9 +28,11 @@ type Texts struct {
 	// titles of the library's slow pass.
 	Pause, Idle time.Duration
 	wants       chan want
-	// tried are the slow pass's titles tried lately (language, kind, TMDB
-	// ID), and when: one TMDB doesn't know, or that fails, waits a day, and
-	// the others go on. Only Run touches it.
+	// tried are the titles tried lately (language, kind, TMDB ID), and
+	// when: the slow pass's, and those TMDB didn't know when wanted. One
+	// TMDB doesn't know, or that fails, waits a day, and the others go on;
+	// one wanted at every view isn't asked of TMDB at each. Only Run
+	// touches it.
 	tried map[want]time.Time
 }
 
@@ -82,7 +84,9 @@ func (x *Texts) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case w := <-x.wants:
-			err = x.fetch(ctx, w)
+			if at, ok := x.tried[w]; !ok || time.Since(at) >= triedFor {
+				err = x.fetch(ctx, w)
+			}
 		case <-time.After(x.Idle):
 			err = x.slowly(ctx)
 		}
@@ -118,19 +122,24 @@ func (x *Texts) slowly(ctx context.Context) error {
 			if at, ok := x.tried[w]; ok && now.Sub(at) < triedFor {
 				continue
 			}
-			if x.tried == nil {
-				x.tried = map[want]time.Time{}
-			}
-			for k, at := range x.tried {
-				if now.Sub(at) >= triedFor {
-					delete(x.tried, k)
-				}
-			}
-			x.tried[w] = now
+			x.remember(w, now)
 			return x.fetch(ctx, w)
 		}
 	}
 	return nil
+}
+
+// remember notes a title tried at now, forgetting those tried a day ago.
+func (x *Texts) remember(w want, now time.Time) {
+	if x.tried == nil {
+		x.tried = map[want]time.Time{}
+	}
+	for k, at := range x.tried {
+		if now.Sub(at) >= triedFor {
+			delete(x.tried, k)
+		}
+	}
+	x.tried[w] = now
 }
 
 // fetch reads and keeps a film's or a series' texts in a language, a
@@ -154,6 +163,7 @@ func (x *Texts) fetch(ctx context.Context, w want) error {
 	}
 	full, err := src.Title(ctx, w.kind, id)
 	if errors.Is(err, tmdb.ErrNotFound) {
+		x.remember(w, time.Now())
 		return nil
 	}
 	if err != nil {
