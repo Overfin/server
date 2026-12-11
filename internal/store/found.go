@@ -84,14 +84,15 @@ func (s *Store) SetFound(ctx context.Context, t FindTarget, tmdb string, at time
 }
 
 // foundTMDB is the TMDB ID an item is known by: the one an admin chose
-// (fixOf, by its files), else the one Overfin matched it to (title_matches),
+// (fixOfNew, by its files and those of members, the items of the same
+// write it holds), else the one Overfin matched it to (title_matches),
 // else the index's (CatalogItem.TMDB), else the one found for its other
 // IDs; "" when there's none.
-func (s *Store) foundTMDB(ctx context.Context, q queryRower, it CatalogItem) string {
+func (s *Store) foundTMDB(ctx context.Context, q queryRower, it CatalogItem, members []string) string {
 	if it.Kind != "movie" && it.Kind != "series" {
 		return it.TMDB
 	}
-	if fix, fixed, _ := fixOf(ctx, q, it.ID); fix != 0 {
+	if fix, fixed, _ := fixOfNew(ctx, q, it.ID, it.Kind, members); fix != 0 {
 		return fixed
 	}
 	var tmdb sql.NullString

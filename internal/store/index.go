@@ -482,13 +482,15 @@ type TitleFiles struct {
 // refreshed (RefreshTitleKeys).
 func (s *Store) WriteIndex(ctx context.Context, w IndexWrite) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		if len(w.Items) > 0 {
-			if err := s.putCatalog(ctx, tx, w.Items, w.Pass); err != nil {
+		// The files first: their fingerprints find the hand fixes of the
+		// items written (fixesOf).
+		for _, t := range w.Titles {
+			if err := s.setTitleFiles(ctx, tx, w.Library, t.Title, t.Files); err != nil {
 				return err
 			}
 		}
-		for _, t := range w.Titles {
-			if err := s.setTitleFiles(ctx, tx, w.Library, t.Title, t.Files); err != nil {
+		if len(w.Items) > 0 {
+			if err := s.putCatalog(ctx, tx, w.Items, w.Pass); err != nil {
 				return err
 			}
 		}

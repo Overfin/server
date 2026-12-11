@@ -110,6 +110,14 @@ func (s *Store) putCatalog(ctx context.Context, tx *sql.Tx, items []CatalogItem,
 		return err
 	}
 	defer stmt.Close()
+	// A series' episodes of this write, not in the catalog yet: their files
+	// may carry its hand fix (foundTMDB).
+	members := map[string][]string{}
+	for _, it := range items {
+		if it.Kind == "episode" && it.SeriesID != "" {
+			members[it.SeriesID] = append(members[it.SeriesID], it.ID)
+		}
+	}
 	for _, it := range items {
 		var added any
 		if !it.AddedAt.IsZero() {
@@ -121,7 +129,7 @@ func (s *Store) putCatalog(ctx context.Context, tx *sql.Tx, items []CatalogItem,
 			var one int
 			arrived = errors.Is(tx.QueryRowContext(ctx, `SELECT 1 FROM catalog_items WHERE id = ?`, it.ID).Scan(&one), sql.ErrNoRows)
 		}
-		tmdb := s.foundTMDB(ctx, tx, it)
+		tmdb := s.foundTMDB(ctx, tx, it, members[it.ID])
 		// A film's new copy, or its file replaced (an upgrade: a new item),
 		// while another copy of it is here: it didn't arrive.
 		if arrived && it.Kind == "movie" && tmdb != "" {

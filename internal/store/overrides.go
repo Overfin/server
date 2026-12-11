@@ -18,8 +18,10 @@ import (
 
 // fixesOf selects the hand fixes (id, tmdb, set_at) of the film or the
 // series whose ID is the SQL expression item: those its files carry (a
-// series', its episodes'), and the one waiting for its files to be read.
-// Two (twin files fixed apart) go by the later.
+// series', its episodes'), by their copies' fingerprints or, before the
+// copies are read, the index's (the same fingerprint, files.Fingerprint),
+// and the one waiting for its files to be read. Two (twin files fixed
+// apart) go by the later.
 func fixesOf(item string) string {
 	return `SELECT f.id, f.tmdb, f.set_at FROM title_fixes f JOIN catalog_items fi ON fi.id = ` + item + ` AND fi.kind = f.kind
 		WHERE f.item_id = fi.id OR f.id IN (
@@ -27,7 +29,38 @@ func fixesOf(item string) string {
 				WHERE c.item_id = fi.id
 			UNION ALL SELECT ff.fix_id FROM catalog_items e JOIN catalog_copies c ON c.item_id = e.id
 				JOIN title_fix_files ff ON ff.fingerprint = c.fingerprint
+				WHERE e.series_id = fi.id AND e.kind = 'episode'
+			UNION ALL SELECT ff.fix_id FROM index_files i JOIN title_fix_files ff ON ff.fingerprint = i.fingerprint
+				WHERE i.item_id = fi.id
+			UNION ALL SELECT ff.fix_id FROM catalog_items e JOIN index_files i ON i.item_id = e.id
+				JOIN title_fix_files ff ON ff.fingerprint = i.fingerprint
 				WHERE e.series_id = fi.id AND e.kind = 'episode')`
+}
+
+// fixOfNew is the hand fix of a film or a series (kind) being written, by
+// item ID, as fixOf, and also through the index's files of the item and of
+// members: items of the same write not in the catalog yet (a new series'
+// episodes), as the item itself may not be.
+func fixOfNew(ctx context.Context, q queryRower, itemID, kind string, members []string) (id int64, tmdb string, err error) {
+	list, _ := json.Marshal(append([]string{itemID}, members...))
+	err = q.QueryRowContext(ctx, `SELECT id, tmdb FROM (`+fixesOf("?")+`
+		UNION ALL SELECT f.id, f.tmdb, f.set_at FROM title_fixes f JOIN title_fix_files ff ON ff.fix_id = f.id
+			JOIN index_files i ON i.fingerprint = ff.fingerprint
+			WHERE f.kind = ? AND i.item_id IN (SELECT value FROM json_each(?)))
+		ORDER BY set_at DESC, id DESC LIMIT 1`, itemID, kind, string(list)).Scan(&id, &tmdb)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", nil
+	}
+	return id, tmdb, err
+}
+
+// FixesKeepFiles says whether a hand fix keeps files' fingerprints: the
+// index then reads new files' fingerprints, so a fixed file back under a
+// new item is known as fixed when the item is written.
+func (s *Store) FixesKeepFiles(ctx context.Context) (bool, error) {
+	var some bool
+	err := s.read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM title_fix_files)`).Scan(&some)
+	return some, err
 }
 
 // queryRower is a database, a connection or a transaction.

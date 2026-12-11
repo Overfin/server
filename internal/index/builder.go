@@ -1154,8 +1154,8 @@ func kindName(k rtmdb.Kind) string {
 // moves finds the pass's new files that are files that left another place
 // (moved): those that left its folders in this pass, and those that left
 // in another lately (store.DepartedFiles), by fingerprint. A new file is
-// read for its fingerprint only when some file left: a first build reads
-// none. It returns the fingerprints found again, and the files that left
+// read for its fingerprint only when some file left, or a hand fix keeps
+// files: a first build reads none. It returns the fingerprints found again, and the files that left
 // and weren't, to wait for.
 func (b *Builder) moves(ctx context.Context, c walk.Change, works []*work) ([]string, []store.Departed, error) {
 	moved, fps := map[string]seed{}, map[string]string{}
@@ -1200,7 +1200,13 @@ func (b *Builder) moves(ctx context.Context, c walk.Change, works []*work) ([]st
 			left = append(left, d)
 		}
 	}
-	if len(pool) == 0 {
+	// A hand fix keeping files: new files are read too, so a fixed one
+	// back under a new item is written as fixed (store.FixesKeepFiles).
+	fixed, err := b.DB.FixesKeepFiles(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(pool) == 0 && !fixed {
 		return nil, nil, nil
 	}
 	libs := files.NewLibraries(c.Library.Folders)
