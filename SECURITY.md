@@ -710,7 +710,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      each per 15 minutes. A browser that signed in with that email before
      keeps a device cookie (a random ID signed with the email, a year; it
      names no one and signs no one in): its wrong passwords count by
-     themselves, 10 per 15 minutes, outside the 100.
+     themselves, 10 per 15 minutes, outside the 100. So do a signed-in
+     person's, confirming it's them, by their login; a login made through
+     a screen code counts within the 100 too (a stolen login cookie could
+     make many).
      - Exception: guessing from many addresses blocks the email for new
        browsers for 15 minutes.
 104. The links Overfin emails carry 256 random bits and work once:

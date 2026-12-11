@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/overfin/server/internal/ids"
 )
 
 // Migration 173 puts in kids mode the logins with a session on a kids
@@ -22,10 +24,14 @@ func TestLoginKidsFromSessions(t *testing.T) {
 	}
 	login := func(profile string) string {
 		t.Helper()
-		l, _, err := s.CreateLogin(ctx, "ann", nil, "", time.Hour)
-		if err != nil {
+		// As CreateLogin wrote it then (later migrations add columns).
+		id, now := ids.New(ids.Login), time.Now().Unix()
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO logins (id, token_hash, subject, groups, refresh_token, checked_at,
+				created_at, last_active_at, expires_at) VALUES (?, ?, 'ann', '', ?, ?, ?, ?, ?)`,
+			id, hashToken(id), s.box.Seal(nil, "login refresh token "+id), now, now, now, now+3600); err != nil {
 			t.Fatal(err)
 		}
+		l := &Login{ID: id}
 		sess, _, err := s.CreateSession(ctx, acct.ID, profile, "", time.Hour)
 		if err != nil {
 			t.Fatal(err)

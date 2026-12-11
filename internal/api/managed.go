@@ -395,10 +395,7 @@ func (m *Managed) signIn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.Email = signedIn.Email
-		// Confirming it's them counts for this login only: someone guessing
-		// the email's password from elsewhere can't stop its person from
-		// confirming, nor the other way round.
-		client = "login " + login.ID
+		client = confirmingClient(login)
 	} else if !m.checked(w, r, req) || !m.cleanEmail(w, r, &req) {
 		return
 	}
@@ -452,6 +449,19 @@ func (m *Managed) signIn(w http.ResponseWriter, r *http.Request) {
 		m.rememberDevice(w, r, req.Email)
 	}
 	m.startLogin(w, r, u, req.Return, true)
+}
+
+// confirmingClient is who a signed-in person confirming their password
+// counts as (mayTry): this login only, so that someone guessing the
+// email's password from elsewhere can't stop its person from confirming,
+// nor the other way round. Not a login made through a screen code: a
+// stolen login cookie makes as many as it likes, so its tries count
+// against the email's cap from anywhere too.
+func confirmingClient(l *store.Login) string {
+	if l.ByCode {
+		return "code login " + l.ID
+	}
+	return "login " + l.ID
 }
 
 // mayTry says whether one more password may be tried for email from client

@@ -960,6 +960,9 @@ type Login struct {
 	// no profile when that was deleted ("").
 	Kids          bool
 	KidsProfileID string
+	// ByCode: made through a screen code (CreateCodeLogin), no password
+	// typed on its device.
+	ByCode bool
 }
 
 // groupSep separates stored group names; it can't appear in one.
@@ -967,17 +970,28 @@ const groupSep = "\n"
 
 // CreateLogin records a login and returns its secret token, the cookie value.
 func (s *Store) CreateLogin(ctx context.Context, subject string, groups []string, refreshToken string, lifetime time.Duration) (*Login, string, error) {
+	return s.createLogin(ctx, subject, groups, refreshToken, lifetime, false)
+}
+
+// CreateCodeLogin is CreateLogin for a device signed in through a screen
+// code (Login.ByCode).
+func (s *Store) CreateCodeLogin(ctx context.Context, subject string, lifetime time.Duration) (*Login, string, error) {
+	return s.createLogin(ctx, subject, nil, "", lifetime, true)
+}
+
+func (s *Store) createLogin(ctx context.Context, subject string, groups []string, refreshToken string, lifetime time.Duration,
+	byCode bool) (*Login, string, error) {
 	raw := make([]byte, 32)
 	rand.Read(raw)
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	now := s.now().UTC()
 	l := &Login{ID: ids.New(ids.Login), Subject: subject, Groups: groups, RefreshToken: refreshToken,
-		Checked: now, LastActive: now, Expires: now.Add(lifetime)}
+		Checked: now, LastActive: now, Expires: now.Add(lifetime), ByCode: byCode}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO logins (id, token_hash, subject, groups, refresh_token, checked_at, created_at, last_active_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO logins (id, token_hash, subject, groups, refresh_token, checked_at, created_at, last_active_at, expires_at, by_code)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		l.ID, hashToken(token), subject, strings.Join(groups, groupSep),
-		s.box.Seal([]byte(refreshToken), "login refresh token "+l.ID), now.Unix(), now.Unix(), now.Unix(), l.Expires.Unix())
+		s.box.Seal([]byte(refreshToken), "login refresh token "+l.ID), now.Unix(), now.Unix(), now.Unix(), l.Expires.Unix(), byCode)
 	if err != nil {
 		return nil, "", fmt.Errorf("store: creating login: %w", err)
 	}
@@ -989,7 +1003,7 @@ func (s *Store) LoginByToken(ctx context.Context, token string) (*Login, error) 
 	return s.scanLogin(s.read.QueryRowContext(ctx, `
 		SELECT id, subject, groups, refresh_token, checked_at, last_active_at, expires_at, coalesce(fresh_at, 0),
 			EXISTS (SELECT 1 FROM login_kids WHERE login_id = logins.id),
-			coalesce((SELECT profile_id FROM login_kids WHERE login_id = logins.id), '')
+			coalesce((SELECT profile_id FROM login_kids WHERE login_id = logins.id), ''), by_code
 		FROM logins WHERE token_hash = ? AND expires_at > ?`, hashToken(token), s.now().Unix()))
 }
 
@@ -998,7 +1012,7 @@ func (s *Store) LoginByID(ctx context.Context, id string) (*Login, error) {
 	return s.scanLogin(s.read.QueryRowContext(ctx, `
 		SELECT id, subject, groups, refresh_token, checked_at, last_active_at, expires_at, coalesce(fresh_at, 0),
 			EXISTS (SELECT 1 FROM login_kids WHERE login_id = logins.id),
-			coalesce((SELECT profile_id FROM login_kids WHERE login_id = logins.id), '')
+			coalesce((SELECT profile_id FROM login_kids WHERE login_id = logins.id), ''), by_code
 		FROM logins WHERE id = ? AND expires_at > ?`, id, s.now().Unix()))
 }
 
@@ -1007,7 +1021,7 @@ func (s *Store) scanLogin(row *sql.Row) (*Login, error) {
 	var groups string
 	var sealed []byte
 	var checked, active, expires, fresh, kids int64
-	err := row.Scan(&l.ID, &l.Subject, &groups, &sealed, &checked, &active, &expires, &fresh, &kids, &l.KidsProfileID)
+	err := row.Scan(&l.ID, &l.Subject, &groups, &sealed, &checked, &active, &expires, &fresh, &kids, &l.KidsProfileID, &l.ByCode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
