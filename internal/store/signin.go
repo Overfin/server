@@ -62,8 +62,8 @@ func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 // CreateUser adds someone by email.
 func (s *Store) CreateUser(ctx context.Context, email string, admin bool) (*User, error) {
 	p := &User{Subject: ids.New(ids.User), Email: email, Admin: admin, Created: s.now().UTC()}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO users (subject, email, admin, created_at) VALUES (?, ?, ?, ?)`,
-		p.Subject, p.Email, boolInt(admin), p.Created.Unix())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO users (subject, email, email_key, admin, created_at) VALUES (?, ?, fold(?), ?, ?)`,
+		p.Subject, p.Email, p.Email, boolInt(admin), p.Created.Unix())
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return nil, ErrEmailTaken
 	}
@@ -108,7 +108,19 @@ func (s *Store) SubjectsInGroup(ctx context.Context, group string) (map[string]b
 
 // UserByEmail finds someone by email, whatever its case.
 func (s *Store) UserByEmail(ctx context.Context, email string) (*User, error) {
-	return scanUser(s.read.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE email = ?`, email))
+	// By the folded address; one of two people whose addresses differ only
+	// by a letter's case (made before migration 176) by theirs as typed.
+	return scanUser(s.read.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE email_key = fold(?) OR email = ?
+		ORDER BY email = ? DESC LIMIT 1`, email, email, email))
+}
+
+// EmailTwins counts the people whose address differs from another's only
+// by the case of a letter outside A to Z, made before addresses were
+// compared so (migration 176): each signs in with theirs as typed.
+func (s *Store) EmailTwins(ctx context.Context) (int, error) {
+	var n int
+	err := s.read.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE email_key IS NULL`).Scan(&n)
+	return n, err
 }
 
 // UserBySubject finds someone by their subject.
@@ -167,7 +179,7 @@ func (s *Store) SetPassword(ctx context.Context, subject, hash string) error {
 
 // SetEmail changes someone's email.
 func (s *Store) SetEmail(ctx context.Context, subject, email string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET email = ? WHERE subject = ?`, email, subject)
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET email = ?, email_key = fold(?) WHERE subject = ?`, email, email, subject)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return ErrEmailTaken
 	}

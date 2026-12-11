@@ -273,6 +273,12 @@ func run(logger *slog.Logger) error {
 		logger.Info("the database copied before migrating it", "copy", copied)
 	}
 	logger.Info("database ready", "path", cfg.Storage.Path)
+	if n, err := db.EmailTwins(context.Background()); err != nil {
+		return err
+	} else if n > 0 {
+		logger.Warn("people whose email differs from another's only by an accented letter's case: each still signs in with theirs as typed; "+
+			"find them in the control panel's People and change or remove one", "people", n)
+	}
 	// Titles' ages from their ratings (the table of ages comes with
 	// Overfin), and kids profiles' ceilings from before ages, as ages.
 	if err := db.RefreshTitleAges(context.Background()); err != nil {
