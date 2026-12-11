@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Name tidies a name someone typed (a profile's, a category's…): spaces
@@ -16,13 +18,16 @@ import (
 // it's then plain text of at most max characters, accented ones and other
 // scripts counted as one each; "" is ok.
 func Name(s string, max int) (name string, ok bool) {
-	name = strings.Join(strings.Fields(s), " ")
+	// One form (NFC): a decomposed "é" is one character, and the same
+	// name typed either way is the same name.
+	name = norm.NFC.String(strings.Join(strings.Fields(s), " "))
 	return name, utf8.RuneCountInString(name) <= max && Plain(name, len(name)) == name
 }
 
 // Plain removes markup, control characters and bidirectional overrides,
 // collapses runs of whitespace (keeping paragraph breaks), and cuts the
-// result to at most max bytes without splitting a character.
+// result to at most max bytes without splitting a character: an accent's
+// combining mark, a joined emoji or a flag stays whole or goes whole.
 func Plain(s string, max int) string {
 	// Invisible characters go before tags are looked for: dropped later,
 	// "<\u202Escript>" would close up into "<script>".
@@ -149,5 +154,45 @@ func truncate(s string, max int) string {
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
+	// Back to where a character starts: not before a mark that belongs
+	// to the one before, nor next to a joiner, nor inside a flag.
+	for cut > 0 {
+		next, _ := utf8.DecodeRuneInString(s[cut:])
+		prev, size := utf8.DecodeLastRuneInString(s[:cut])
+		if !extends(next) && !isJoiner(prev) && !isJoiner(next) && !(isRegional(next) && oddRegionals(s[:cut])) {
+			break
+		}
+		cut -= size
+	}
 	return strings.TrimRight(s[:cut], " \n")
+}
+
+// extends reports a character that belongs to the one before it: a
+// combining mark (an accent, a variation selector), an emoji's skin tone,
+// a tag character (within a flag such as England's).
+func extends(r rune) bool {
+	return unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc) ||
+		r >= 0x1F3FB && r <= 0x1F3FF || r >= 0xE0020 && r <= 0xE007F
+}
+
+// isJoiner reports the zero-width joiner and non-joiner, which join the
+// characters on both sides.
+func isJoiner(r rune) bool { return r == 0x200C || r == 0x200D }
+
+// isRegional reports a regional indicator: two make a flag.
+func isRegional(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
+
+// oddRegionals reports whether s ends with an odd number of regional
+// indicators: cutting there would split a flag.
+func oddRegionals(s string) bool {
+	n := 0
+	for len(s) > 0 {
+		r, size := utf8.DecodeLastRuneInString(s)
+		if !isRegional(r) {
+			break
+		}
+		n++
+		s = s[:len(s)-size]
+	}
+	return n%2 == 1
 }
