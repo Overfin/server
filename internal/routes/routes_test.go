@@ -58,6 +58,22 @@ func TestLoadRejectsDuplicateRoutes(t *testing.T) {
 	}
 }
 
+// Two patterns that overlap (neither more specific): an error, not
+// ServeMux's panic.
+func TestOverlappingRoutesAnError(t *testing.T) {
+	r := NewRegistrar(http.NewServeMux(), func(h http.Handler) http.Handler { return h })
+	ok := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	if err := r.Handle("GET /api/v1/things/{id}/x", ok); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Handle("GET /api/v1/things/a/{name}", ok); err == nil {
+		t.Error("an overlapping route was accepted")
+	}
+	if _, ok := r.Routes()["GET /api/v1/things/a/{name}"]; ok {
+		t.Error("the refused route is listed")
+	}
+}
+
 func TestHandleProtectsAndHandlePublicDoesNot(t *testing.T) {
 	protected := map[string]bool{}
 	mux := http.NewServeMux()
@@ -97,7 +113,8 @@ func TestNavigationCodes(t *testing.T) {
 			t.Errorf("%s: %v", p, err)
 		}
 	}
-	for _, p := range []string{"GET /api/v1/{x}/invite", "GET /api/v1/a/{b}/{c}", "GET /api/v1/files/{rest...}", "POST /api/v1/x/{code}"} {
+	for _, p := range []string{"GET /api/v1/{x}/invite", "GET /api/v1/a/{b}/{c}", "GET /api/v1/files/{rest...}", "POST /api/v1/x/{code}",
+		"GET /api/v1/{code}"} {
 		if err := r.HandleNavigation(p, ok); err == nil {
 			t.Errorf("%s was accepted", p)
 		}

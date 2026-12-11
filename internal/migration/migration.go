@@ -98,9 +98,10 @@ func source(h feature.Host) (string, bool) {
 	return from, personal.CheckURL(from) == nil
 }
 
-// Offer: bringing a history, once the other server is named.
+// Offer: bringing a history, once the other server is named; never in a
+// demo.
 func (Feature) Offer(h feature.Host) (name, value string, ok bool) {
-	if _, ok := source(h); !ok {
+	if _, ok := source(h); !ok || h.Demo() {
 		return "", "", false
 	}
 	return "claim", "copy", true

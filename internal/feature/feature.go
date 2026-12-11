@@ -70,6 +70,9 @@ type Host interface {
 	// visitor may have an account (required group…), and that they have
 	// none yet.
 	HandleVisitor(pattern string, h VisitorHandler) error
+	// Handle and HandleVisitor are for Setup only: elsewhere (an offer, an
+	// export, a hook) they answer an error.
+	//
 	// HandleAdmin registers a control panel route, for the feature's tab.
 	// The pattern is "METHOD /path"; the core files it under
 	// /admin/api/modules/<name>/path, on the panel's private listener, where
@@ -83,6 +86,10 @@ type Host interface {
 	// SiteURL is the site's address, e.g. "https://example.org", for links
 	// to it; empty when the core doesn't know it.
 	SiteURL() string
+	// Demo says the server is a demo (site.demo): visitors share its
+	// accounts, and nothing they do may last (the core refuses what
+	// would; a feature offers nothing that would).
+	Demo() bool
 	// SignUpLink is the link where people make their account at the
 	// identity provider, for an invitation that has uses left until a time.
 	// previous is the ID it returned last time for that invitation (empty

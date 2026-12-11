@@ -63,6 +63,12 @@ func (h *host) Setting(key string) string { return h.mount.Settings[key] }
 
 func (h *host) SiteURL() string { return h.mount.SiteURL }
 
+func (h *host) Demo() bool { return h.mount.Library.Sessions != nil && h.mount.Library.Sessions.Demo }
+
+// errNoRoutes: a host given outside Setup (an offer, an export, a hook)
+// takes no routes.
+var errNoRoutes = errors.New("routes are registered in Setup only")
+
 func (h *host) SignUpLink(ctx context.Context, previous string, uses int, until time.Time) (string, string, error) {
 	if h.mount.SignUp == nil {
 		return "", "", nil
@@ -104,6 +110,9 @@ func (h *host) HandleAdmin(pattern string, fn http.HandlerFunc) error {
 }
 
 func (h *host) Handle(pattern string, fn feature.Handler) error {
+	if h.reg == nil {
+		return fmt.Errorf("module %s: %q: %w", h.mount.Module.Info().Name, pattern, errNoRoutes)
+	}
 	l := h.mount.Library
 	return h.reg.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		c := l.Sessions.Current(w, r)
@@ -115,6 +124,9 @@ func (h *host) Handle(pattern string, fn feature.Handler) error {
 }
 
 func (h *host) HandleVisitor(pattern string, fn feature.VisitorHandler) error {
+	if h.reg == nil {
+		return fmt.Errorf("module %s: %q: %w", h.mount.Module.Info().Name, pattern, errNoRoutes)
+	}
 	l := h.mount.Library
 	return h.reg.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		id, _ := identity.FromContext(r.Context()) // the registrar guarantees one
@@ -142,6 +154,10 @@ func (v visitor) Copy(w http.ResponseWriter, from, username, password string) bo
 		return false
 	}
 	l := v.mount.Library
+	// A demo's accounts are shared: no history comes in.
+	if l.Sessions.InDemo(w) {
+		return false
+	}
 	old, err := personal.NewServer(from)
 	if err != nil {
 		l.Logger.Error("migration: the other server's address isn't usable", "from", from)
@@ -167,6 +183,11 @@ func (h callerHistory) Copied(ctx context.Context) (bool, error) {
 }
 
 func (h callerHistory) Copy(w http.ResponseWriter, r *http.Request, from, username, password string) bool {
+	// A demo's accounts are shared: one visitor's history would be in
+	// everyone's profile, and use up its one copy.
+	if h.l.Sessions.InDemo(w) {
+		return false
+	}
 	if username == "" || len(username) > 128 || password == "" || len(password) > 256 {
 		problem.Send(w, problem.InvalidRequest, "")
 		return false

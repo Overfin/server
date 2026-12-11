@@ -35,3 +35,18 @@ func TestModuleAdminRoutes(t *testing.T) {
 		t.Errorf("no panel: %v", err)
 	}
 }
+
+// A host given outside Setup (an offer, an export, a hook) takes no
+// routes: an error, not a crash.
+func TestModuleRoutesOutsideSetup(t *testing.T) {
+	h := &host{mount: Mount{Module: demoModule{}}}
+	if err := h.Handle("GET /api/v1/demo", func(*feature.Caller, http.ResponseWriter, *http.Request) {}); err == nil {
+		t.Error("Handle accepted")
+	}
+	if err := h.HandleVisitor("GET /api/v1/demo", func(feature.Visitor, http.ResponseWriter, *http.Request) {}); err == nil {
+		t.Error("HandleVisitor accepted")
+	}
+	if h.Demo() {
+		t.Error("a demo without sessions")
+	}
+}
