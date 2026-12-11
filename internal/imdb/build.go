@@ -2,7 +2,6 @@ package imdb
 
 import (
 	"bufio"
-	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -29,15 +28,10 @@ var kinds = map[string]Kind{
 	"tvEpisode": Episode, "tvSpecial": Special,
 }
 
-// maxSeasons bounds the seasons a build keeps in memory: far above IMDb's
-// (well under a million).
-const maxSeasons = 10_000_000
-
 // Build writes a file Open reads from the three datasets, uncompressed:
 // title.basics, title.episode and title.ratings. They're read side by
 // side, once each, in IMDb's order (by ID, as text), so memory stays small
-// whatever their size: only each season's sums are kept until the end. It
-// returns how many titles it wrote.
+// whatever their size. It returns how many titles it wrote.
 func Build(out io.Writer, basics, episodes, ratings io.Reader, now time.Time) (int, error) {
 	b, err := newTable(basics, "tconst", "titleType", "isAdult", "startYear", "endYear", "runtimeMinutes")
 	if err != nil {
@@ -55,8 +49,6 @@ func Build(out io.Writer, basics, episodes, ratings io.Reader, now time.Time) (i
 	w := &writer{w: bufio.NewWriterSize(out, 1<<20), buf: make([]byte, 0, 64)}
 	w.write([]byte(magic))
 	w.begin()
-	type sums struct{ weighted, votes, episodes float64 }
-	seasons := map[[2]uint64]*sums{} // series number, season → its rated episodes' sums
 	titles := 0
 	for {
 		row, ok, err := b.next()
@@ -119,21 +111,6 @@ func Build(out io.Writer, basics, episodes, ratings io.Reader, now time.Time) (i
 		}
 		w.write(rec)
 		titles++
-
-		if kind == Episode && series > 0 && rating > 0 && t.Season > 0 {
-			k := [2]uint64{series, uint64(t.Season)}
-			s := seasons[k]
-			if s == nil {
-				if len(seasons) >= maxSeasons {
-					return 0, errors.New("imdb: more seasons than IMDb has")
-				}
-				s = &sums{}
-				seasons[k] = s
-			}
-			s.weighted += float64(rating) / 10 * float64(votes)
-			s.votes += float64(votes)
-			s.episodes++
-		}
 	}
 
 	// The rest of the other two, read to the end: a row out of order
@@ -150,31 +127,10 @@ func Build(out io.Writer, basics, episodes, ratings io.Reader, now time.Time) (i
 		}
 	}
 
-	// The seasons, by series in IMDb's order (as text), then by number.
+	// The second part, empty (seasons' ratings before 2026-12-11).
 	seasonsAt := w.at
 	titleBlocks := w.blocks
 	w.begin()
-	keys := make([][2]uint64, 0, len(seasons))
-	for k := range seasons {
-		keys = append(keys, k)
-	}
-	slices.SortFunc(keys, func(a, b [2]uint64) int {
-		if a[0] != b[0] {
-			return strings.Compare(text(a[0]), text(b[0]))
-		}
-		return cmp.Compare(a[1], b[1])
-	})
-	for i, k := range keys {
-		s := seasons[k]
-		first := i == 0 || keys[i-1][0] != k[0]
-		rec := w.record(k[0], first)
-		rec = binary.AppendUvarint(rec, k[1])
-		rec = binary.AppendUvarint(rec, uint64(math.Round(s.weighted/s.votes*100)))
-		rec = binary.AppendUvarint(rec, uint64(s.votes))
-		rec = binary.AppendUvarint(rec, uint64(s.episodes))
-		w.write(rec)
-	}
-
 	indexAt := w.at
 	seasonBlocks := w.blocks
 	w.blocks = titleBlocks
