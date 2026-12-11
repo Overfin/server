@@ -107,6 +107,9 @@ func (sh *shared) federation(cfg *config.Config) *msfp.Engine {
 	address := federationAddress(cfg, sh.logger)
 	if eng := f.engine.Load(); eng != nil {
 		eng.SetDiscovery(cfg.Federation.Discovery)
+		// The cap saved in the panel: what paired servers play here
+		// follows it at once (raised or removed too, not at a restart).
+		eng.SetMaxBitrate(cfg.Limits.MaxBitrateKbps)
 		if address != "" && address != f.address {
 			// Another site address: a move (MSFP core section 13),
 			// announced once this server answers there.

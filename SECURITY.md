@@ -1067,7 +1067,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      in files the copy index probed and found a video in, while they're
      still the file probed (its fingerprint), each opened through rule 78's checks
      and handed to reelmark's ffmpeg and ffprobe as the file Overfin holds
-     open, one run at a time, stopped while anything is being converted;
+     open, read as the type its first bytes say (none known: refused; a
+     concat list or playlist posing as a video is never followed), the
+     file protocol only, at the lowest priority, one run at a time,
+     stopped while anything is being converted;
      what reelmark reads is kept by fingerprint beside the database, never
      a path. What it finds is kept as times and closed kinds only.
 

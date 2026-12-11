@@ -691,18 +691,18 @@ func (k *Keeper) readFrames(ctx context.Context, libs files.Libraries, twins []v
 	if err != nil {
 		return err
 	}
+	// The file checked is the one read: kept open, never opened again by
+	// its path.
 	file, err := libs.Open(v.f.Path)
 	if err != nil {
 		return err
 	}
-	real := file.Real
+	defer file.Close()
 	dir := file.Root
-	changed := file.Info.Size() != v.size || file.Info.ModTime().Unix() != v.mod
-	file.Close()
-	if changed {
+	if file.Info.Size() != v.size || file.Info.ModTime().Unix() != v.mod {
 		return errChanged
 	}
-	if err := k.Prober.ReadFrames(ctx, real, pr); err != nil {
+	if err := k.Prober.ReadFramesFile(ctx, file.File, pr); err != nil {
 		return err
 	}
 	b, err := keepable(pr, dir)
@@ -732,20 +732,19 @@ func passing(err error) bool {
 }
 
 // read probes a version's file, checked again (files.Libraries.Open)
-// and unchanged since it was listed; dir is its folder, which the kept
-// probe mustn't name.
+// and unchanged since it was listed, as the file opened then (never
+// opened again by its path); dir is its folder, which the kept probe
+// mustn't name.
 func (k *Keeper) read(ctx context.Context, libs files.Libraries, v version) (*describe.Probe, string, error) {
 	file, err := libs.Open(v.f.Path)
 	if err != nil {
 		return nil, "", err
 	}
-	real := file.Real
-	changed := file.Info.Size() != v.size || file.Info.ModTime().Unix() != v.mod
-	file.Close()
-	if changed {
+	defer file.Close()
+	if file.Info.Size() != v.size || file.Info.ModTime().Unix() != v.mod {
 		return nil, "", errChanged
 	}
-	pr, err := k.Prober.Probe(ctx, real)
+	pr, err := k.Prober.ProbeFile(ctx, file.File)
 	if err != nil {
 		return nil, "", err
 	}

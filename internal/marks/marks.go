@@ -492,7 +492,8 @@ func (k *Keeper) runWhenIdle(ctx context.Context, libs files.Libraries, u unit, 
 // they stop the pass.
 func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu string, failures *streak.Pass) (int, error) {
 	paths := make([]string, len(u.compare))
-	fps := map[string]string{} // reelmark's path → fingerprint
+	fps := map[string]string{}      // reelmark's path → fingerprint
+	demuxers := map[string]string{} // reelmark's path → ffmpeg's demuxer
 	for i, f := range u.compare {
 		fl, err := libs.Open(f.path)
 		if err != nil {
@@ -507,6 +508,11 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 		}
 		paths[i] = fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), fl.Fd())
 		fps[paths[i]] = f.fp
+		// The type its bytes say, which ffmpeg reads it as: a concat list
+		// or a playlist posing as a video is never followed. "" refuses it.
+		head := make([]byte, describe.SniffSize)
+		n, _ := fl.ReadAt(head, 0)
+		demuxers[paths[i]] = describe.Demuxer(describe.Sniff(head[:n]))
 	}
 	var stats unitStats
 	began := time.Now()
@@ -514,7 +520,8 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 	// have shown unfound: the unit's markings aren't finished.
 	var picturesFailed error
 	a := reelmark.Analyser{
-		Reader: reelmark.Reader{Tools: reelmark.Tools{FFmpeg: k.FFmpeg, FFprobe: k.FFprobe, GPU: gpu}, CacheDir: filepath.Join(k.CacheDir, "reelmark"),
+		Reader: reelmark.Reader{Tools: reelmark.Tools{FFmpeg: k.FFmpeg, FFprobe: k.FFprobe, GPU: gpu,
+			Demuxer: func(path string) string { return demuxers[path] }, Nice: 19}, CacheDir: filepath.Join(k.CacheDir, "reelmark"),
 			Measure: stats.add},
 		Pictures: func(path string) []reelmark.Picture {
 			p, err := k.pictures(ctx, path, fps[path])
@@ -573,13 +580,13 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 			// a row are the machine's, likelier than the files'.
 			record, stop := failures.Failed(fp)
 			if record {
-				k.Logger.Warn("marks: a file couldn't be read again; tried again in a week", "item", f.item, "err", r.Err)
+				k.Logger.Warn("marks: a file couldn't be marked again; tried again in a week", "item", f.item, "err", r.Err)
 				if err := k.DB.MarksFailed(ctx, fp, u.basis, at); err != nil {
 					return marked, err
 				}
 				continue
 			}
-			k.Logger.Warn("marks: a file couldn't be read; tried again at the next pass", "item", f.item, "err", r.Err)
+			k.Logger.Warn("marks: a file couldn't be marked; tried again at the next pass", "item", f.item, "err", r.Err)
 			stopped = stopped || stop
 			continue
 		}

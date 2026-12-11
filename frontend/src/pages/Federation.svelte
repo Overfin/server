@@ -481,7 +481,7 @@
     );
     if (!yes) return;
     try {
-      await api('POST', `/admin/api/federation/peers/${p.id}/confirm-key`, {});
+      await api('POST', `/admin/api/federation/peers/${p.id}/confirm-key`, { fingerprint: p.pending.fingerprint });
       toast(`${p.name}'s new key confirmed.`);
     } catch (err) {
       toast(message(err), true);
