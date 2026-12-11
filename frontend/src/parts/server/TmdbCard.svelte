@@ -70,7 +70,10 @@
   $effect(() => unsaved(() => key.trim() !== '' || country !== saved.country || shown !== saved.shown));
 
   async function save() {
-    if (country === saved.country && shown === saved.shown) return;
+    if (country === saved.country && shown === saved.shown) {
+      toast('Nothing to save.');
+      return;
+    }
     if (country !== saved.country &&
       !(await ask('Titles\' ages will be worked out again: what kids profiles and categories show may change. Change the country?', { yes: 'Change' }))) {
       country = saved.country;
