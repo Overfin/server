@@ -246,6 +246,34 @@ test('the player restarts a freed stream at the same place, quietly', async () =
   await player.close();
 });
 
+test('a renewal the server refuses is told once, never left an unhandled rejection', async () => {
+  let n = 0;
+  const state = { gone: null };
+  fakeServer({
+    'GET /api/v1/titles/title_movie_tmdb_1': () => [200, plainPage()],
+    'POST /api/v1/playback': (_, body) => (++n === 1 ? [201, answer(n, body)] : [503, { type: 'server-busy', title: 'Busy', status: 503 }]),
+    'POST /api/v1/playback/pb1/progress': () => state.gone || [204, null],
+    'POST /api/v1/playback/pb1/stop': () => [204, null],
+  });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on('unhandledRejection', onUnhandled);
+  const video = fakeVideo();
+  const errors = [];
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', {
+    startMs: 0, env: chrome(), onError: (e) => errors.push(e),
+  });
+  state.gone = [410, { type: 'playback-expired', status: 410 }];
+  video.emit('seeked'); // finds the playback gone: a renewal, refused
+  await settle();
+  await settle();
+  process.off('unhandledRejection', onUnhandled);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].status, 503);
+  assert.deepEqual(unhandled, []);
+  await player.close();
+});
+
 test('after a night on pause, a playback the server forgot restarts too', async () => {
   const { calls, state } = playbackServer();
   const video = fakeVideo();

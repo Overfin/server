@@ -1499,7 +1499,7 @@ export class Player {
       play: () => {
         const was = this.pausedAt;
         this.pausedAt = 0;
-        if (this.lapsed && this.lapsed === this.playback) this.renew();
+        if (this.lapsed && this.lapsed === this.playback) this.later(this.renew());
         else if (was) this.report();
       },
       timeupdate: () => { this.settled(); this.fillSubtitles(); this.watchTrial(); },
@@ -1563,7 +1563,7 @@ export class Player {
         if (unreachable(err)) {
           if (overtaken()) return null;
           this.dropReplaced();
-          this.options.onError?.(err);
+          this.tell(err);
           throw err;
         }
         page = {};
@@ -1577,7 +1577,7 @@ export class Player {
     this.page = null;
     this.dropReplaced();
     const err = new OverfinError(409, { type: 'not-playable', title: 'This item can\'t be played', status: 409 });
-    this.options.onError?.(err);
+    this.tell(err);
     throw err;
   }
 
@@ -1622,7 +1622,7 @@ export class Player {
         return this.start(at);
       }
       this.dropReplaced();
-      this.options.onError?.(err);
+      this.tell(err);
       throw err;
     }
     if (overtaken()) {
@@ -1800,8 +1800,23 @@ export class Player {
     this.trial = null;
     this.minLevel = Math.max(this.minLevel, d.level + 1);
     this.lastFallback = why;
-    this.restart(!this.video.paused || this.video.autoplay);
+    this.later(this.restart(!this.video.paused || this.video.autoplay));
     return true;
+  }
+
+  // tell gives onError a failure, noting it was told.
+  tell(err) {
+    if (err && typeof err === 'object') (this.told ||= new WeakSet()).add(err);
+    this.options.onError?.(err);
+  }
+
+  // later waits for a start begun by the player itself (a step down, a
+  // renewal, a restart after a failure), nobody awaiting it: a failure
+  // start didn't tell onError is told now, and none is left unhandled.
+  later(started) {
+    Promise.resolve(started).catch((err) => {
+      if (!this.told?.has(err)) this.tell(err);
+    });
   }
 
   /** The decision the playback plays by (chooseDelivery's), or null before it plays. */
@@ -2283,8 +2298,7 @@ export class Player {
       // A stream that failed (the network) is renewed, keeping what it
       // has; one whose media failed, or that stalls with media before
       // it, starts over.
-      if (data?.type === 'mediaError' || data?.details === 'stalled') this.restart();
-      else this.renew();
+      this.later(data?.type === 'mediaError' || data?.details === 'stalled' ? this.restart() : this.renew());
       return;
     }
     this.video.pause();
@@ -2332,7 +2346,7 @@ export class Player {
     this.waiting = false;
     if (shown) this.options.onReconnecting?.(false);
     if (this.closed || pb !== this.playback) return;
-    this.renew(playOn ? !this.video.paused : wasPlaying);
+    this.later(this.renew(playOn ? !this.video.paused : wasPlaying));
   }
 
   // gone handles a playback the server no longer has.
@@ -2349,7 +2363,7 @@ export class Player {
         this.lapsed = pb;
         return;
       }
-      this.renew();
+      this.later(this.renew());
       return;
     }
     if (err.status !== 410) return;
