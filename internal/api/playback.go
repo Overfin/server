@@ -153,6 +153,9 @@ func (pb Playback) replacedBy(ctx context.Context, old, s *playback.Stream, rene
 // on paired servers alike, by its key. Each has its own length and mark;
 // positions are times in all (Tickets.Inherit).
 func (pb Playback) inherit(ctx context.Context, from, s *playback.Stream, renewed bool) {
+	// The playback has begun: a client leaving now doesn't make the two
+	// unlike titles.
+	ctx = context.WithoutCancel(ctx)
 	a, b := pb.titleKey(ctx, from), pb.titleKey(ctx, s)
 	if a == "" || a != b {
 		return

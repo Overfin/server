@@ -701,7 +701,11 @@ func (t *Tickets) remove(s *Stream, reason, by string, now time.Time) bool {
 			o.takenBy, o.takeover = nil, false
 		}
 	}
-	t.ended[s.ID+"/"+s.ProfileID] = Ended{Reason: reason, By: by, at: now, stream: s}
+	e := Ended{Reason: reason, By: by, at: now}
+	if reason == "expired" {
+		e.stream = s // only a lapsed playback is ever renewed (Lapsed): no other held in memory
+	}
+	t.ended[s.ID+"/"+s.ProfileID] = e
 	for k, e := range t.ended {
 		if now.Sub(e.at) >= endedFor {
 			delete(t.ended, k)
