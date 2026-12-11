@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"mime"
 	"net/http"
 	"slices"
@@ -26,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/msfp-io/msfp-go"
+
 	"github.com/overfin/server/internal/catalog"
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/connector"
@@ -191,6 +193,9 @@ type Panel struct {
 	appCalls appLimiter
 	stats    statsCache
 
+	// featuresMu: one change of the feature settings at a time, each
+	// over the last (setFeatures).
+	featuresMu sync.Mutex
 	mu         sync.Mutex
 	sessions   map[string]*session // by token hash
 	localTries localTries          // the panel's own login: its tries, failed or being checked
@@ -655,13 +660,39 @@ func inWords(err error) string {
 	return strings.Join(out, " ")
 }
 
+// setFeatures changes the feature settings it's sent, over the current
+// ones: the limits or the wishes whole, a module's values one by one.
+// Each page sends its own part only, so two pages (Features &
+// limits, Registration) saved one after the other don't undo each other.
 func (p *Panel) setFeatures(w http.ResponseWriter, r *http.Request, s *session) {
-	var f config.Features
+	var req struct {
+		Limits  *config.Limits               `json:"limits"`
+		Wishes  *config.Wishes               `json:"wishes"`
+		Modules map[string]map[string]string `json:"modules"`
+	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f); err != nil {
+	if err := dec.Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "not valid feature settings"})
 		return
+	}
+	p.featuresMu.Lock()
+	defer p.featuresMu.Unlock()
+	f := p.Features.Features()
+	if req.Limits != nil {
+		f.Limits = *req.Limits
+	}
+	if req.Wishes != nil {
+		f.Wishes = *req.Wishes
+	}
+	for name, values := range req.Modules {
+		if f.Modules == nil {
+			f.Modules = map[string]map[string]string{}
+		}
+		if f.Modules[name] == nil {
+			f.Modules[name] = map[string]string{}
+		}
+		maps.Copy(f.Modules[name], values)
 	}
 	if err := p.Features.SetFeatures(r.Context(), f); err != nil {
 		// Validation errors name the setting and why; they carry no

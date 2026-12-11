@@ -84,7 +84,10 @@
   async function save() {
     // An empty number field is refused, not saved as 0.
     for (const fl of fields) if (fl.kind === 'number') numberIn(values[fl.path], fl.label, fl.zero);
-    const out = await api<{ features: FeatureSettings }>('PUT', '/admin/api/features', collect());
+    // This page's part only (limits, wishes): Registration's settings are
+    // kept as the server has them now.
+    const { limits, wishes } = collect();
+    const out = await api<{ features: FeatureSettings }>('PUT', '/admin/api/features', { limits, wishes });
     data!.features = out.features;
     settle();
     toast('Saved and applied.');
