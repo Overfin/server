@@ -53,9 +53,6 @@ type Stream struct {
 	// its stream fetched from there; this one keeps the profile's side
 	// (where it is, its limits).
 	Remote *Remote
-	// Origin is the site of the paired server whose viewer plays it,
-	// through that server; "" for this server's own.
-	Origin string
 	// Reason, for a playback of this server's own players on the new
 	// API, is why its player chose that delivery: a closed code the
 	// control panel translates (Reasons), never the player's text.
@@ -473,7 +470,7 @@ func (t *Tickets) Continue(s *Stream, ticket string, replaced *Stream, now time.
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	d := s.Delivery
-	if t.byID[s.ID] != s || s.starting || d == nil || s.Remote != nil || s.Origin != "" {
+	if t.byID[s.ID] != s || s.starting || d == nil || s.Remote != nil {
 		return false
 	}
 	h := ticketHash(ticket)
@@ -482,7 +479,7 @@ func (t *Tickets) Continue(s *Stream, ticket string, replaced *Stream, now time.
 			return true
 		}
 		od := o.Delivery
-		if (o != replaced && !t.expired(o, now)) || o.Remote != nil || o.Origin != "" || od == nil ||
+		if (o != replaced && !t.expired(o, now)) || o.Remote != nil || od == nil ||
 			o.SessionID != s.SessionID || o.ProfileID != s.ProfileID || o.ItemID != s.ItemID || o.SourceID != s.SourceID ||
 			od.Protocol != d.Protocol {
 			return false

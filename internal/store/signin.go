@@ -177,15 +177,6 @@ func (s *Store) SetPassword(ctx context.Context, subject, hash string) error {
 	return tx.Commit()
 }
 
-// SetEmail changes someone's email.
-func (s *Store) SetEmail(ctx context.Context, subject, email string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE users SET email = ?, email_key = fold(?) WHERE subject = ?`, email, email, subject)
-	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
-		return ErrEmailTaken
-	}
-	return oneRow(res, err)
-}
-
 // ErrLastAdmin: the change would leave no admin, so nobody could come in
 // (the server would start on its setup again).
 var ErrLastAdmin = errors.New("store: the last admin")

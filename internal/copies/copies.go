@@ -57,14 +57,6 @@ func CopyID(key []byte, fingerprint string) string {
 	return "v" + strings.ToLower(idEncoding.EncodeToString(mac(key, "file", fingerprint)[:16]))
 }
 
-// EpisodeCopyID is the ID of the copy of an episode a file holds after
-// its first (a file of S01E01-E02 is one item; its copy, fileCopyID): a
-// keyed hash of the file's copy ID and the episode's title key, so each
-// episode's copy has its own ID, no path kept.
-func EpisodeCopyID(key []byte, fileCopyID, titleKey string) string {
-	return "v" + strings.ToLower(idEncoding.EncodeToString(mac(key, "episode", fileCopyID, titleKey)[:16]))
-}
-
 // PeerCopyID is the ID Overfin's players know a paired server's copy by:
 // a keyed hash of the pairing, the title's key there and the paired
 // server's version ID, so that players see one kind of ID and never the

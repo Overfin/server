@@ -431,13 +431,6 @@ func (c *Cache) Load() {
 	}
 }
 
-// Used is how many bytes the cache holds, and how many files.
-func (c *Cache) Used() (int64, int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.used, len(c.entries)
-}
-
 // Fetching ahead: when the backend says titles came (its events), the
 // gateway fetches their artwork into the cache, one at a time, at the sizes
 // browsers asked for that kind of image here, so the first visitor doesn't

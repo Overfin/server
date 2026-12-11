@@ -53,7 +53,6 @@ func TestContinue(t *testing.T) {
 		"another master":  func(s *Stream) { s.Delivery.Master = []byte("other") },
 		"other segments":  func(s *Stream) { s.MediaPlaylist = []byte(strings.Replace(servedPlaylist, "4.5", "4.4", 1)) },
 		"a file":          func(s *Stream) { s.Delivery.Protocol = wire.ProtocolFile },
-		"a paired viewer": func(s *Stream) { s.Origin = "https://elsewhere.example" },
 		"not a delivery":  func(s *Stream) { s.Delivery = nil; s.Remote = &Remote{} },
 	} {
 		n := hlsStream(tk, now, edit)

@@ -11,7 +11,6 @@ import (
 
 	"github.com/overfin/server/internal/feature"
 	"github.com/overfin/server/internal/identity"
-	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/lang"
 	"github.com/overfin/server/internal/library"
 	"github.com/overfin/server/internal/pin"
@@ -27,8 +26,6 @@ type Account struct {
 	Sessions    *Sessions
 	Provisioner *provision.Provisioner
 	Logger      *slog.Logger
-	// Images, when set, forgets a deleted account's image access.
-	Images *images.Pipeline
 	// PINs checks a profile's PIN before it downloads its own data.
 	PINs *pin.Checker
 	// Mounts are the modules switched on, for their say in creating

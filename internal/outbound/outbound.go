@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/netip"
 	"sync"
 	"sync/atomic"
@@ -45,21 +44,6 @@ func DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	d := dial
 	mu.RUnlock()
 	return d(ctx, network, addr)
-}
-
-// Transport is an HTTP transport whose connections go through DialContext:
-// no proxy from the environment, TLS end to end with the other server.
-func Transport() *http.Transport {
-	return &http.Transport{
-		DialContext:         DialContext,
-		TLSHandshakeTimeout: 10 * time.Second,
-		MaxIdleConnsPerHost: 8,
-		IdleConnTimeout:     90 * time.Second,
-		ForceAttemptHTTP2:   true,
-		// Never asked compressed (MSFP core section 3, "Content codings:
-		// none"): the signature covers the bytes as sent.
-		DisableCompression: true,
-	}
 }
 
 // loopback is the operator's choice to reach paired servers on this

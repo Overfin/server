@@ -102,7 +102,7 @@ func TestCacheKeyIgnoresJunkQueries(t *testing.T) {
 	for _, q := range []string{"width=500&n=1", "width=500&n=2", "width=0500", "width=500&width=500", "size=huge", "width=-1"} {
 		get(h, "/api/v1/images/tmdbart_poster_a_jpg?"+q, "L1")
 	}
-	if _, files := c.Used(); files != 0 {
+	if _, files := c.inUse(); files != 0 {
 		t.Errorf("junk queries kept: %d files", files)
 	}
 	c.mu.Lock()
@@ -204,7 +204,7 @@ func TestCacheEviction(t *testing.T) {
 	_, big1 := c.entries[cacheKey("/api/v1/images/big1", "")]
 	_, big2 := c.entries[cacheKey("/api/v1/images/big2", "")]
 	c.mu.Unlock()
-	used, files := c.Used()
+	used, files := c.inUse()
 	if !popular || used > 60000 || (big1 && big2) {
 		t.Errorf("popular kept %v, big ones kept %v %v, used %d in %d files", popular, big1, big2, used, files)
 	}
@@ -380,4 +380,11 @@ func TestCacheCheckBusy(t *testing.T) {
 	if rec := get(h, "/api/v1/images/a", "L2"); rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "5" {
 		t.Errorf("busy: %d %v", rec.Code, rec.Header())
 	}
+}
+
+// inUse is how many bytes the cache holds, and how many files.
+func (c *Cache) inUse() (int64, int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.used, len(c.entries)
 }

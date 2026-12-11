@@ -132,7 +132,7 @@ func TestPairAndReconnect(t *testing.T) {
 	if got := get(t, g, "/hello"); got != "hello from the backend" {
 		t.Fatalf("got %q", got)
 	}
-	if st := g.Status(); !st.Paired || st.Backend != Fingerprint(b.Public()) {
+	if st := g.Status(); !st.Paired || st.Backend != Fingerprint(b.id.Public()) {
 		t.Errorf("status %+v", st)
 	}
 
@@ -166,7 +166,7 @@ func TestCodeUsedOnce(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "already used") {
 		t.Fatalf("second use of a code: %v", err)
 	}
-	if g.Status().Backend != Fingerprint(b.Public()) {
+	if g.Status().Backend != Fingerprint(b.id.Public()) {
 		t.Error("the pairing changed")
 	}
 
@@ -1200,7 +1200,7 @@ func TestPairAgainAfterTheBackendsKeyChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Equal(b.Public(), b0.Public()) {
+	if bytes.Equal(b.id.Public(), b0.id.Public()) {
 		t.Fatal("the backend's key wasn't replaced")
 	}
 	code = pairNow(t, b, addr)
@@ -1211,7 +1211,7 @@ func TestPairAgainAfterTheBackendsKeyChanged(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	b.connect(ctx, p)
-	if st := g.Status(); st.Backend != Fingerprint(b.Public()) {
+	if st := g.Status(); st.Backend != Fingerprint(b.id.Public()) {
 		t.Fatalf("not paired with the new key: %+v", st)
 	}
 	if p, _ := b.load(); p.Code != "" || p.Gateway == "" {

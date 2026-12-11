@@ -66,9 +66,6 @@ func NewBackend(dir, version string, handler http.Handler, logger *slog.Logger) 
 	return b, nil
 }
 
-// Public is the backend's own key.
-func (b *Backend) Public() ed25519.PublicKey { return b.id.Public() }
-
 // SignEdge signs a visitor's login cookie for the gateway's first check
 // (package edge), with the backend's link key, which the gateway pinned.
 func (b *Backend) SignEdge(login string) string { return edge.Sign(b.id.key, login) }

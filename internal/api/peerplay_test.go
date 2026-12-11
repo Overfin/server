@@ -273,7 +273,7 @@ func TestPlayFromPeer(t *testing.T) {
 	// Nothing personal kept on B, once stopped mid-film (recording runs
 	// in the background).
 	time.Sleep(300 * time.Millisecond)
-	if got, _ := stB.ContinueWatching(ctx, playback.PeerPrefix+x.aOnB.ID, 0, 10); len(got) != 0 {
+	if got, _ := stB.ContinueTitles(ctx, playback.PeerPrefix+x.aOnB.ID, time.Now().Format(time.DateOnly), 10); len(got) != 0 {
 		t.Fatalf("B kept a position: %v", got)
 	}
 	// A copy B's catalog doesn't have (any more): not found, for the

@@ -369,36 +369,6 @@ func (s *Store) CatalogEpisodeIDs(ctx context.Context, parentID string) ([]strin
 	return ids, rows.Err()
 }
 
-// inProgressRows are a profile's titles in the middle (its ID the only
-// argument): the item each was last seen as, if the index still has it,
-// else another copy of the same title (a title's state outlives its files
-// and the server they were on), else the item as kept (kinds the index
-// doesn't hold); when, its series and kind as the index knows them.
-const inProgressRows = `SELECT coalesce(a.id, b.id, pt.item_id) AS id, pt.last_played_at AS at, pt.title AS title,
-		coalesce(a.series_id, b.series_id) AS series, coalesce(a.kind, b.kind) AS kind
-	FROM profile_titles pt
-	LEFT JOIN catalog_items a ON a.id = pt.item_id
-	LEFT JOIN catalog_items b ON a.id IS NULL AND b.id =
-		(SELECT x.id FROM catalog_items x WHERE x.title_key = pt.title ORDER BY x.id LIMIT 1)
-	WHERE pt.profile_id = ? AND pt.position_ms > 0 AND coalesce(a.id, b.id, pt.item_id) IS NOT NULL`
-
-// InProgress lists the items a profile is in the middle of, the last
-// played first: Continue Watching. A title watched before and started
-// again is in the middle too. kinds, when set, keeps those the index knows
-// as one of them.
-func (s *Store) InProgress(ctx context.Context, profileID string, kinds []string, offset, limit int) ([]string, error) {
-	q := `SELECT id FROM (` + inProgressRows + `)`
-	args := []any{profileID}
-	if len(kinds) > 0 {
-		q += ` WHERE kind IN (` + marks(len(kinds)) + `)`
-		for _, k := range kinds {
-			args = append(args, k)
-		}
-	}
-	q += ` ORDER BY at DESC, title LIMIT ? OFFSET ?`
-	return s.ids(ctx, q, append(args, limit, offset)...)
-}
-
 // nextUpCTEs define next(series, at, id): for each series a profile
 // watched an episode of (its ID the two arguments), the next episode the
 // library has that it hasn't watched (id NULL when there's none), and
@@ -436,21 +406,6 @@ func (s *Store) NextUp(ctx context.Context, profileID, seriesID string, offset, 
 	}
 	q := `WITH ` + nextUpCTEs + ` SELECT id FROM next WHERE id IS NOT NULL` + filter + ` ORDER BY at DESC, id LIMIT ? OFFSET ?`
 	return s.ids(ctx, q, append(args, limit, offset)...)
-}
-
-// ContinueWatching lists what a profile is in the middle of and the next
-// episode of each series it follows, together, the last watched first. A
-// series shows once: an episode in the middle stands for it, rather than
-// its next one.
-func (s *Store) ContinueWatching(ctx context.Context, profileID string, offset, limit int) ([]string, error) {
-	q := `WITH ` + nextUpCTEs + `, resume AS (` + inProgressRows + `)
-		SELECT id FROM (
-			SELECT id, at FROM resume
-			UNION ALL
-			SELECT id, at FROM next WHERE id IS NOT NULL
-				AND series NOT IN (SELECT series FROM resume WHERE series IS NOT NULL)
-		) ORDER BY at DESC, id LIMIT ? OFFSET ?`
-	return s.ids(ctx, q, profileID, profileID, profileID, limit, offset)
 }
 
 // History lists, by title key, the films and episodes a profile played,

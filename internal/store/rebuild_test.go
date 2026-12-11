@@ -112,25 +112,3 @@ func TestProfilesLoseOldUserColumns(t *testing.T) {
 		t.Errorf("cascade after the rebuild: %d rows left", n)
 	}
 }
-
-// Continue Watching finds a title wherever its copy is now: the item it was
-// last seen as, else another with the same title, else the item as kept.
-func TestInProgressFollowsTheTitle(t *testing.T) {
-	s := openTest(t)
-	ctx := context.Background()
-	_, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
-	s.PutCatalog(ctx, []CatalogItem{{ID: "0000000000000000000000000000000b", Kind: "movie", Name: "Heat", SortName: "Heat", TMDB: "949"}}, 1)
-	s.RefreshTitleKeys(ctx)
-	now := time.Now()
-	// Watched as an item the library no longer has.
-	s.RecordPlay(ctx, prof.ID, "movie/tmdb/949", "0000000000000000000000000000000a", 60_000, false, now)
-	// And something the index doesn't hold (an audiobook, say).
-	s.RecordPlay(ctx, prof.ID, "item/0000000000000000000000000000000c", "0000000000000000000000000000000c", 60_000, false, now.Add(-time.Hour))
-	got, err := s.InProgress(ctx, prof.ID, nil, 0, 10)
-	if err != nil || len(got) != 2 || got[0] != "0000000000000000000000000000000b" || got[1] != "0000000000000000000000000000000c" {
-		t.Errorf("in progress: %v %v", got, err)
-	}
-	if got, _ := s.InProgress(ctx, prof.ID, []string{"movie"}, 0, 10); len(got) != 1 {
-		t.Errorf("films in progress: %v", got)
-	}
-}

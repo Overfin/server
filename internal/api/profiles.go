@@ -11,7 +11,6 @@ import (
 
 	"github.com/overfin/server/internal/cookie"
 	"github.com/overfin/server/internal/ids"
-	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/lang"
 	"github.com/overfin/server/internal/library"
 	"github.com/overfin/server/internal/media"
@@ -37,9 +36,6 @@ type Profiles struct {
 	Provisioner *provision.Provisioner
 	Store       *store.Store
 	PINs        *pin.Checker
-	// Images, when set, forgets a profile's image access when its limits
-	// change.
-	Images *images.Pipeline
 	// EndPlaybacks, when set, stops the playbacks match keeps: a session's
 	// when it ends, a profile's when its access changes.
 	EndPlaybacks func(match func(*playback.Stream) bool)
