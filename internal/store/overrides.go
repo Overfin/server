@@ -231,15 +231,24 @@ func (s *Store) ClearOverride(ctx context.Context, itemID string) error {
 
 // retitle sets an item's TMDB ID ("" for none) and moves what profiles did
 // with its old title (oldKey, and its seasons and episodes) to the new
-// one, unless another film or series is still the old title.
+// one (with none, its key by another ID or its own), unless another film
+// or series is still the old title.
 func (s *Store) retitle(ctx context.Context, tx *sql.Tx, itemID, kind, tmdb, oldKey string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE catalog_items SET tmdb = ? WHERE id = ?`, nullString(tmdb), itemID); err != nil {
 		return err
 	}
-	if tmdb == "" || oldKey == "" {
+	if oldKey == "" {
 		return nil
 	}
 	newKey := kind + "/tmdb/" + tmdb
+	if tmdb == "" {
+		// Back to no TMDB title (a hand fix undone over no match): the key
+		// RefreshTitleKeys gives it then, by another ID or its own.
+		if err := tx.QueryRowContext(ctx, `SELECT CASE kind WHEN 'movie' THEN coalesce('movie/imdb/' || imdb, 'item/' || id)
+			ELSE coalesce(`+showKey+`, 'item/' || id) END FROM catalog_items s WHERE id = ?`, itemID).Scan(&newKey); err != nil {
+			return err
+		}
+	}
 	if newKey == oldKey {
 		return nil
 	}
@@ -267,10 +276,21 @@ func (s *Store) retitle(ctx context.Context, tx *sql.Tx, itemID, kind, tmdb, old
 			return err
 		}
 	}
+	// The other way: a series left without any ID has its seasons and
+	// episodes keyed by their own items again.
+	if strings.HasPrefix(newKey, "item/") && kind == "series" {
+		if err := mergeMarks(ctx, tx, `FROM (SELECT ? || '/s' || season_number || CASE WHEN kind = 'episode' THEN '/e' || episode_number ELSE '' END AS old,
+				'item/' || id AS new
+				FROM catalog_items WHERE series_id = ? AND season_number IS NOT NULL
+					AND (kind = 'season' OR (kind = 'episode' AND episode_number IS NOT NULL))) n
+			JOIN profile_titles p ON p.title = n.old`, oldKey, itemID); err != nil {
+			return err
+		}
+	}
 	if err := moveKeys(ctx, tx, oldKey, newKey); err != nil {
 		return err
 	}
-	if kind == "series" {
+	if kind == "series" && tmdb != "" {
 		return marksToIDs(ctx, tx, tmdb, -1)
 	}
 	return nil
