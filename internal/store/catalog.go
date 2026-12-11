@@ -836,19 +836,19 @@ func (q ListQuery) where() ([]string, []any) {
 	// up in the index, once for the whole listing. Counting each series'
 	// episodes instead went through every episode of the library.
 	//
-	// A paired server's row of a series has no episodes in the index: it
-	// is judged by those of the index's rows of the same title
-	// (thisSeries), so a series the library has too isn't both watched
-	// and not as the listing keeps one of its rows.
-	thisSeries := `(e.series_id = catalog_items.id OR (catalog_items.id LIKE '` + PeerItemPrefix + `%'
-		AND e.series_id IN (SELECT s.id FROM catalog_items s WHERE s.title_key = catalog_items.title_key AND s.kind = 'series')))`
+	// A series is judged on the episodes of all its rows (thisSeries):
+	// two copies in the library, each with episodes the other hasn't, and
+	// a paired server's row, which has none in the index. So a title isn't
+	// both watched and not as the listing keeps one of its rows.
+	thisSeries := `(e.series_id = catalog_items.id OR e.series_id IN (SELECT s.id FROM catalog_items s
+		WHERE s.title_key = catalog_items.title_key AND s.kind = 'series'))`
 	seriesEpisode := func(cond string) string {
 		return `(EXISTS (SELECT 1 FROM profile_titles x
 				WHERE x.profile_id = ? AND x.title > catalog_items.title_key || '/' AND x.title < catalog_items.title_key || '0'
 				AND ` + cond + ` AND EXISTS (SELECT 1 FROM catalog_items e
 					WHERE e.title_key = x.title AND ` + thisSeries + ` AND e.kind = 'episode'))
 			OR EXISTS (SELECT 1 FROM catalog_items s WHERE (s.id = catalog_items.id
-					OR catalog_items.id LIKE '` + PeerItemPrefix + `%' AND s.title_key = catalog_items.title_key)
+					OR s.title_key = catalog_items.title_key)
 				AND s.id IN (SELECT e.series_id FROM profile_titles x
 				CROSS JOIN catalog_items e ON e.title_key = x.title
 				WHERE x.profile_id = ? AND x.title >= 'item/' AND x.title < 'item0' AND ` + cond + `
