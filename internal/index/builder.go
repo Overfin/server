@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"maps"
 	"path"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -581,12 +582,22 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 			}
 		}
 	}
+	// A departed item can be this title only when the new files' name
+	// agrees with one of its names: a new film beside an upgraded one
+	// would otherwise be matched as it, and take its item.
+	fits := b.fits(ctx, w, t, q.Name, kind, hintOf)
+	var departedFit []string
+	for _, id := range departed {
+		if fits(id) {
+			departedFit = append(departedFit, id)
+		}
+	}
 	if q.TMDB == 0 {
 		// The departed items' title, only when they all had that one: two
 		// films of a collection folder both upgraded would otherwise both
 		// take the first one's.
 		one := 0
-		for i, id := range departed {
+		for i, id := range departedFit {
 			if n := hintOf(id); i == 0 || n == one {
 				one = n
 			} else {
@@ -624,7 +635,7 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 		}
 	}()
 	if t.Kind != analyse.Show {
-		return b.film(library, w, t, byRel, known, used, tmdbID, now)
+		return b.film(library, w, t, byRel, known, used, tmdbID, fits, now)
 	}
 	var places map[string]match.Place
 	if r.Best != nil && r.Best.Kind == rtmdb.TV {
@@ -641,10 +652,83 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 	return b.series(ctx, library, w, t, byRel, known, used, tmdbID, places, now)
 }
 
+// fits says whether a departed item may be title t, named name: when
+// that name, or one its files' names say (a lone file in a collection
+// folder is named after the folder), agrees with one of the item's names
+// (its old files', or its TMDB title's, original and other names
+// included); or when neither names anything.
+func (b *Builder) fits(ctx context.Context, w *work, t *analyse.Title, name string, kind rtmdb.Kind,
+	hintOf func(id string) int) func(id string) bool {
+	fileName := func(p string) string {
+		base := path.Base(filepath.ToSlash(p))
+		n, _, _ := analyse.ParseName(strings.TrimSuffix(base, path.Ext(base)))
+		return n
+	}
+	var keys []string
+	for _, n := range append([]string{name}, mapped(t.Videos, func(v *analyse.Video) string { return fileName(v.Path) })...) {
+		if k := analyse.Key(n); k != "" && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	agrees := func(other string) bool {
+		k := analyse.Key(other)
+		for _, key := range keys {
+			if k == "" {
+				return false
+			}
+			a, b := key, k
+			if len(a) > len(b) {
+				a, b = b, a
+			}
+			if a == b || strings.HasPrefix(b, a+" ") {
+				return true
+			}
+		}
+		return false
+	}
+	said := map[string]bool{}
+	return func(id string) bool {
+		if len(keys) == 0 {
+			return true
+		}
+		if ok, done := said[id]; done {
+			return ok
+		}
+		ok := false
+		for _, o := range w.old {
+			if o.ItemID != id {
+				continue
+			}
+			if agrees(fileName(o.Path)) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			if n := hintOf(id); n > 0 {
+				if t, found, err := b.DB.MatchTitleOf(ctx, kindName(kind), strconv.Itoa(n)); err == nil && found {
+					ok = slices.ContainsFunc(append([]string{t.Name, t.OriginalName}, t.Names...), agrees)
+				}
+			}
+		}
+		said[id] = ok
+		return ok
+	}
+}
+
+// mapped is f of each of xs.
+func mapped[X, Y any](xs []X, f func(X) Y) []Y {
+	out := make([]Y, 0, len(xs))
+	for _, x := range xs {
+		out = append(out, f(x))
+	}
+	return out
+}
+
 // film indexes a film: one item, each version a file (a film in parts, its
 // first part's version).
 func (b *Builder) film(library string, w *work, t *analyse.Title, byRel map[string]walk.File,
-	known map[string]store.IndexedItem, used map[string]bool, tmdbID string, now time.Time) error {
+	known map[string]store.IndexedItem, used map[string]bool, tmdbID string, fits func(id string) bool, now time.Time) error {
 	item, added := "", now
 	for _, v := range t.Videos {
 		if s, ok := b.seedOf(w, byRel[v.Path], known); ok && !used[s.item] {
@@ -665,7 +749,7 @@ func (b *Builder) film(library string, w *work, t *analyse.Title, byRel map[stri
 		stays := w.staying()
 		one, oneAdded, many := "", time.Time{}, false
 		for _, o := range w.old {
-			if it, ok := known[o.ItemID]; ok && it.Kind == "movie" && !stays[o.ItemID] && o.ItemID != one {
+			if it, ok := known[o.ItemID]; ok && it.Kind == "movie" && !stays[o.ItemID] && o.ItemID != one && fits(o.ItemID) {
 				many = one != ""
 				one, oneAdded = o.ItemID, o.AddedAt
 			}
