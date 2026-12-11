@@ -84,7 +84,8 @@
   ages up to, except other categories), each in the site's menu with its
   page, and on the home page if you like; the libraries can leave the
   menu. A template, or an account's owner, can keep profiles to some
-  categories.
+  categories. A category others leave out can't be deleted while they
+  do: they'd show its titles.
 - **A control panel**: what's playing now (and stopping it), people and
   their accounts, notices (an account made, access ending, by email or
   webhook), invitations, templates (how many streams and profiles an

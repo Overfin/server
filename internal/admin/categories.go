@@ -182,12 +182,6 @@ func (p *Panel) readCategory(w http.ResponseWriter, r *http.Request, self string
 	case len(ru.Except) > 30 || slices.ContainsFunc(ru.Except, func(id string) bool { return !ids.Valid("cat", id) || id == self }):
 		invalid(w, "not valid categories to leave out")
 	default:
-		for _, x := range ru.Except {
-			if _, err := p.Store.CategoryByID(r.Context(), x); err != nil {
-				invalid(w, "a category to leave out no longer exists")
-				return in, false
-			}
-		}
 		return in, true
 	}
 	return in, false
@@ -199,7 +193,10 @@ func (p *Panel) createCategory(w http.ResponseWriter, r *http.Request, s *sessio
 		return
 	}
 	c := &store.Category{Names: in.Names, Rules: in.Rules, Home: in.Home}
-	if err := p.Store.SaveCategory(r.Context(), c); err != nil {
+	if err := p.Store.SaveCategory(r.Context(), c); errors.Is(err, store.ErrExceptGone) {
+		invalid(w, "a category to leave out no longer exists")
+		return
+	} else if err != nil {
 		p.fail(w, "saving a category", err)
 		return
 	}
@@ -218,7 +215,10 @@ func (p *Panel) changeCategory(w http.ResponseWriter, r *http.Request, s *sessio
 		return
 	}
 	err := p.Store.SaveCategory(r.Context(), &store.Category{ID: id, Names: in.Names, Rules: in.Rules, Home: in.Home})
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrExceptGone) {
+		invalid(w, "a category to leave out no longer exists")
+		return
+	} else if errors.Is(err, store.ErrNotFound) {
 		notFound(w, "No such category")
 		return
 	} else if err != nil {
@@ -232,7 +232,14 @@ func (p *Panel) changeCategory(w http.ResponseWriter, r *http.Request, s *sessio
 func (p *Panel) deleteCategory(w http.ResponseWriter, r *http.Request, s *session) {
 	id := r.PathValue("id")
 	err := p.Store.DeleteCategory(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
+	if ex, ok := errors.AsType[*store.ExceptedError](err); ok {
+		names := make([]string, len(ex.Categories))
+		for i, c := range ex.Categories {
+			names[i] = c.Name("en")
+		}
+		invalid(w, "Left out by "+strings.Join(names, ", ")+": take it out of them first")
+		return
+	} else if errors.Is(err, store.ErrNotFound) {
 		notFound(w, "No such category")
 		return
 	} else if err != nil {

@@ -82,8 +82,20 @@ func TestCategoriesPanel(t *testing.T) {
 		list.Items[1].Count != 1 || list.LibrariesShown {
 		t.Errorf("list: %s", body)
 	}
+	// Shows leaves Films out: deleting Films is refused, naming Shows.
+	if rec := b.do("DELETE", "/admin/api/categories/"+films, "", nil); rec.Code != 400 ||
+		!strings.Contains(rec.Body.String(), `"detail":"Left out by Shows: take it out of them first"`) {
+		t.Errorf("delete one left out: %d %s", rec.Code, rec.Body)
+	}
+	if rec := b.do("PUT", "/admin/api/categories/"+series, `{"names":{"en":"Shows"},"rules":{}}`, nil); rec.Code != 204 {
+		t.Errorf("change: %d %s", rec.Code, rec.Body)
+	}
 	if rec := b.do("DELETE", "/admin/api/categories/"+films, "", nil); rec.Code != 204 {
 		t.Errorf("delete: %d", rec.Code)
+	}
+	if rec := b.do("PUT", "/admin/api/categories/"+series, `{"names":{"en":"Shows"},"rules":{"except":["`+films+`"]}}`, nil); rec.Code != 400 ||
+		!strings.Contains(rec.Body.String(), "no longer exists") {
+		t.Errorf("leaving out a deleted one: %d %s", rec.Code, rec.Body)
 	}
 	if rec := b.do("DELETE", "/admin/api/categories/"+films, "", nil); rec.Code != 404 ||
 		!strings.Contains(rec.Body.String(), `"detail":"No such category"`) {

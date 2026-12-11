@@ -100,8 +100,20 @@ func scanCategory(sc scanner) (*Category, error) {
 	return &c, json.Unmarshal([]byte(rules), &c.Rules)
 }
 
+// ExceptedError refuses to delete a category others leave out: deleting
+// it would widen them (rule 42). Categories are those, in order.
+type ExceptedError struct {
+	Categories []*Category
+}
+
+func (e *ExceptedError) Error() string { return "store: category left out by others" }
+
+// ErrExceptGone is a category to leave out that no longer exists.
+var ErrExceptGone = errors.New("store: a category to leave out no longer exists")
+
 // SaveCategory saves a category: a new one (no ID yet) gets one and goes
-// last.
+// last. The categories it leaves out must exist (ErrExceptGone), checked
+// in the same transaction as the save, so none deleted meanwhile is kept.
 func (s *Store) SaveCategory(ctx context.Context, c *Category) error {
 	names, err := json.Marshal(c.Names)
 	if err != nil {
@@ -111,34 +123,68 @@ func (s *Store) SaveCategory(ctx context.Context, c *Category) error {
 	if err != nil {
 		return err
 	}
-	if c.ID == "" {
-		c.ID = ids.New("cat")
-		_, err = s.db.ExecContext(ctx, `INSERT INTO categories (id, position, names, rules, home)
-			VALUES (?, coalesce((SELECT max(position) + 1 FROM categories), 0), ?, ?, ?)`, c.ID, string(names), string(rules), c.Home)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE categories SET names = ?, rules = ?, home = ? WHERE id = ?`, string(names), string(rules), c.Home, c.ID)
+	defer tx.Rollback()
+	for _, x := range c.Rules.Except {
+		var one int
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM categories WHERE id = ?`, x).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrExceptGone
+		} else if err != nil {
+			return err
+		}
+	}
+	if c.ID == "" {
+		id := ids.New("cat")
+		if _, err := tx.ExecContext(ctx, `INSERT INTO categories (id, position, names, rules, home)
+			VALUES (?, coalesce((SELECT max(position) + 1 FROM categories), 0), ?, ?, ?)`, id, string(names), string(rules), c.Home); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		c.ID = id
+		return nil
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE categories SET names = ?, rules = ?, home = ? WHERE id = ?`, string(names), string(rules), c.Home, c.ID)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
 }
 
-// DeleteCategory deletes a category; the others no longer leave its titles
-// out.
+// DeleteCategory deletes a category, refused (*ExceptedError) while
+// others leave it out: they'd then show its titles.
 func (s *Store) DeleteCategory(ctx context.Context, id string) error {
-	all, err := s.Categories(ctx)
-	if err != nil {
-		return err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT id, names, rules, home FROM categories
+		WHERE id != ? AND EXISTS (SELECT 1 FROM json_each(rules, '$.except') WHERE value = ?) ORDER BY position, id`, id, id)
+	if err != nil {
+		return err
+	}
+	var by []*Category
+	for rows.Next() {
+		c, err := scanCategory(rows)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		by = append(by, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM categories WHERE id = ?`, id)
 	if err != nil {
 		return err
@@ -146,15 +192,8 @@ func (s *Store) DeleteCategory(ctx context.Context, id string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	for _, c := range all {
-		if c.ID == id || !slices.Contains(c.Rules.Except, id) {
-			continue
-		}
-		c.Rules.Except = slices.DeleteFunc(c.Rules.Except, func(x string) bool { return x == id })
-		rules, _ := json.Marshal(c.Rules)
-		if _, err := tx.ExecContext(ctx, `UPDATE categories SET rules = ? WHERE id = ?`, string(rules), c.ID); err != nil {
-			return err
-		}
+	if len(by) > 0 {
+		return &ExceptedError{Categories: by}
 	}
 	// Out of profiles' and templates' limits too: one limited to it alone
 	// then sees nothing, until its limits are chosen again.
