@@ -881,11 +881,13 @@ export async function chooseDelivery(copies, env, wishes = {}) {
   }
   // D11: own copies that play as they are, the best picture first; else a
   // paired server's that does; else own copies first, converted. Within
-  // each, the one with the audio wished for first.
+  // each, the one with the audio wished for first. An HDR picture shown
+  // washed out (no screen, browser or server to map it) comes after all
+  // of them.
   const tier = (p) => (p.asIs ? (p.peer ? 1 : 0) : (p.peer ? 3 : 2));
-  plans.sort((a, b) => tier(a) - tier(b) || Number(b.matched) - Number(a.matched)
+  plans.sort((a, b) => Number(a.washedOut) - Number(b.washedOut) || tier(a) - tier(b) || Number(b.matched) - Number(a.matched)
     || (a.asIs ? b.picture - a.picture : 0) || a.order - b.order);
-  const { matched, peer, order, picture, natural, ...decision } = plans[0];
+  const { matched, peer, order, picture, natural, washedOut, ...decision } = plans[0];
   return { ...decision, quirks: [...env.quirks] };
 }
 
@@ -945,9 +947,14 @@ async function planCopy(copy, audioId, env, wishes, from) {
   const kbps = copy.durationMs > 0 ? (copy.size * 8) / copy.durationMs : 0;
   const overCap = Number.isFinite(cap) && kbps > cap;
   // An HDR picture the device decodes but doesn't show, which the server
-  // can't make SDR (no tone mapping): played as it is all the same.
-  const washed = (v) => (!v.ok && v.reason === 'picture-range' && v.decodes && !encoders?.toneMapping
-    ? { ...v, ok: true, reason: '' } : v);
+  // can't make SDR (no tone mapping): played as it is all the same,
+  // noted (washedOut), so a copy shown as it should be comes first.
+  let washedOut = false;
+  const washed = (v) => {
+    if (v.ok || v.reason !== 'picture-range' || !v.decodes || encoders?.toneMapping) return v;
+    washedOut = true;
+    return { ...v, ok: true, reason: '' };
+  };
   const seg = washed(await videoPlays(copy, env, 'segments'));
   const fileVideo = washed(await videoPlays(copy, env, 'file'));
   const a = audioPlays(track, env);
@@ -995,7 +1002,7 @@ async function planCopy(copy, audioId, env, wishes, from) {
 
   const natural = candidates[0].level;
   const chosen = candidates.find((c) => c.level >= from) || candidates[candidates.length - 1];
-  return { ...chosen, natural };
+  return { ...chosen, natural, washedOut };
 }
 
 // rangeOf is a picture's dynamic range: sdr, hdr10 (PQ), hlg, or dv

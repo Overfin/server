@@ -1307,6 +1307,12 @@ test('a picture the browser can\'t decode is converted; HDR kept on an HDR scree
   // No tone mapping and an SDR screen that decodes HEVC: played as it is.
   const noMap = await chooseDelivery([copy({ video: hevcHDR10, mediaType: 'video/mp4' })], androidApp({ app: [] }), { encoders: { ...encoders, toneMapping: false } });
   assert.equal(noMap.delivery, 'file');
+  // Beside an SDR copy, which needs converting: the SDR one, shown as it should be.
+  const hdrFile = { ...copy({ video: hevcHDR10, mediaType: 'video/mp4' }), id: 'v4k' };
+  const sdr = { ...copy({ video: { codec: 'mpeg4', codecs: 'mp4v.20.9', width: 1920, height: 1080, bitDepth: 8 } }), id: 'v1080' };
+  const both = await chooseDelivery([hdrFile, sdr], androidApp({ app: [] }), { encoders: { ...encoders, toneMapping: false } });
+  assert.equal(both.copy.id, 'v1080');
+  assert.equal(both.washedOut, undefined);
 });
 
 test('HDR shown by the screen: Overfin\'s app says it; elsewhere the media query, or the browser maps it', async () => {
