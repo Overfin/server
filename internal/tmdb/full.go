@@ -338,6 +338,7 @@ func (c *Client) Title(ctx context.Context, kind string, tmdbID int) (*Full, err
 	}
 	// Similar titles, named like any list (in a regional language, what
 	// its translation lacks from the language alone).
+	raw.Recommendations.Results = listed(raw.Recommendations.Results)
 	recs := make([]*rawTitle, 0, len(raw.Recommendations.Results))
 	for i := range raw.Recommendations.Results {
 		recs = append(recs, &raw.Recommendations.Results[i])
@@ -861,6 +862,7 @@ func (c *Client) SearchKind(ctx context.Context, kind, query string, year int) (
 	if err := c.get(ctx, "/search/"+k, q, &raw); err != nil {
 		return nil, err
 	}
+	raw.Results = listed(raw.Results)
 	var out []Found
 	for _, r := range raw.Results {
 		if t, ok := r.title(kind); ok {
@@ -884,6 +886,7 @@ func (c *Client) Search(ctx context.Context, query string) ([]Title, []PersonHit
 	if err := c.get(ctx, "/search/multi", q, &raw); err != nil {
 		return nil, nil, err
 	}
+	raw.Results = listed(raw.Results)
 	var found []*rawTitle
 	for i := range raw.Results {
 		if r := &raw.Results[i]; r.MediaType == "movie" || r.MediaType == "tv" {
