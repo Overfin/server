@@ -1994,7 +1994,7 @@ paths:
     get:
       operationId: listTags
       summary: List the library's tags, to hide some from a profile
-      description: Owner profile only.
+      description: Owner profile only. Of the titles the account's template lets it see.
       tags: [profiles]
       responses:
         "200":

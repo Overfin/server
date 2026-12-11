@@ -254,11 +254,16 @@ func (s *Store) AllowedItems(ctx context.Context, a Access, itemIDs []string) (a
 }
 
 // CatalogTags lists the library's tags (TMDB's keywords of its films and
-// series), for choosing which to hide.
-func (s *Store) CatalogTags(ctx context.Context) ([]string, error) {
+// series), for choosing which to hide: of the titles in any of in (an
+// account template's categories) when in isn't nil.
+func (s *Store) CatalogTags(ctx context.Context, in []*CategoryFilter) ([]string, error) {
+	cond, args := "1 = 1", []any(nil)
+	if in != nil {
+		cond, args = inAny("i", in)
+	}
 	return s.ids(ctx, `SELECT min(k.keyword) FROM catalog_title_keywords k
-		WHERE EXISTS (SELECT 1 FROM catalog_items i WHERE i.kind = k.kind AND i.tmdb = k.tmdb)
-		GROUP BY k.folded ORDER BY k.folded`)
+		WHERE EXISTS (SELECT 1 FROM catalog_items i WHERE i.kind = k.kind AND i.tmdb = k.tmdb AND `+cond+`)
+		GROUP BY k.folded ORDER BY k.folded`, args...)
 }
 
 // jsonList stores a list as JSON, nil as NULL.

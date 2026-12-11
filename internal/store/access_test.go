@@ -69,7 +69,7 @@ func TestHiddenTagAnyCase(t *testing.T) {
 	if err != nil || allowed[id(0)] || allowed[id(1)] || !allowed[id(2)] {
 		t.Errorf("allowed: %v %v", allowed, err)
 	}
-	if tags, _ := s.CatalogTags(ctx); len(tags) != 1 {
+	if tags, _ := s.CatalogTags(ctx, nil); len(tags) != 1 {
 		t.Errorf("tags: %v", tags)
 	}
 	if !a.Blocks([]string{"épouvante"}) {
@@ -121,7 +121,7 @@ func TestAccessAndListings(t *testing.T) {
 	if got := list(ListQuery{Access: &Access{BlockedTags: []string{"HORROR"}}}); !slices.Equal(got, []string{id(0), id(5)}) {
 		t.Errorf("horror hidden: %v", got)
 	}
-	tags, _ := s.CatalogTags(ctx)
+	tags, _ := s.CatalogTags(ctx, nil)
 	if len(tags) != 1 {
 		t.Errorf("tags: %v", tags)
 	}

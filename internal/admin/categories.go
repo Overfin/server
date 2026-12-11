@@ -87,7 +87,7 @@ func (p *Panel) categories(w http.ResponseWriter, r *http.Request, _ *session) {
 	for _, l := range theirs {
 		ls = append(ls, choiceJSON{ID: l.ID, Name: textclean.Plain(l.Name, 64)})
 	}
-	tags, err := st.CatalogTags(ctx)
+	tags, err := st.CatalogTags(ctx, nil)
 	if err != nil {
 		p.fail(w, "listing tags", err)
 		return

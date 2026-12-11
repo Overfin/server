@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -216,5 +217,43 @@ func TestRankAmongWhatAProfileSees(t *testing.T) {
 	st.SetTitleRanks(ctx, nil)
 	if r := rank("4"); r != nil {
 		t.Errorf("no ranks: %v", *r)
+	}
+}
+
+// The owner's tag list keeps to what the account's template lets it see:
+// the tags of titles in its categories only.
+func TestTagsKeepToTemplate(t *testing.T) {
+	var st *store.Store
+	var tmpl string
+	srv, _ := newServerWith(t, options{store: &st, template: &tmpl})
+	ctx := context.Background()
+	films, music := fmt.Sprintf("%032x", 0xf1), fmt.Sprintf("%032x", 0xf2)
+	st.PutCatalog(ctx, []store.CatalogItem{
+		{ID: fmt.Sprintf("%032x", 1), Kind: "movie", Name: "Heat", SortName: "Heat", TMDB: "1", LibraryID: films},
+		{ID: fmt.Sprintf("%032x", 2), Kind: "movie", Name: "Concert", SortName: "Concert", TMDB: "2", LibraryID: music}}, 1)
+	st.RefreshTitleKeys(ctx)
+	st.SetTitleDetails(ctx, store.Title{Kind: "movie", TMDB: "1", Name: "Heat", Keywords: []string{"Heist"}}, []byte(`{}`), time.Now())
+	st.SetTitleDetails(ctx, store.Title{Kind: "movie", TMDB: "2", Name: "Concert", Keywords: []string{"Jazz"}}, []byte(`{}`), time.Now())
+	st.SetCatalogState(ctx, store.CatalogState{Pass: 1})
+	tags := func() []string {
+		t.Helper()
+		var page struct{ Items []string }
+		if code := get(t, srv, "/api/v1/tags", &page); code != 200 {
+			t.Fatalf("tags: %d", code)
+		}
+		return page.Items
+	}
+	if got := tags(); !slices.Equal(got, []string{"Heist", "Jazz"}) {
+		t.Errorf("tags, the template unlimited: %v", got)
+	}
+	inFilms := &store.Category{Names: map[string]string{"en": "Films"}, Rules: store.CategoryRules{Libraries: []string{films}}}
+	if err := st.SaveCategory(ctx, inFilms); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateTemplate(ctx, tmpl, "Test", 100, 3, false, []string{inFilms.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := tags(); !slices.Equal(got, []string{"Heist"}) {
+		t.Errorf("tags, the template limited to films: %v", got)
 	}
 }

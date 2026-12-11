@@ -297,7 +297,17 @@ func (p Profiles) tags(w http.ResponseWriter, r *http.Request) {
 		problem.Send(w, problem.OwnerOnly, "")
 		return
 	}
-	tags, err := p.Store.CatalogTags(r.Context())
+	// Of the titles the account's template lets it see (its categories).
+	var in []*store.CategoryFilter
+	var err error
+	if cats := c.Account.Template.Categories; cats != nil {
+		if in, err = categoryFilters(r.Context(), p.Store, cats); err != nil {
+			p.Logger.Error("listing tags failed", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
+	}
+	tags, err := p.Store.CatalogTags(r.Context(), in)
 	if err != nil {
 		p.Logger.Error("listing tags failed", "err", err)
 		problem.Send(w, problem.Internal, "")

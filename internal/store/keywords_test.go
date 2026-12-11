@@ -24,17 +24,17 @@ func TestTitleKeywords(t *testing.T) {
 	s.SetTitleDetails(ctx, Title{Kind: "series", TMDB: "209867", Name: "Frieren", Keywords: []string{"anime", "elf"}}, []byte(`{}`), now)
 	// A title no library has: its keywords aren't the library's.
 	s.SetTitleDetails(ctx, Title{Kind: "movie", TMDB: "1", Name: "Elsewhere", Keywords: []string{"zombie"}}, []byte(`{}`), now)
-	if tags, err := s.CatalogTags(ctx); err != nil || !slices.Equal(tags, []string{"Anime", "cyberpunk", "elf"}) {
+	if tags, err := s.CatalogTags(ctx, nil); err != nil || !slices.Equal(tags, []string{"Anime", "cyberpunk", "elf"}) {
 		t.Errorf("tags: %v %v", tags, err)
 	}
 	s.SetTitleDetails(ctx, Title{Kind: "movie", TMDB: "149", Name: "Akira", Keywords: []string{"cyberpunk"}}, []byte(`{}`), now)
-	if tags, _ := s.CatalogTags(ctx); !slices.Equal(tags, []string{"anime", "cyberpunk", "elf"}) {
+	if tags, _ := s.CatalogTags(ctx, nil); !slices.Equal(tags, []string{"anime", "cyberpunk", "elf"}) {
 		t.Errorf("fetched again: %v", tags)
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM catalog_titles WHERE kind = 'series'`); err != nil {
 		t.Fatal(err)
 	}
-	if tags, _ := s.CatalogTags(ctx); !slices.Equal(tags, []string{"cyberpunk"}) {
+	if tags, _ := s.CatalogTags(ctx, nil); !slices.Equal(tags, []string{"cyberpunk"}) {
 		t.Errorf("after the title went: %v", tags)
 	}
 }
