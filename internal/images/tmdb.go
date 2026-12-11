@@ -192,6 +192,14 @@ func contentTypeOf(typ string) string {
 // make in time, say), is refused for refusedAgain without asking TMDB
 // again: by Keep's passes and by visitors' requests alike, so one bad
 // poster can't have every visitor download it and hold a decode slot.
+//
+// Under load: an image asked for again while it's fetched waits for that
+// fetch, never downloads it twice; and at most FetchSlots are fetched at
+// once, each holding its download (up to 15 MiB) until it's made, so
+// hundreds of pictures opened at once don't hold as many downloads in
+// memory. A download doesn't hold a decode slot: those stay free for
+// pictures already here. The fetch goes on for the others when the one
+// that started it gives up (TMDB's own time limit ends it).
 func (p *Pipeline) fetchOriginal(ctx context.Context, ref TMDBRef, slots chan struct{}) ([]byte, error) {
 	ladder := imagesize.Ladder(ref.Type)
 	if len(ladder) == 0 {
@@ -201,9 +209,46 @@ func (p *Pipeline) fetchOriginal(ctx context.Context, ref TMDBRef, slots chan st
 	if err := p.refused.lately(key); err != nil {
 		return nil, err
 	}
+	p.fetchMu.Lock()
+	f, ok := p.fetching[key]
+	if !ok {
+		f = &fetch{done: make(chan struct{})}
+		p.fetching[key] = f
+		go func() {
+			f.data, f.err = p.fetchOnce(context.WithoutCancel(ctx), ref, slots)
+			p.fetchMu.Lock()
+			delete(p.fetching, key)
+			p.fetchMu.Unlock()
+			close(f.done)
+		}()
+	}
+	p.fetchMu.Unlock()
+	select {
+	case <-f.done:
+		return f.data, f.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// fetch is an original being fetched: data and err once done is closed.
+type fetch struct {
+	done chan struct{}
+	data []byte
+	err  error
+}
+
+// FetchSlots is how many TMDB originals are fetched at the same time.
+const FetchSlots = 8
+
+// fetchOnce is fetchOriginal's work, in one of the fetch slots; its
+// refusals remembered.
+func (p *Pipeline) fetchOnce(ctx context.Context, ref TMDBRef, slots chan struct{}) ([]byte, error) {
+	p.fetchSlots <- struct{}{}
+	defer func() { <-p.fetchSlots }()
 	data, err := p.makeOriginal(ctx, ref, slots)
 	if errors.Is(err, ErrHidden) || errors.Is(err, ErrUnsafe) {
-		p.refused.add(key, err)
+		p.refused.add(ref.Type+ref.Path, err)
 	}
 	return data, err
 }
