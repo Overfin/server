@@ -128,6 +128,7 @@ func (s *Source) EnsureEnglish(ctx context.Context, series, season int) error {
 	if err != nil || !ok || len(eps) == 0 || eps[0].NameEn != "" || s.Searcher == nil {
 		return err
 	}
+	ctx = s.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := s.Searcher()
 	if src == nil {
 		return nil

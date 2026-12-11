@@ -147,6 +147,7 @@ func (x *Texts) fetch(ctx context.Context, w want) error {
 	if fresh, err := x.Store.HasTexts(ctx, w.language, w.kind, w.tmdb, time.Now().Add(-TitlesFresh)); err != nil || fresh {
 		return err
 	}
+	ctx = x.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := x.Source(w.language)
 	id, err := strconv.Atoi(w.tmdb)
 	if src == nil || err != nil {

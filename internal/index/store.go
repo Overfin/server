@@ -9,6 +9,8 @@ import (
 // Store is what this package uses of Overfin's database (a *store.Store):
 // only that, so what it can reach shows here.
 type Store interface {
+	// StampTMDB is store.Store's: taken before the TMDB source (rule 80).
+	StampTMDB(ctx context.Context) context.Context
 	CatalogCounts(ctx context.Context) (map[string]int, error)
 	CatalogState(ctx context.Context) (store.CatalogState, error)
 	CatalogUnmatched(ctx context.Context) (map[string]int, error)

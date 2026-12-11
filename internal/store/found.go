@@ -46,6 +46,11 @@ func (s *Store) TitlesToFind(ctx context.Context, before time.Time, limit int) (
 // (tmdb "": nothing). Found, the index's items get the TMDB ID, and what
 // profiles did with the title moves to its new key.
 func (s *Store) SetFound(ctx context.Context, t FindTarget, tmdb string, at time.Time) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

@@ -102,6 +102,11 @@ func (s *Store) refreshAgesIfMoved(ctx context.Context) error {
 // SetRatingScales replaces the scales of a kind (movie, series), by
 // country.
 func (s *Store) SetRatingScales(ctx context.Context, kind string, scales map[string][]RatingLevel) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -193,6 +198,11 @@ func (s *Store) TitlesToRate(ctx context.Context, before, pendingBefore time.Tim
 // SetTitleRatings replaces a title's certifications, by country (none:
 // TMDB has none), and when it came out (see TitleRelease; "" unknown).
 func (s *Store) SetTitleRatings(ctx context.Context, t RatedTitle, ratings map[string][]string, released, atHome string, at time.Time) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	// The country read and the age written with no refresh in between.
 	s.ages.Lock()
 	defer s.ages.Unlock()

@@ -12,6 +12,11 @@ import (
 // offered besides the default): its name, overview and details, as TMDB
 // gives them in it, and its logo there ("" for none).
 func (s *Store) SetTitleTexts(ctx context.Context, language string, t Title, details []byte, logo string, at time.Time) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -60,6 +65,11 @@ func (s *Store) translateLogo(ctx context.Context, t *TitleInfo, language string
 // SetSeasonTexts keeps a season's texts in language, its episodes'
 // included.
 func (s *Store) SetSeasonTexts(ctx context.Context, language, series string, se Season) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

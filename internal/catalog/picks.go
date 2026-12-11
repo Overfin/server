@@ -100,6 +100,7 @@ func (k *Picks) Run(ctx context.Context) {
 // Refresh makes the lists again. One TMDB fails on doesn't keep the
 // others from being made.
 func (k *Picks) Refresh(ctx context.Context) error {
+	ctx = k.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := k.Source()
 	if src == nil {
 		return nil

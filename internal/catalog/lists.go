@@ -78,6 +78,7 @@ func (l *Lists) Refresh(ctx context.Context) error {
 	if _, err := l.Store.PurgeTitles(ctx, l.clock().Add(-Kept)); err != nil {
 		return err
 	}
+	ctx = l.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	s := l.Source()
 	if s == nil {
 		return nil

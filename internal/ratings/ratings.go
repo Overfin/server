@@ -130,6 +130,7 @@ func (k *Keeper) Once(ctx context.Context) error {
 	if err := k.Store.PurgeRatings(ctx, k.clock().Add(-Kept)); err != nil {
 		return err
 	}
+	ctx = k.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := k.Source()
 	if src == nil {
 		return nil

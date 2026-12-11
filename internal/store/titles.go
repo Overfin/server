@@ -61,6 +61,17 @@ type TitleGenre struct {
 
 // PutTitles adds or refreshes titles seen at at, keeping their details.
 func (s *Store) PutTitles(ctx context.Context, titles []Title, at time.Time) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
+	return s.putTitles(ctx, titles, at)
+}
+
+// putTitles is PutTitles for the writes of TMDB's data that already hold
+// tmdbWrite.
+func (s *Store) putTitles(ctx context.Context, titles []Title, at time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -104,7 +115,12 @@ func (s *Store) PutTitles(ctx context.Context, titles []Title, at time.Time) err
 // SetTitleDetails stores a title's page, fetched at at; the title itself
 // is refreshed with it.
 func (s *Store) SetTitleDetails(ctx context.Context, t Title, details []byte, at time.Time) error {
-	if err := s.PutTitles(ctx, []Title{t}, at); err != nil {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
+	if err := s.putTitles(ctx, []Title{t}, at); err != nil {
 		return err
 	}
 	var rating, votes, popularity any
@@ -229,6 +245,11 @@ func (s *Store) TitleByTMDB(ctx context.Context, kind, tmdb string) (*Title, err
 
 // SetList replaces a discovery list with these TMDB IDs, in order.
 func (s *Store) SetList(ctx context.Context, list, kind string, tmdbIDs []string) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -385,6 +406,11 @@ func (s *Store) PurgeTitles(ctx context.Context, before time.Time) (int64, error
 // to be deleted then. IDs alone stay: own_episodes, which what profiles
 // watched of episodes is keyed by, and episode_imdb.
 func (s *Store) ForgetTMDB(ctx context.Context) error {
+	// Writes of TMDB's data under way finish first; those that started
+	// before, from then on, write nothing (tmdbstamp.go).
+	s.tmdbMu.Lock()
+	defer s.tmdbMu.Unlock()
+	s.tmdbForgets++
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -394,7 +420,12 @@ func (s *Store) ForgetTMDB(ctx context.Context) error {
 		`DELETE FROM rating_scales`, `DELETE FROM title_ratings`, `DELETE FROM title_ratings_fetched`, `DELETE FROM title_ages`,
 		`DELETE FROM artwork`, `DELETE FROM artwork_fetched`, `DELETE FROM catalog_episodes`, `DELETE FROM catalog_seasons`, `DELETE FROM tmdb_people`,
 		`DELETE FROM catalog_title_texts`, `DELETE FROM catalog_season_texts`, `DELETE FROM catalog_episode_texts`, `DELETE FROM tmdb_found`,
-		`DELETE FROM tmdb_genre_names`, `DELETE FROM collections`, `DELETE FROM collections_to_find`} {
+		`DELETE FROM tmdb_genre_names`, `DELETE FROM collections`, `DELETE FROM collections_to_find`,
+		// The gateway forgets the image access answers it keeps (migration
+		// 107): TMDB's images, refused now, are no longer served from its
+		// cache.
+		`INSERT INTO access_changes (at) VALUES (unixepoch())`,
+		`DELETE FROM access_changes WHERE seq < (SELECT max(seq) FROM access_changes)`} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}

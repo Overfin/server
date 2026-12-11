@@ -61,6 +61,7 @@ func (l *Logos) Run(ctx context.Context) {
 // title TMDB fails on stays on the list for the next pass; one TMDB
 // doesn't know is taken off it; ten failures in a row stop this pass.
 func (l *Logos) Once(ctx context.Context) (done bool, err error) {
+	ctx = l.Store.StampTMDB(ctx) // before the sources: rule 80, tmdbstamp.go
 	// The default language's logo is in the language TMDB is asked in
 	// (Titles), the others' in the languages offered.
 	def, err := l.Store.TMDBLanguage(ctx)

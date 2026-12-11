@@ -51,6 +51,10 @@ type Store struct {
 	// ages is held while titles' ages are worked out (ages.go): the
 	// ratings country read, and the ages written with it, by one at a time.
 	ages sync.Mutex
+	// tmdbMu and tmdbForgets keep TMDB's data fetched before its token
+	// was removed from being written after (tmdbstamp.go).
+	tmdbMu      sync.RWMutex
+	tmdbForgets uint64
 	// path is the database's file ("" for one opened without, in tests);
 	// backup is the copy made of it before migrating, if one was
 	// (backup.go).

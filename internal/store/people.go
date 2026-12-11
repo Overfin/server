@@ -37,7 +37,12 @@ type PersonCredit struct {
 
 // SetPerson keeps a person, fetched at at, with their credits' titles.
 func (s *Store) SetPerson(ctx context.Context, p Person, titles []Title, at time.Time) error {
-	if err := s.PutTitles(ctx, titles, at); err != nil {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
+	if err := s.putTitles(ctx, titles, at); err != nil {
 		return err
 	}
 	credits, err := json.Marshal(p.Credits)

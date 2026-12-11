@@ -139,6 +139,7 @@ func (a *Titles) FindByID(ctx context.Context, source, id string, may func() boo
 	if named, ok := a.recalled(key); ok {
 		return named, nil
 	}
+	ctx = a.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src, ok := a.Source().(Finder)
 	if !ok || src == nil || (may != nil && !may()) {
 		return nil, tmdb.ErrNotFound
@@ -210,6 +211,7 @@ func (a *Titles) Once(ctx context.Context) error {
 	if err := a.Store.PurgePeople(ctx, a.clock().Add(-Kept)); err != nil {
 		return err
 	}
+	ctx = a.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := a.Source()
 	if src == nil {
 		return nil
@@ -592,6 +594,7 @@ func matching(ctx context.Context) bool {
 // again, through the index's lock it holds; the next fetch outside it, or
 // the titles' next pass, retires it.
 func (a *Titles) FetchTitle(ctx context.Context, kind, tmdbID string) error {
+	ctx = a.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := a.Source()
 	id, err := strconv.Atoi(tmdbID)
 	if src == nil || err != nil {
@@ -644,6 +647,7 @@ func (a *Titles) FetchTextless(ctx context.Context, t store.ArtworkTarget) error
 	if err != nil || known || !kept {
 		return err
 	}
+	ctx = a.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src, ok := a.Source().(TextlessSource)
 	id, err := strconv.Atoi(t.TMDB)
 	if !ok || src == nil || err != nil {
@@ -718,6 +722,7 @@ func (a *Titles) specialNames(ctx context.Context, src TitleSource) error {
 // FetchSeason reads and keeps, now, one of a series' seasons: for a season
 // someone browses that the catalog doesn't have yet.
 func (a *Titles) FetchSeason(ctx context.Context, seriesID string, n int) error {
+	ctx = a.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := a.Source()
 	id, err := strconv.Atoi(seriesID)
 	if src == nil || err != nil {
@@ -800,6 +805,7 @@ func (a *Titles) pause(ctx context.Context) error {
 // FetchPerson reads and keeps, now, a person and their credits' titles:
 // for a person someone opens.
 func (a *Titles) FetchPerson(ctx context.Context, tmdbID string) error {
+	ctx = a.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := a.Source()
 	id, err := strconv.Atoi(tmdbID)
 	if src == nil || err != nil {
@@ -827,6 +833,7 @@ func (a *Titles) FetchPerson(ctx context.Context, tmdbID string) error {
 // of those whose isn't known yet, so whether they're out can be judged.
 // peopleFirst says TMDB ranked a person above every title.
 func (a *Titles) Search(ctx context.Context, query string) (_ []store.Title, _ []store.PersonHit, peopleFirst bool, err error) {
+	ctx = a.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := a.Source()
 	if src == nil {
 		return nil, nil, false, tmdb.ErrNotFound
