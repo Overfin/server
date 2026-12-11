@@ -801,7 +801,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
        front, answers only private addresses (as rule 129). With one, its
        plain-http site for the LAN has a port of its own, answering only
        private addresses, without HSTS; its cookies are plain-http ones
-       (rule 26), apart from the domain's.
+       (rule 26), apart from the domain's. Behind a TCP proxy sending the
+       PROXY protocol, the requests through it are the internet's: HTTPS
+       cookies and HSTS when `site.url` is https (the gateway says so in
+       `Overfin-Proxied`, which it drops from visitors).
 120. The backend and the gateway pair once, with a one-time code the
      backend makes (160 random bits): each side proves it knows the code,
      bound to both sides' keys, then keeps the other's key and accepts no

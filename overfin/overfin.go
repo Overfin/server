@@ -374,13 +374,14 @@ func run(logger *slog.Logger) error {
 	})
 	// The gateway beside it (every backend has one): the site on a socket
 	// in the volume they share, plain http for the LAN, so without HTTPS's
-	// cookies (internal/gateway, Socket).
+	// cookies (internal/gateway, Socket); but as the internet has it for
+	// requests through a proxy in front (link.Proxied).
 	if path := os.Getenv("OVERFIN_LOCAL_SOCKET"); path != "" {
 		ln, err := listenSocket(path)
 		if err != nil {
 			return err
 		}
-		local := &http.Server{Handler: link.Local(Version, site), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+		local := &http.Server{Handler: link.Local(Version, site, siteHandler), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 		go func() {
 			logger.Info("serving the gateway beside it", "socket", path)
 			errc <- local.Serve(ln)

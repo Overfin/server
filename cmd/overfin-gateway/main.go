@@ -127,7 +127,8 @@ func run(logger *slog.Logger) error {
 	}
 
 	var servers []*http.Server
-	plain := &http.Server{Handler: site, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	plain := &http.Server{Handler: site, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute,
+		ConnContext: gateway.ConnContext}
 	linkAddr := os.Getenv("OVERFIN_LINK_LISTEN")
 	httpAddr := cmp.Or(os.Getenv("OVERFIN_HTTP_LISTEN"), ":8080")
 	httpsAddr := cmp.Or(os.Getenv("OVERFIN_HTTPS_LISTEN"), ":8443")

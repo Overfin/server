@@ -381,6 +381,10 @@ The gateway works out the visitor's address and sends it in
   names (`TCP4`, `TCP6`), without a zone, with both ports; an IPv4 address
   written as IPv6 (`::ffff:…`, from a proxy listening on both) is the IPv4
   one, in v2 too.
+  Beside its backend, the gateway also sets `Overfin-Proxied: 1` on the
+  requests through such a proxy (and drops the header from visitors): the
+  backend serves them as the internet's site, with HTTPS cookies and HSTS
+  when `site.url` is https.
 - **Behind an HTTP proxy** (`OVERFIN_TRUSTED_PROXIES`): `X-Forwarded-For`,
   read from the right, the first address that isn't a trusted proxy.
 
