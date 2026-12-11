@@ -33,8 +33,12 @@ func TestAccessChanges(t *testing.T) {
 		name string
 		do   func() error
 	}{
-		{"libraries", func() error { return s.SetProfileAccess(ctx, acct.ID, prof.ID, []string{"lib1"}, nil) }},
-		{"categories", func() error { return s.SetProfileCategories(ctx, acct.ID, prof.ID, []string{"cat_1"}) }},
+		{"libraries", func() error {
+			return s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetLibraries: true, Libraries: []string{"lib1"}, SetTags: true, BlockedTags: nil})
+		}},
+		{"categories", func() error {
+			return s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetCategories: true, Categories: []string{"cat_1"}})
+		}},
 		{"kids titles", func() error { on := true; return s.SetProfileKidsTitles(ctx, acct.ID, prof.ID, &on) }},
 	}
 	for _, st := range steps {

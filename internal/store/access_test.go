@@ -161,7 +161,7 @@ func TestAccessAndListings(t *testing.T) {
 	}
 
 	// A profile's access, kept and read back.
-	if err := s.SetProfileAccess(ctx, acct.ID, prof.ID, []string{"films"}, []string{"Horror"}); err != nil {
+	if err := s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetLibraries: true, Libraries: []string{"films"}, SetTags: true, BlockedTags: []string{"Horror"}}); err != nil {
 		t.Fatal(err)
 	}
 	p, _ := s.Profile(ctx, acct.ID, prof.ID)
@@ -171,8 +171,19 @@ func TestAccessAndListings(t *testing.T) {
 	if a := AccessOf(p); a == nil || !a.GetsLibrary("films") || a.GetsLibrary("tv") || !a.Blocks([]string{"horror"}) {
 		t.Errorf("access of: %+v", a)
 	}
-	s.SetProfileAccess(ctx, acct.ID, prof.ID, nil, nil)
-	if p, _ := s.Profile(ctx, acct.ID, prof.ID); p.Libraries != nil || AccessOf(p) != nil {
+	// A change of other limits keeps these: two changes at once, of
+	// different limits, keep both.
+	age := 10
+	if err := s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetKind: true, Kind: "kids", MaxAge: &age}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Profile(ctx, acct.ID, prof.ID); !slices.Equal(p.Libraries, []string{"films"}) || !slices.Equal(p.BlockedTags, []string{"Horror"}) ||
+		p.Kind != "kids" || p.MaxAge == nil || *p.MaxAge != 10 {
+		t.Errorf("another limit: %+v", p)
+	}
+	s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetKind: true, Kind: "standard"})
+	s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetLibraries: true, Libraries: nil, SetTags: true, BlockedTags: nil})
+	if p, _ := s.Profile(ctx, acct.ID, prof.ID); p.Libraries != nil || AccessOf(p) != nil || p.MaxAge != nil {
 		t.Errorf("cleared: %+v", p)
 	}
 	// A film just added, its keywords not known yet: hidden from that

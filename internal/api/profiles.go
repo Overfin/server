@@ -554,16 +554,14 @@ func (p Profiles) changeLimits(w http.ResponseWriter, r *http.Request, c *Caller
 	if !p.checkPIN(w, ctx, c.Account.ID, c.Owner.ID, req.PIN) {
 		return false
 	}
-	if err := p.Store.SetProfileCategories(ctx, c.Account.ID, pr.ID, cats); err != nil {
-		problem.Send(w, problem.NotFound, "")
-		return false
-	}
-	if err := p.Store.SetKind(ctx, c.Account.ID, pr.ID, kind, age); err != nil {
-		problem.Send(w, problem.NotFound, "")
-		return false
-	}
-	if err := p.Store.SetProfileAccess(ctx, c.Account.ID, pr.ID, libs, tags); err != nil {
-		problem.Send(w, problem.NotFound, "")
+	// Only what the request names: another change of this profile at
+	// the same moment keeps its own.
+	err = p.Store.SetProfileLimits(ctx, c.Account.ID, pr.ID, store.ProfileLimits{
+		SetKind: req.Kind != nil || req.MaxAge != nil, Kind: kind, MaxAge: age,
+		SetLibraries: req.Libraries.Set, Libraries: libs, SetTags: req.BlockedTags.Set, BlockedTags: tags,
+		SetCategories: req.Categories.Set, Categories: cats})
+	if err != nil {
+		p.changeFailed(w, err)
 		return false
 	}
 	p.endPlaybacks(func(s *playback.Stream) bool { return s.AccountID == c.Account.ID && s.ProfileID == pr.ID })

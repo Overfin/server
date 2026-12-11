@@ -52,7 +52,7 @@ func TestEpisodeCountOfALimitedProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetProfileAccess(ctx, acct.ID, profiles[0].ID, []string{"jeunesse"}, nil); err != nil {
+	if err := st.SetProfileLimits(ctx, acct.ID, profiles[0].ID, store.ProfileLimits{SetLibraries: true, Libraries: []string{"jeunesse"}, SetTags: true, BlockedTags: nil}); err != nil {
 		t.Fatal(err)
 	}
 	if got, av := count(); got != 1 || av != "partiallyAvailable" {

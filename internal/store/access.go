@@ -261,20 +261,6 @@ func (s *Store) CatalogTags(ctx context.Context) ([]string, error) {
 		GROUP BY k.folded ORDER BY k.folded`)
 }
 
-// SetProfileAccess changes the libraries a profile gets (nil: every
-// library) and the tags hidden from it, within its account.
-func (s *Store) SetProfileAccess(ctx context.Context, accountID, profileID string, libraries, blockedTags []string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE profiles SET libraries = ?, blocked_tags = ? WHERE id = ? AND account_id = ?`,
-		jsonList(libraries), jsonList(blockedTags), profileID, accountID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
 // jsonList stores a list as JSON, nil as NULL.
 func jsonList(l []string) any {
 	if l == nil {

@@ -812,12 +812,34 @@ func scanSession(sc scanner, extra ...any) (*Session, error) {
 // changing an existing PIN needs a fresh login (rule 31).
 var ErrPINExists = errors.New("store: profile already has a PIN")
 
-// SetKind changes a profile's kind and age (a kids profile's; nil for
-// none), within its account.
-func (s *Store) SetKind(ctx context.Context, accountID, profileID, kind string, maxAge *int) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE profiles SET kind = ?, max_age = ?
-		WHERE id = ? AND account_id = ?`,
-		kind, maxAge, profileID, accountID)
+// ProfileLimits are the limits a change of a profile's sets: only those
+// it names (Set...), so two changes at once, of different limits, keep
+// both.
+type ProfileLimits struct {
+	SetKind bool
+	Kind    string
+	MaxAge  *int
+
+	SetLibraries  bool
+	Libraries     []string // nil: every library
+	SetTags       bool
+	BlockedTags   []string
+	SetCategories bool
+	Categories    []string // nil: every category
+}
+
+// SetProfileLimits changes a profile's limits, within its account, in one
+// statement: all of them or none.
+func (s *Store) SetProfileLimits(ctx context.Context, accountID, profileID string, l ProfileLimits) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE profiles SET
+			kind = CASE WHEN ?1 THEN ?2 ELSE kind END,
+			max_age = CASE WHEN ?1 THEN ?3 ELSE max_age END,
+			libraries = CASE WHEN ?4 THEN ?5 ELSE libraries END,
+			blocked_tags = CASE WHEN ?6 THEN ?7 ELSE blocked_tags END,
+			categories = CASE WHEN ?8 THEN ?9 ELSE categories END
+		WHERE id = ?10 AND account_id = ?11`,
+		l.SetKind, l.Kind, l.MaxAge, l.SetLibraries, jsonList(l.Libraries), l.SetTags, jsonList(l.BlockedTags),
+		l.SetCategories, jsonList(l.Categories), profileID, accountID)
 	if err != nil {
 		return err
 	}
@@ -1592,18 +1614,4 @@ func (s *Store) SetAccountTemplate(ctx context.Context, accountID, templateID st
 	res, err := s.db.ExecContext(ctx, `UPDATE accounts SET template_id = ?
 		WHERE id = ? AND EXISTS (SELECT 1 FROM account_templates WHERE id = ?)`, v, accountID, templateID)
 	return oneRow(res, err)
-}
-
-// SetProfileCategories limits a profile to some categories (nil: no
-// limit), within its account.
-func (s *Store) SetProfileCategories(ctx context.Context, accountID, profileID string, categories []string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE profiles SET categories = ? WHERE id = ? AND account_id = ?`,
-		jsonList(categories), profileID, accountID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
