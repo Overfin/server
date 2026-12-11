@@ -82,7 +82,7 @@ func (s *Sender) SendMessage(ctx context.Context, to string, m Message) error {
 		}
 	}
 	rcpt, err := mail.ParseAddress(to)
-	if err != nil || rcpt.Address != to {
+	if err != nil || rcpt.Address != to || literal(to) {
 		return ErrAddress
 	}
 	msg, err := message(from, rcpt, m)
@@ -111,44 +111,41 @@ func (s *Sender) SendMessage(ctx context.Context, to string, m Message) error {
 	}
 	c, err := smtp.NewClient(conn, s.Host)
 	if err != nil {
-		return fmt.Errorf("mail: %w", err)
+		return refused(addr, "the connection", err)
 	}
 	defer c.Close()
 	if err := c.Hello("localhost"); err != nil {
-		return fmt.Errorf("mail: %w", err)
+		return refused(addr, "the greeting", err)
 	}
 	if s.TLS == "starttls" {
 		if err := c.StartTLS(&tls.Config{ServerName: s.Host, MinVersion: tls.VersionTLS12}); err != nil {
-			return fmt.Errorf("mail: STARTTLS: %w", err)
+			return refused(addr, "STARTTLS", err)
 		}
 	}
 	if s.Username != "" && s.TLS != "none" {
 		if err := c.Auth(smtp.PlainAuth("", s.Username, s.Password, s.Host)); err != nil {
-			// Its reply may repeat the username, often an address: kept
-			// out of the error's text too.
 			var te *textproto.Error
-			if errors.As(err, &te) {
-				return &Refused{What: "the username or password", Code: te.Code,
-					Reply: "the SMTP server refused the username or password: " + te.Error()}
+			if errors.As(err, &te) && te.Code == 535 {
+				return &Refused{What: "the username or password", Code: te.Code}
 			}
-			return fmt.Errorf("mail: the SMTP server refused the username or password: %w", err)
+			return refused(addr, "signing in", err)
 		}
 	}
 	if err := c.Mail(from.Address); err != nil {
-		return refused("the sender", err)
+		return refused(addr, "the sender", err)
 	}
 	if err := c.Rcpt(rcpt.Address); err != nil {
-		return refused("the recipient", err)
+		return refused(addr, "the recipient", err)
 	}
 	w, err := c.Data()
 	if err != nil {
-		return refused("the message", err)
+		return refused(addr, "the message", err)
 	}
 	if _, err := w.Write(msg); err != nil {
-		return refused("the message", err)
+		return refused(addr, "the message", err)
 	}
 	if err := w.Close(); err != nil {
-		return refused("the message", err)
+		return refused(addr, "the message", err)
 	}
 	// Accepted: a server that hangs up rather than answer QUIT has still
 	// taken the message, which mustn't be sent again for it.
@@ -156,37 +153,50 @@ func (s *Sender) SendMessage(ctx context.Context, to string, m Message) error {
 	return nil
 }
 
-// Refused is an SMTP server's refusal. Its Error gives only the reply's
-// code: servers' replies often repeat the address ("550 <bob@…>: user
-// unknown"), and errors reach the log, where addresses never go (rule 54).
-// Reply keeps the whole answer for an administrator to read (Detail).
+// Refused is an SMTP server's refusal, worded by what it refused and
+// its reply's code. The reply's own text is never kept: servers' replies
+// often repeat the address or the username ("550 <bob@…>: user unknown"),
+// and errors reach the log, where addresses never go (rule 54), and the
+// control panel.
 type Refused struct {
-	What  string // what was refused: the sender, the recipient, the message
-	Code  int
-	Reply string
+	What string // what was refused: the sender, the recipient, the message
+	Code int
 }
 
 func (e *Refused) Error() string {
+	if e.Code/100 == 4 {
+		return fmt.Sprintf("mail: the SMTP server refused %s for now (%d)", e.What, e.Code)
+	}
 	return fmt.Sprintf("mail: the SMTP server refused %s (%d)", e.What, e.Code)
 }
 
-// refused keeps an SMTP server's reply out of the error's text.
-func refused(what string, err error) error {
-	var te *textproto.Error
-	if errors.As(err, &te) {
-		return &Refused{What: what, Code: te.Code, Reply: te.Error()}
-	}
-	return fmt.Errorf("mail: %w", err)
+// NotSMTP is a server that answered something other than SMTP: its
+// answer isn't repeated (it's another service's, whatever that says).
+type NotSMTP struct{ Addr string }
+
+func (e *NotSMTP) Error() string {
+	return "mail: " + e.Addr + " didn't answer as an SMTP server"
 }
 
-// Detail is an error with an SMTP server's whole reply, for an
-// administrator, never for the log.
-func Detail(err error) string {
-	var r *Refused
-	if errors.As(err, &r) {
-		return r.Reply
+// refused words an error from the SMTP conversation by its kind, the
+// server's text left out: a refusal (Refused), an answer that isn't SMTP
+// (NotSMTP), else Go's own (a connection lost, a certificate).
+func refused(addr, what string, err error) error {
+	var te *textproto.Error
+	if errors.As(err, &te) {
+		return &Refused{What: what, Code: te.Code}
 	}
-	return err.Error()
+	var pe textproto.ProtocolError
+	if errors.As(err, &pe) {
+		return &NotSMTP{Addr: addr}
+	}
+	return fmt.Errorf("mail: %s: %w", what, err)
+}
+
+// Reason is an error from SendMessage as a sentence's end for people
+// ("It didn't go through: the SMTP server refused the recipient (550)").
+func Reason(err error) string {
+	return strings.TrimPrefix(err.Error(), "mail: ")
 }
 
 // subject is a subject as its header carries it: encoded when it isn't

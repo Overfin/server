@@ -319,7 +319,7 @@ func TestUpgradeRepairsChosenOrders(t *testing.T) {
 	if got := keyOfItem(t, s, id(1)); got != "series/tmdb/7/s1/e1" {
 		t.Errorf("the file: %s", got)
 	}
-	if err := s.SetOwnSeasons(ctx, "7", []Season{season(1, 111)}); err != nil {
+	if err := s.SetOwnSeasons(ctx, "7", []Season{season(1, 111)}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if got := keyOfItem(t, s, id(1)); got != "series/tmdb/7/e111" {

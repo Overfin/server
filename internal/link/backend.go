@@ -66,9 +66,6 @@ func NewBackend(dir, version string, handler http.Handler, logger *slog.Logger) 
 	return b, nil
 }
 
-// Public is the backend's own key.
-func (b *Backend) Public() ed25519.PublicKey { return b.id.Public() }
-
 // SignEdge signs a visitor's login cookie for the gateway's first check
 // (package edge), with the backend's link key, which the gateway pinned.
 func (b *Backend) SignEdge(login string) string { return edge.Sign(b.id.key, login) }
@@ -291,10 +288,36 @@ func (b *Backend) connect(ctx context.Context, p pairing) error {
 	}
 	c.SetDeadline(time.Time{})
 	b.logger.Info("link: connected to the gateway", "address", p.Address)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
+	go b.watchPairing(ctx, cancel, p.Address, hex.EncodeToString(gw))
 	serveConn(ctx, c, b.handler)
 	return io.EOF
+}
+
+// pairingCheckEvery is how often a connected backend reads its pairing
+// again: unpaired (-unpair, run beside it) or paired elsewhere, the link
+// ends then, not when it next drops (rule 120).
+var pairingCheckEvery = 2 * time.Second
+
+// watchPairing ends the connection (cancel) once the pairing saved is no
+// longer this gateway at this address, until ctx ends.
+func (b *Backend) watchPairing(ctx context.Context, cancel context.CancelFunc, address, gateway string) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(pairingCheckEvery):
+		}
+		p, err := b.load()
+		if err == nil && (p.Address != address || p.Gateway != gateway) {
+			b.logger.Info("link: the gateway was unpaired: its connection ends", "address", address)
+			cancel()
+			return
+		}
+	}
 }
 
 // refusal explains the gateway's NO.

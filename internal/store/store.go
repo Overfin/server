@@ -354,8 +354,6 @@ type Profile struct {
 	// "original" each title's own, or a language tag ("fr-CA").
 	// SubtitleLanguage, the subtitles: a language tag, "" for none.
 	AudioLanguage, SubtitleLanguage string
-	// Theme is its look: "light" or "dark"; "" follows the device.
-	Theme string
 }
 
 // NewOwner describes the owner profile created with an account.
@@ -366,10 +364,54 @@ type NewOwner struct {
 // CreateAccount creates an account and its owner profile together: an
 // account never exists without its owner.
 func (s *Store) CreateAccount(ctx context.Context, subject string, owner NewOwner) (*Account, *Profile, error) {
+	return s.MakeAccount(ctx, NewAccount{Subject: subject, Owner: owner})
+}
+
+// AccountPlan shapes a new account; zero fields leave the defaults.
+type AccountPlan struct {
+	// Template is the account template's ID; empty for Default.
+	Template string
+	// Expires is when its access ends; zero for never.
+	Expires time.Time
+	Label   string
+}
+
+// CopiedHistory is a history read from another server, for a new account's
+// owner.
+type CopiedHistory struct {
+	Server, User string
+	States       []Personal
+}
+
+// NewAccount is all MakeAccount writes.
+type NewAccount struct {
+	Subject string
+	Owner   NewOwner
+	Plan    AccountPlan
+	// Copy, when not nil, is recorded as copied into the account and
+	// merged into its owner profile.
+	Copy *CopiedHistory
+	// Writing runs once the account's rows are written, before they're
+	// committed: an error leaves nothing of it. It mustn't write through
+	// this store, whose one writer the transaction holds.
+	Writing func(ctx context.Context, acct *Account, owner *Profile) error
+}
+
+// MakeAccount makes an account with its owner profile, its plan and a
+// history copied for it, in one transaction: a crash or a failure leaves
+// either all of it or none.
+func (s *Store) MakeAccount(ctx context.Context, n NewAccount) (*Account, *Profile, error) {
 	now := s.now().UTC()
-	acct := &Account{ID: ids.New(ids.Account), Subject: subject, Created: now}
+	acct := &Account{ID: ids.New(ids.Account), Subject: n.Subject, Created: now}
 	prof := &Profile{
-		ID: ids.New(ids.Profile), AccountID: acct.ID, Name: owner.Name, Kind: "standard", Owner: true,
+		ID: ids.New(ids.Profile), AccountID: acct.ID, Name: n.Owner.Name, Kind: "standard", Owner: true,
+	}
+	var copied []Personal
+	if n.Copy != nil {
+		var err error
+		if copied, err = s.ownKeys(ctx, n.Copy.States); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -380,16 +422,54 @@ func (s *Store) CreateAccount(ctx context.Context, subject string, owner NewOwne
 
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO accounts (id, subject, created_at) VALUES (?, ?, ?)`,
-		acct.ID, subject, now.Unix()); err != nil {
+		acct.ID, n.Subject, now.Unix()); err != nil {
 		return nil, nil, fmt.Errorf("store: creating account: %w", err)
 	}
 	if err := insertProfile(ctx, tx, prof, now); err != nil {
 		return nil, nil, err
 	}
+	if err := planAccount(ctx, tx, acct.ID, n.Plan); err != nil {
+		return nil, nil, err
+	}
+	if n.Copy != nil {
+		if err := recordCopy(ctx, tx, n.Copy.Server, n.Copy.User, acct.ID); err != nil {
+			return nil, nil, err
+		}
+		if err := mergePersonal(ctx, tx, prof.ID, copied); err != nil {
+			return nil, nil, err
+		}
+	}
+	if n.Writing != nil {
+		if err := n.Writing(ctx, acct, prof); err != nil {
+			return nil, nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, nil, err
 	}
 	return acct, prof, nil
+}
+
+// planAccount writes a new account's plan.
+func planAccount(ctx context.Context, tx *sql.Tx, accountID string, plan AccountPlan) error {
+	if plan.Template != "" && plan.Template != DefaultTemplate {
+		res, err := tx.ExecContext(ctx, `UPDATE accounts SET template_id = ?
+			WHERE id = ? AND EXISTS (SELECT 1 FROM account_templates WHERE id = ?)`, plan.Template, accountID, plan.Template)
+		if err := oneRow(res, err); err != nil {
+			return fmt.Errorf("plan: template %q: %w", plan.Template, err)
+		}
+	}
+	if !plan.Expires.IsZero() {
+		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET expires_at = ? WHERE id = ?`, plan.Expires.Unix(), accountID); err != nil {
+			return err
+		}
+	}
+	if plan.Label != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET label = ? WHERE id = ?`, plan.Label, accountID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func insertProfile(ctx context.Context, tx *sql.Tx, p *Profile, now time.Time) error {
@@ -438,7 +518,7 @@ func (s *Store) Profiles(ctx context.Context, accountID string) ([]*Profile, err
 const profileSelect = `
 	SELECT id, account_id, name, kind, owner, language, max_age, libraries, blocked_tags,
 		pin_hash IS NOT NULL, created_at,
-		subtitle_language, theme, categories, kids_titles, audio_language
+		subtitle_language, categories, kids_titles, audio_language
 	FROM profiles`
 
 // scanner is what *sql.Row and *sql.Rows have in common.
@@ -447,12 +527,12 @@ type scanner interface{ Scan(dest ...any) error }
 func (s *Store) scanProfile(sc scanner) (*Profile, error) {
 	var p Profile
 	var owner int
-	var language, subtitles, theme, audio sql.NullString
+	var language, subtitles, audio sql.NullString
 	var maxAge sql.NullInt64
 	var kidsTitles *bool
 	var libraries, tags, categories *string
 	var created int64
-	err := sc.Scan(&p.ID, &p.AccountID, &p.Name, &p.Kind, &owner, &language, &maxAge, &libraries, &tags, &p.HasPIN, &created, &subtitles, &theme, &categories, &kidsTitles, &audio)
+	err := sc.Scan(&p.ID, &p.AccountID, &p.Name, &p.Kind, &owner, &language, &maxAge, &libraries, &tags, &p.HasPIN, &created, &subtitles, &categories, &kidsTitles, &audio)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -460,7 +540,7 @@ func (s *Store) scanProfile(sc scanner) (*Profile, error) {
 		return nil, err
 	}
 	p.Owner = owner == 1
-	p.Language, p.SubtitleLanguage, p.Theme = language.String, subtitles.String, theme.String
+	p.Language, p.SubtitleLanguage = language.String, subtitles.String
 	p.AudioLanguage = audio.String
 	if maxAge.Valid {
 		age := int(maxAge.Int64)
@@ -484,6 +564,11 @@ type Session struct {
 	LastActive      time.Time
 	FreshLogin      time.Time
 	Expires         time.Time
+	// LoginID is the login the session came from; LoginKids and
+	// KidsProfileID its kids mode (Login.Kids), read by SessionByToken.
+	LoginID       string
+	LoginKids     bool
+	KidsProfileID string
 }
 
 // CreateSession starts a session and returns it with its secret token, the
@@ -518,15 +603,23 @@ func (s *Store) CreateSession(ctx context.Context, accountID, profileID, device 
 // are not found.
 func (s *Store) SessionByToken(ctx context.Context, token string) (*Session, error) {
 	row := s.read.QueryRowContext(ctx, `
-		SELECT id, account_id, active_profile_id, device, created_at, last_active_at,
-			fresh_login_at, expires_at
-		FROM sessions WHERE token_hash = ? AND expires_at > ?`,
+		SELECT s.id, s.account_id, s.active_profile_id, s.device, s.created_at, s.last_active_at,
+			s.fresh_login_at, s.expires_at,
+			coalesce(s.login_id, ''), k.login_id IS NOT NULL, coalesce(k.profile_id, '')
+		FROM sessions s LEFT JOIN login_kids k ON k.login_id = s.login_id
+		WHERE s.token_hash = ? AND s.expires_at > ?`,
 		hashToken(token), s.now().Unix())
-	sess, err := scanSession(row)
+	var login, kidsProfile string
+	var kids int64
+	sess, err := scanSession(row, &login, &kids, &kidsProfile)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return sess, err
+	if err != nil {
+		return nil, err
+	}
+	sess.LoginID, sess.LoginKids, sess.KidsProfileID = login, kids != 0, kidsProfile
+	return sess, nil
 }
 
 // DeleteSession ends a session, only if it belongs to accountID, and the
@@ -678,20 +771,6 @@ func (s *Store) RenameProfile(ctx context.Context, accountID, profileID, name st
 	return tx.Commit()
 }
 
-// SetProfileTheme sets a profile's look: "light", "dark", or "" to follow
-// the device.
-func (s *Store) SetProfileTheme(ctx context.Context, accountID, profileID, theme string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE profiles SET theme = ? WHERE id = ? AND account_id = ?`,
-		nullable(theme), profileID, accountID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
 // SetAudioLanguage sets the audio a profile prefers: "", "original" or a
 // language tag (see Profile.AudioLanguage).
 func (s *Store) SetAudioLanguage(ctx context.Context, accountID, profileID, language string) error {
@@ -773,12 +852,13 @@ func (s *Store) DeleteOtherSessions(ctx context.Context, accountID, keepID strin
 	return err
 }
 
-func scanSession(sc scanner) (*Session, error) {
+func scanSession(sc scanner, extra ...any) (*Session, error) {
 	var sess Session
 	var profile, device sql.NullString
 	var created, active, expires int64
 	var fresh sql.NullInt64
-	if err := sc.Scan(&sess.ID, &sess.AccountID, &profile, &device, &created, &active, &fresh, &expires); err != nil {
+	dest := append([]any{&sess.ID, &sess.AccountID, &profile, &device, &created, &active, &fresh, &expires}, extra...)
+	if err := sc.Scan(dest...); err != nil {
 		return nil, err
 	}
 	sess.ActiveProfileID = profile.String
@@ -798,12 +878,34 @@ func scanSession(sc scanner) (*Session, error) {
 // changing an existing PIN needs a fresh login (rule 31).
 var ErrPINExists = errors.New("store: profile already has a PIN")
 
-// SetKind changes a profile's kind and age (a kids profile's; nil for
-// none), within its account.
-func (s *Store) SetKind(ctx context.Context, accountID, profileID, kind string, maxAge *int) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE profiles SET kind = ?, max_age = ?
-		WHERE id = ? AND account_id = ?`,
-		kind, maxAge, profileID, accountID)
+// ProfileLimits are the limits a change of a profile's sets: only those
+// it names (Set...), so two changes at once, of different limits, keep
+// both.
+type ProfileLimits struct {
+	SetKind bool
+	Kind    string
+	MaxAge  *int
+
+	SetLibraries  bool
+	Libraries     []string // nil: every library
+	SetTags       bool
+	BlockedTags   []string
+	SetCategories bool
+	Categories    []string // nil: every category
+}
+
+// SetProfileLimits changes a profile's limits, within its account, in one
+// statement: all of them or none.
+func (s *Store) SetProfileLimits(ctx context.Context, accountID, profileID string, l ProfileLimits) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE profiles SET
+			kind = CASE WHEN ?1 THEN ?2 ELSE kind END,
+			max_age = CASE WHEN ?1 THEN ?3 ELSE max_age END,
+			libraries = CASE WHEN ?4 THEN ?5 ELSE libraries END,
+			blocked_tags = CASE WHEN ?6 THEN ?7 ELSE blocked_tags END,
+			categories = CASE WHEN ?8 THEN ?9 ELSE categories END
+		WHERE id = ?10 AND account_id = ?11`,
+		l.SetKind, l.Kind, l.MaxAge, l.SetLibraries, jsonList(l.Libraries), l.SetTags, jsonList(l.BlockedTags),
+		l.SetCategories, jsonList(l.Categories), profileID, accountID)
 	if err != nil {
 		return err
 	}
@@ -940,6 +1042,15 @@ type Login struct {
 	Expires      time.Time
 	// Fresh is when the login was last confirmed; zero if never.
 	Fresh time.Time
+	// Kids is whether the login is in kids mode (SECURITY.md rule 31): its
+	// browser switched to a kids profile, and leaves kids profiles only
+	// through a fresh login. Its new sessions start on KidsProfileID, or on
+	// no profile when that was deleted ("").
+	Kids          bool
+	KidsProfileID string
+	// ByCode: made through a screen code (CreateCodeLogin), no password
+	// typed on its device.
+	ByCode bool
 }
 
 // groupSep separates stored group names; it can't appear in one.
@@ -947,17 +1058,28 @@ const groupSep = "\n"
 
 // CreateLogin records a login and returns its secret token, the cookie value.
 func (s *Store) CreateLogin(ctx context.Context, subject string, groups []string, refreshToken string, lifetime time.Duration) (*Login, string, error) {
+	return s.createLogin(ctx, subject, groups, refreshToken, lifetime, false)
+}
+
+// CreateCodeLogin is CreateLogin for a device signed in through a screen
+// code (Login.ByCode).
+func (s *Store) CreateCodeLogin(ctx context.Context, subject string, lifetime time.Duration) (*Login, string, error) {
+	return s.createLogin(ctx, subject, nil, "", lifetime, true)
+}
+
+func (s *Store) createLogin(ctx context.Context, subject string, groups []string, refreshToken string, lifetime time.Duration,
+	byCode bool) (*Login, string, error) {
 	raw := make([]byte, 32)
 	rand.Read(raw)
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	now := s.now().UTC()
 	l := &Login{ID: ids.New(ids.Login), Subject: subject, Groups: groups, RefreshToken: refreshToken,
-		Checked: now, LastActive: now, Expires: now.Add(lifetime)}
+		Checked: now, LastActive: now, Expires: now.Add(lifetime), ByCode: byCode}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO logins (id, token_hash, subject, groups, refresh_token, checked_at, created_at, last_active_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO logins (id, token_hash, subject, groups, refresh_token, checked_at, created_at, last_active_at, expires_at, by_code)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		l.ID, hashToken(token), subject, strings.Join(groups, groupSep),
-		s.box.Seal([]byte(refreshToken), "login refresh token "+l.ID), now.Unix(), now.Unix(), now.Unix(), l.Expires.Unix())
+		s.box.Seal([]byte(refreshToken), "login refresh token "+l.ID), now.Unix(), now.Unix(), now.Unix(), l.Expires.Unix(), byCode)
 	if err != nil {
 		return nil, "", fmt.Errorf("store: creating login: %w", err)
 	}
@@ -967,14 +1089,18 @@ func (s *Store) CreateLogin(ctx context.Context, subject string, groups []string
 // LoginByToken finds a live login by its cookie value.
 func (s *Store) LoginByToken(ctx context.Context, token string) (*Login, error) {
 	return s.scanLogin(s.read.QueryRowContext(ctx, `
-		SELECT id, subject, groups, refresh_token, checked_at, last_active_at, expires_at, coalesce(fresh_at, 0)
+		SELECT id, subject, groups, refresh_token, checked_at, last_active_at, expires_at, coalesce(fresh_at, 0),
+			EXISTS (SELECT 1 FROM login_kids WHERE login_id = logins.id),
+			coalesce((SELECT profile_id FROM login_kids WHERE login_id = logins.id), ''), by_code
 		FROM logins WHERE token_hash = ? AND expires_at > ?`, hashToken(token), s.now().Unix()))
 }
 
 // LoginByID finds a live login by its ID.
 func (s *Store) LoginByID(ctx context.Context, id string) (*Login, error) {
 	return s.scanLogin(s.read.QueryRowContext(ctx, `
-		SELECT id, subject, groups, refresh_token, checked_at, last_active_at, expires_at, coalesce(fresh_at, 0)
+		SELECT id, subject, groups, refresh_token, checked_at, last_active_at, expires_at, coalesce(fresh_at, 0),
+			EXISTS (SELECT 1 FROM login_kids WHERE login_id = logins.id),
+			coalesce((SELECT profile_id FROM login_kids WHERE login_id = logins.id), ''), by_code
 		FROM logins WHERE id = ? AND expires_at > ?`, id, s.now().Unix()))
 }
 
@@ -982,8 +1108,8 @@ func (s *Store) scanLogin(row *sql.Row) (*Login, error) {
 	var l Login
 	var groups string
 	var sealed []byte
-	var checked, active, expires, fresh int64
-	err := row.Scan(&l.ID, &l.Subject, &groups, &sealed, &checked, &active, &expires, &fresh)
+	var checked, active, expires, fresh, kids int64
+	err := row.Scan(&l.ID, &l.Subject, &groups, &sealed, &checked, &active, &expires, &fresh, &kids, &l.KidsProfileID, &l.ByCode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -998,6 +1124,7 @@ func (s *Store) scanLogin(row *sql.Row) (*Login, error) {
 	if groups != "" {
 		l.Groups = strings.Split(groups, groupSep)
 	}
+	l.Kids = kids != 0
 	l.Checked = time.Unix(checked, 0).UTC()
 	l.LastActive = time.Unix(active, 0).UTC()
 	l.Expires = time.Unix(expires, 0).UTC()
@@ -1005,6 +1132,20 @@ func (s *Store) scanLogin(row *sql.Row) (*Login, error) {
 		l.Fresh = time.Unix(fresh, 0).UTC()
 	}
 	return &l, nil
+}
+
+// SetLoginKids puts a login in kids mode on a kids profile (Login.Kids).
+func (s *Store) SetLoginKids(ctx context.Context, id, profileID string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO login_kids (login_id, profile_id) VALUES (?, ?)
+		ON CONFLICT (login_id) DO UPDATE SET profile_id = excluded.profile_id`, id, profileID)
+	return err
+}
+
+// ClearLoginKids takes a login out of kids mode, once it left for a
+// standard profile through a fresh login.
+func (s *Store) ClearLoginKids(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM login_kids WHERE login_id = ?`, id)
+	return err
 }
 
 // SetLoginFresh records that a login was just confirmed.
@@ -1139,7 +1280,8 @@ func (s *Store) SetKeyCheck(ctx context.Context, check []byte) error {
 }
 
 // ForgetSealed removes what can't be used after a key change: PINs (keyed
-// with the old key), logins (their refresh tokens were sealed with it),
+// with the old key), logins (their refresh tokens were sealed with it) and
+// their sessions,
 // and federation as it was: this server's keys were sealed with it, and
 // the engine makes new ones at its next start, so peers paired with the
 // old ones go (their titles with them), and so do pairing codes, groups
@@ -1159,6 +1301,11 @@ func (s *Store) ForgetSealed(ctx context.Context) (pins, logins, peers int64, er
 	}
 	if pins, err = count(`UPDATE profiles SET pin_hash = NULL, pin_failures = 0,
 		pin_failed_at = NULL, pin_locked_until = NULL WHERE pin_hash IS NOT NULL`); err != nil {
+		return 0, 0, 0, err
+	}
+	// Their sessions with them, as DeleteLogins': kept, they'd stay listed
+	// with no login behind them until they expire.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions`); err != nil {
 		return 0, 0, 0, err
 	}
 	if logins, err = count(`DELETE FROM logins`); err != nil {
@@ -1181,17 +1328,6 @@ func (s *Store) ForgetSealed(ctx context.Context) (pins, logins, peers int64, er
 // DeleteAccount deletes an account and everything the database holds about
 // it: profiles, sessions, PINs (by cascade), and the logins of its identity.
 func (s *Store) DeleteAccount(ctx context.Context, accountID string) error {
-	return s.deleteAccount(ctx, accountID, false)
-}
-
-// UndoAccount deletes an account just made whose making failed, as
-// DeleteAccount does, but keeps the person behind it: with managed
-// sign-in, their email, password and logins stay, to try again.
-func (s *Store) UndoAccount(ctx context.Context, accountID string) error {
-	return s.deleteAccount(ctx, accountID, true)
-}
-
-func (s *Store) deleteAccount(ctx context.Context, accountID string, keepPerson bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1224,26 +1360,28 @@ func (s *Store) deleteAccount(ctx context.Context, accountID string, keepPerson 
 	// With managed sign-in, the person's email and password go too; never
 	// the last admin's (ErrLastAdmin: the server would start on its setup
 	// again), checked in the same statement, as DeleteUser does.
-	if !keepPerson {
-		res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE subject = ?
-			AND (admin = 0 OR (SELECT count(*) FROM users WHERE admin = 1) > 1)`, subject)
-		if err != nil {
+	res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE subject = ?
+		AND (admin = 0 OR (SELECT count(*) FROM users WHERE admin = 1) > 1)`, subject)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		var last bool
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) > 0 FROM users WHERE subject = ? AND admin = 1`, subject).Scan(&last); err != nil {
 			return err
 		}
-		if n, err := res.RowsAffected(); err != nil {
-			return err
-		} else if n == 0 {
-			var last bool
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) > 0 FROM users WHERE subject = ? AND admin = 1`, subject).Scan(&last); err != nil {
-				return err
-			}
-			if last {
-				return ErrLastAdmin
-			}
+		if last {
+			return ErrLastAdmin
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM logins WHERE subject = ?`, subject); err != nil {
-			return err
-		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM logins WHERE subject = ?`, subject); err != nil {
+		return err
+	}
+	// Its history copies outlive it (rule 87).
+	if err := keepCopies(ctx, tx, accountID); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM accounts WHERE id = ?`, accountID); err != nil {
 		return err
@@ -1457,14 +1595,23 @@ func (s *Store) Templates(ctx context.Context) ([]*Template, error) {
 	return out, rows.Err()
 }
 
+// existingCategories is the SQL of a template's categories (a jsonList,
+// the parameter ?n) with those deleted left out, in the write itself: a
+// category deleted as the template is saved doesn't stay in it.
+func existingCategories(n int) string {
+	p := fmt.Sprintf("?%d", n)
+	return `CASE WHEN ` + p + ` IS NULL THEN NULL ELSE (SELECT json_group_array(j.value) FROM json_each(` + p + `) j
+		WHERE j.value IN (SELECT id FROM categories)) END`
+}
+
 // CreateTemplate adds an account template, its profiles limited to some
-// categories (nil: no limit), in one write: never half made, and its name
-// checked as it's written.
+// categories (nil: no limit; those deleted left out), in one write: never
+// half made, and its name checked as it's written.
 func (s *Store) CreateTemplate(ctx context.Context, name string, maxStreams, maxProfiles int, reserveStreams bool, categories []string) (*Template, error) {
 	t := &Template{ID: ids.New(ids.Template), Name: name, MaxStreams: maxStreams, MaxProfiles: maxProfiles,
 		ReserveStreams: reserveStreams, Categories: categories}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO account_templates (id, name, max_streams, max_profiles, reserve_streams, categories, created_at)
-		SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE NOT EXISTS (SELECT 1 FROM account_templates WHERE name = ?2)`,
+		SELECT ?1, ?2, ?3, ?4, ?5, `+existingCategories(6)+`, ?7 WHERE NOT EXISTS (SELECT 1 FROM account_templates WHERE name = ?2)`,
 		t.ID, name, maxStreams, maxProfiles, reserveStreams, jsonList(categories), s.now().Unix())
 	if err != nil {
 		return nil, err
@@ -1479,7 +1626,7 @@ func (s *Store) CreateTemplate(ctx context.Context, name string, maxStreams, max
 // write; every account on it follows at once.
 func (s *Store) UpdateTemplate(ctx context.Context, id, name string, maxStreams, maxProfiles int, reserveStreams bool, categories []string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE account_templates
-		SET name = ?1, max_streams = ?2, max_profiles = ?3, reserve_streams = ?4, categories = ?5
+		SET name = ?1, max_streams = ?2, max_profiles = ?3, reserve_streams = ?4, categories = `+existingCategories(5)+`
 		WHERE id = ?6 AND NOT EXISTS (SELECT 1 FROM account_templates WHERE name = ?1 AND id != ?6)`,
 		name, maxStreams, maxProfiles, reserveStreams, jsonList(categories), id)
 	if err != nil {
@@ -1502,15 +1649,23 @@ func (s *Store) DeleteTemplate(ctx context.Context, id string) error {
 	if id == DefaultTemplate {
 		return ErrTemplateInUse
 	}
-	var n int
-	if err := s.read.QueryRowContext(ctx, `SELECT count(*) FROM accounts WHERE template_id = ?`, id).Scan(&n); err != nil {
+	// In one write: an account moved onto it meanwhile keeps it, "in use".
+	res, err := s.db.ExecContext(ctx, `DELETE FROM account_templates
+		WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM accounts WHERE template_id = ?1)`, id)
+	if err != nil {
 		return err
 	}
-	if n > 0 {
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	var inUse bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM account_templates WHERE id = ?)`, id).Scan(&inUse); err != nil {
+		return err
+	}
+	if inUse {
 		return ErrTemplateInUse
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM account_templates WHERE id = ?`, id)
-	return oneRow(res, err)
+	return ErrNotFound
 }
 
 // SetAccountTemplate puts an account on a template.
@@ -1522,18 +1677,4 @@ func (s *Store) SetAccountTemplate(ctx context.Context, accountID, templateID st
 	res, err := s.db.ExecContext(ctx, `UPDATE accounts SET template_id = ?
 		WHERE id = ? AND EXISTS (SELECT 1 FROM account_templates WHERE id = ?)`, v, accountID, templateID)
 	return oneRow(res, err)
-}
-
-// SetProfileCategories limits a profile to some categories (nil: no
-// limit), within its account.
-func (s *Store) SetProfileCategories(ctx context.Context, accountID, profileID string, categories []string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE profiles SET categories = ? WHERE id = ? AND account_id = ?`,
-		jsonList(categories), profileID, accountID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
 }

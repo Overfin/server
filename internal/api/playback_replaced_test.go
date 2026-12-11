@@ -100,7 +100,7 @@ func TestReplacedCountsOnce(t *testing.T) {
 			pb.Tickets.Progress(old, tc.oldAt*10_000, false, now)
 			nw := replacedStream(acct, prof, film, 1)
 			pb.Tickets.Add(nw, tc.start*10_000, now)
-			pb.replacedBy(old, nw, tc.renewed)
+			pb.replacedBy(context.Background(), old, nw, tc.renewed)
 			replacedWait(t, st, prof, film, func(p store.Personal) bool { return p.Played || p.PositionMs > 0 })
 			if tc.name == "switch past the mark, ended at once" {
 				time.Sleep(200 * time.Millisecond) // old's stop written first
@@ -157,7 +157,7 @@ func TestRenewalBeforeItsFirstReport(t *testing.T) {
 			pb.Tickets.Progress(a, 88_000*10_000, false, now)
 			b := replacedStream(acct, prof, film, 1)
 			pb.Tickets.Add(b, 92_000*10_000, now) // the buffer's end
-			pb.replacedBy(a, b, true)
+			pb.replacedBy(context.Background(), a, b, true)
 			replacedWait(t, st, prof, film, func(p store.Personal) bool { return p.PositionMs > 0 })
 			want := store.Personal{PositionMs: 88_000}
 			if then == "lapses" {
@@ -165,7 +165,7 @@ func TestRenewalBeforeItsFirstReport(t *testing.T) {
 			} else {
 				c := replacedStream(acct, prof, film, 2)
 				pb.Tickets.Add(c, 88_500*10_000, now) // where the viewer is
-				pb.replacedBy(b, c, false)
+				pb.replacedBy(context.Background(), b, c, false)
 				if then == "switched, to the end" {
 					time.Sleep(200 * time.Millisecond) // b's stop written, as minutes of watching would
 					pb.Tickets.Progress(c, 100_000*10_000, false, now)

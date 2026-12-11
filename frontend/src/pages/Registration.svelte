@@ -69,10 +69,9 @@
   }
 
   async function saveOnly() {
-    const f = features!.features;
-    f.modules = f.modules || {};
-    f.modules.invites = { ...(f.modules.invites || {}), required: only ? 'on' : 'off' };
-    await api('PUT', '/admin/api/features', f);
+    // Only this setting: the server keeps the others as they are now.
+    const out = await api<{ features: FeaturesState['features'] }>('PUT', '/admin/api/features', { modules: { invites: { required: only ? 'on' : 'off' } } });
+    features!.features = out.features;
     status = { text: 'Saved.', kind: 'ok' };
   }
 
@@ -82,10 +81,8 @@
       fromStatus = { text: 'An address starting with http:// or https://, without a user name, query or #.', kind: 'error' };
       return;
     }
-    const f = features!.features;
-    f.modules = f.modules || {};
-    f.modules.migration = { ...(f.modules.migration || {}), from: address };
-    await api('PUT', '/admin/api/features', f);
+    const out = await api<{ features: FeaturesState['features'] }>('PUT', '/admin/api/features', { modules: { migration: { from: address } } });
+    features!.features = out.features;
     from = address;
     fromStatus = { text: address ? 'Saved: people can bring their history from it.' : 'Saved: nobody is offered it now.', kind: 'ok' };
   }

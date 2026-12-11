@@ -200,6 +200,25 @@ func readLayout(r *fileReader) (layout, error) {
 	return l, nil
 }
 
+// aStream says whether ffmpeg makes a stream of a track entry, which
+// ffprobe's stream index counts: one with a codec, of a type it reads
+// (video, audio, subtitles, metadata); not buttons, a logo, a complex or
+// a control track.
+func aStream(entry []byte) bool {
+	var kind uint64
+	codec := false
+	_ = eachChild(entry, func(id uint32, data []byte) error {
+		switch id {
+		case trackTypeID:
+			kind, _ = uintOf(data)
+		case codecIDID:
+			codec = len(bytes.TrimRight(data, "\x00")) > 0
+		}
+		return nil
+	})
+	return codec && (kind == videoTrackType || kind == audioTrackType || kind == subtitleTrackType || kind == 0x21)
+}
+
 func (m *mkv) walk(place int, from, to float64) (string, []Block, error) {
 	r := m.r
 	l, err := readLayout(r)
@@ -218,7 +237,7 @@ func (m *mkv) walk(place int, from, to float64) (string, []Block, error) {
 	var entry []byte
 	n := 0
 	if err := eachChild(tracks, func(id uint32, data []byte) error {
-		if id == trackEntryID {
+		if id == trackEntryID && aStream(data) {
 			if n == place {
 				entry = data
 			}

@@ -132,15 +132,12 @@ func TestHTML(t *testing.T) {
 }
 
 // A refusal's text, which repeats the address, stays out of the error the
-// log gets; an administrator reads it with Detail.
+// log and the control panel get.
 func TestRefusalKeepsTheAddressOut(t *testing.T) {
 	port, _ := fakeSMTP(t)
 	s := &Sender{Host: "127.0.0.1", Port: port, TLS: "none", From: "noreply@example.org"}
 	err := s.Send(context.Background(), "nobody@example.org", "Hi", "Hello")
 	if err == nil || strings.Contains(err.Error(), "nobody") || !strings.Contains(err.Error(), "550") {
 		t.Fatalf("error: %v", err)
-	}
-	if d := Detail(err); !strings.Contains(d, "nobody@example.org") {
-		t.Errorf("detail: %q", d)
 	}
 }

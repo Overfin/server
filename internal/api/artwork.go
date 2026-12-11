@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/overfin/server/internal/images"
+	"github.com/overfin/server/internal/imagesize"
 	"github.com/overfin/server/internal/problem"
 	"github.com/overfin/server/internal/store"
 )
@@ -195,10 +196,10 @@ func (l Library) uploadedImage(w http.ResponseWriter, r *http.Request, p *store.
 		return
 	}
 	q := r.URL.Query()
-	width, ok := images.NamedWidth(u.Type, cmp.Or(q.Get("size"), "medium"))
+	width, ok := imagesize.NamedWidth(u.Type, cmp.Or(q.Get("size"), "medium"))
 	if asked := q.Get("width"); asked != "" {
 		n, err := strconv.Atoi(asked)
-		width, ok = images.Width(u.Type, n)
+		width, ok = imagesize.Width(u.Type, n)
 		ok = ok && err == nil && q.Get("size") == ""
 	}
 	if !ok {
@@ -229,10 +230,10 @@ func (l Library) PrefetchArtwork(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		if asked := r.URL.Query().Get("width"); asked != "" {
 			n, convErr := strconv.Atoi(asked)
-			width, ok = images.Width(ref.Type, n)
+			width, ok = imagesize.Width(ref.Type, n)
 			ok = ok && convErr == nil
 		} else {
-			width, ok = images.NamedWidth(ref.Type, cmp.Or(r.URL.Query().Get("size"), "medium"))
+			width, ok = imagesize.NamedWidth(ref.Type, cmp.Or(r.URL.Query().Get("size"), "medium"))
 		}
 	}
 	if !ok {
@@ -291,10 +292,10 @@ func (l Library) frame(w http.ResponseWriter, r *http.Request, p *store.Profile,
 		return
 	}
 	q := r.URL.Query()
-	width, ok := images.NamedWidth("still", cmp.Or(q.Get("size"), "medium"))
+	width, ok := imagesize.NamedWidth("still", cmp.Or(q.Get("size"), "medium"))
 	if asked := q.Get("width"); asked != "" {
 		n, err := strconv.Atoi(asked)
-		width, ok = images.Width("still", n)
+		width, ok = imagesize.Width("still", n)
 		ok = ok && err == nil && q.Get("size") == ""
 	}
 	if !ok {

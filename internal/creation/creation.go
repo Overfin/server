@@ -61,3 +61,18 @@ func IsAdmitted(ctx context.Context) bool {
 	v, _ := ctx.Value(admittedKey{}).(bool)
 	return v
 }
+
+type personKey struct{}
+
+// Person marks ctx as coming from someone Overfin's own sign-in knows:
+// check says they're still there (not removed or disabled since), asked
+// under the creation lock before their account is made.
+func Person(ctx context.Context, check func(context.Context) error) context.Context {
+	return context.WithValue(ctx, personKey{}, check)
+}
+
+// PersonCheck is the function given to Person, nil when ctx wasn't marked.
+func PersonCheck(ctx context.Context) func(context.Context) error {
+	check, _ := ctx.Value(personKey{}).(func(context.Context) error)
+	return check
+}

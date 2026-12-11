@@ -228,3 +228,29 @@ func TestWishFactsEpisodeByID(t *testing.T) {
 		}
 	}
 }
+
+// A series watchlisted with no season here or seen counts for each of its
+// aired seasons: not its specials, nor one to come.
+func TestValuationSeriesWithoutSeasons(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	_, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	for _, se := range []Season{{Number: 0, Name: "Specials", AirDate: "2019-01-01"}, {Number: 1, Name: "S1", AirDate: "2020-01-01"},
+		{Number: 2, Name: "S2", AirDate: "2021-01-01"}, {Number: 3, Name: "S3", AirDate: "2027-01-01"}} {
+		if err := s.SetSeason(ctx, "9", se, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, err := s.ValuationFacts(ctx, now, []ProfileTitle{{ProfileID: prof.ID, Title: "series/tmdb/9"}}, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for k := range f.Titles {
+		got = append(got, k)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"series/tmdb/9/s1", "series/tmdb/9/s2"}) {
+		t.Errorf("valued: %v", got)
+	}
+}

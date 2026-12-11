@@ -164,7 +164,7 @@ func (m *Managed) deviceCheck(w http.ResponseWriter, r *http.Request) {
 		m.refuse(w, r, problem.NotFound, "codeExpired")
 		return
 	}
-	_, token, err := m.Store.CreateLogin(ctx, u.Subject, nil, "", m.LoginLifetime)
+	_, token, err := m.Store.CreateCodeLogin(ctx, u.Subject, m.LoginLifetime)
 	if err != nil {
 		m.fail(w, r, err)
 		return

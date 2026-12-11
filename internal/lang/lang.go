@@ -25,7 +25,17 @@ func Base(tag string) string {
 }
 
 // Same says whether a and b are the same language; never for unknown ones.
+// Norwegian is one, written "no" or "nor" (as TMDB and most files do) or
+// as Bokmål, "nb" or "nob" (as browsers do); Nynorsk, "nn", stays apart.
 func Same(a, b string) bool {
-	x := Base(a)
-	return x != "" && x == Base(b)
+	x := folded(Base(a))
+	return x != "" && x == folded(Base(b))
+}
+
+// folded is a language's code as Same compares it.
+func folded(two string) string {
+	if two == "nb" {
+		return "no"
+	}
+	return two
 }

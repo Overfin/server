@@ -120,13 +120,26 @@ func (p *Panel) confirmPeerKey(w http.ResponseWriter, r *http.Request, s *sessio
 	if fed == nil {
 		return
 	}
-	peer, err := fed.ConfirmRotation(r.Context(), r.PathValue("id"))
+	// The fingerprint the operator compared: a newer key put in its place
+	// meanwhile isn't confirmed for it.
+	var req struct {
+		Fingerprint string `json:"fingerprint"`
+	}
+	if r.ContentLength != 0 && json.NewDecoder(r.Body).Decode(&req) != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request"})
+		return
+	}
+	peer, err := fed.ConfirmRotation(r.Context(), r.PathValue("id"), req.Fingerprint)
 	switch {
 	case errors.Is(err, msfp.ErrNotFound):
 		notFound(w, "No such server")
 		return
 	case errors.Is(err, msfp.ErrNoPending), errors.Is(err, msfp.ErrSuspended):
 		writeJSON(w, http.StatusConflict, map[string]string{"type": "no-pending-key", "detail": "That server has no new key waiting for you."})
+		return
+	case errors.Is(err, msfp.ErrPendingChanged):
+		writeJSON(w, http.StatusConflict, map[string]string{"type": "key-changed",
+			"detail": "That server's waiting key changed since you looked: nothing was confirmed. Compare its new fingerprint with its operator again."})
 		return
 	case errors.Is(err, msfp.ErrKeyTaken):
 		writeJSON(w, http.StatusConflict, map[string]string{"type": "key-taken",

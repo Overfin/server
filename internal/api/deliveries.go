@@ -27,8 +27,6 @@ type deliveryArgs struct {
 	device string
 	// accountID, profileID and sessionID are those it counts for.
 	accountID, profileID, sessionID string
-	// origin, for a paired server's viewer, is its site.
-	origin string
 	// reason is why the player chose the delivery (playback.Reasons);
 	// trickplay and previews, the copy's seek-bar previews Overfin made
 	// (nil and "" without); creditsMs, where its final credits start.
@@ -93,7 +91,7 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 		return nil, err
 	}
 	s := &playback.Stream{AccountID: a.accountID, ProfileID: a.profileID, SessionID: a.sessionID, Device: a.device,
-		ItemID: c.ItemID, SourceID: c.SourceID, Origin: a.origin,
+		ItemID: c.ItemID, SourceID: c.SourceID,
 		Reason: a.reason, Trickplay: a.trickplay, Previews: a.previews, CreditsMs: a.creditsMs,
 		// Counted by what it will make, before anything starts.
 		Delivery: &delivery.Started{Plan: plan}}

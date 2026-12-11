@@ -618,6 +618,12 @@ func (w *Walker) apply(found map[string]File, looked map[string]bool, full bool)
 		// file of its title is still settling: then once that one is
 		// counted, in the same change (an upgrade), or after holdFor.
 		_, wasHeld := w.held[p]
+		if wasHeld && !full && !looked[filepath.Dir(p)] && !gone(p) {
+			// Put back where it was, its folder not read: it stays, and
+			// holds no pass due until the next whole walk.
+			delete(w.held, p)
+			continue
+		}
 		if full || looked[filepath.Dir(p)] || wasHeld && gone(p) {
 			if settling[[2]string{f.Library, f.Title()}] {
 				if w.held == nil {

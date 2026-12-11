@@ -13,13 +13,17 @@ import (
 func TestTemplateWrittenWhole(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
-	kids, err := s.CreateTemplate(ctx, "Kids", 2, 3, false, []string{"cat_a"})
+	cat := &Category{Names: map[string]string{"en": "A"}}
+	if err := s.SaveCategory(ctx, cat); err != nil {
+		t.Fatal(err)
+	}
+	kids, err := s.CreateTemplate(ctx, "Kids", 2, 3, false, []string{cat.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	all, _ := s.Templates(ctx)
 	for _, tm := range all {
-		if tm.ID == kids.ID && !slices.Equal(tm.Categories, []string{"cat_a"}) {
+		if tm.ID == kids.ID && !slices.Equal(tm.Categories, []string{cat.ID}) {
 			t.Errorf("created: %+v", tm)
 		}
 	}

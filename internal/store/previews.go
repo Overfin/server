@@ -8,18 +8,22 @@ import (
 )
 
 // PreviewFile is a version's fingerprint, as taken when the file
-// had that size and modification time.
+// had that size, modification time (seconds), inode and change time
+// (nanoseconds). Inode and Changed are zero in rows from before migration
+// 181.
 type PreviewFile struct {
 	ItemID, SourceID string
 	Size, Modified   int64
+	Inode            uint64
+	Changed          int64
 	Fingerprint      string
 }
 
 // PreviewFileOf is a version's fingerprint, as last taken; ok is false
 // when none was.
 func (s *Store) PreviewFileOf(ctx context.Context, itemID, sourceID string) (f PreviewFile, ok bool, err error) {
-	err = s.read.QueryRowContext(ctx, `SELECT size, modified, fingerprint FROM preview_files WHERE item_id = ? AND source_id = ?`,
-		itemID, sourceID).Scan(&f.Size, &f.Modified, &f.Fingerprint)
+	err = s.read.QueryRowContext(ctx, `SELECT size, modified, inode, changed, fingerprint FROM preview_files WHERE item_id = ? AND source_id = ?`,
+		itemID, sourceID).Scan(&f.Size, &f.Modified, &f.Inode, &f.Changed, &f.Fingerprint)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PreviewFile{}, false, nil
 	}
@@ -29,10 +33,11 @@ func (s *Store) PreviewFileOf(ctx context.Context, itemID, sourceID string) (f P
 
 // SetPreviewFile keeps a version's fingerprint, seen now.
 func (s *Store) SetPreviewFile(ctx context.Context, f PreviewFile, now time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO preview_files (item_id, source_id, size, modified, fingerprint, seen_at)
-		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (item_id, source_id) DO UPDATE SET
-		size = excluded.size, modified = excluded.modified, fingerprint = excluded.fingerprint, seen_at = excluded.seen_at`,
-		f.ItemID, f.SourceID, f.Size, f.Modified, f.Fingerprint, now.Unix())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO preview_files (item_id, source_id, size, modified, inode, changed, fingerprint, seen_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (item_id, source_id) DO UPDATE SET
+		size = excluded.size, modified = excluded.modified, inode = excluded.inode, changed = excluded.changed,
+		fingerprint = excluded.fingerprint, seen_at = excluded.seen_at`,
+		f.ItemID, f.SourceID, f.Size, f.Modified, int64(f.Inode), f.Changed, f.Fingerprint, now.Unix())
 	return err
 }
 

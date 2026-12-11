@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -108,26 +109,53 @@ func (p *Provisioner) Find(ctx context.Context, id identity.Identity) (*store.Ac
 	return acct, prof, nil
 }
 
-// Hooks give modules a say in creating an account. Both run under the
-// creation lock. Before runs when nothing is created yet; an error refuses.
-// After runs once the account exists; an error undoes it.
+// Hooks give modules a say in creating an account. All run under the
+// creation lock. Present says the person is still there to make it for
+// (not removed since they signed in: Excluding), checked right before it's
+// made; an error refuses. Before runs when nothing is created yet; an
+// error refuses. Plan, after Before, shapes the account. After runs once
+// the account's rows are written, before they're committed
+// (store.NewAccount's Writing); an error leaves nothing of it.
 type Hooks struct {
-	Before func(ctx context.Context) error
-	After  func(ctx context.Context, acct *store.Account, owner *store.Profile) error
+	Present func(ctx context.Context) error
+	Before  func(ctx context.Context) error
+	Plan    func() store.AccountPlan
+	After   func(ctx context.Context, acct *store.Account, owner *store.Profile) error
 }
 
 func (h *Hooks) before(ctx context.Context) error {
-	if h == nil || h.Before == nil {
-		return nil
+	if err := h.present(ctx); err != nil || h == nil || h.Before == nil {
+		return err
 	}
 	return h.Before(ctx)
 }
 
-func (h *Hooks) after(ctx context.Context, acct *store.Account, owner *store.Profile) error {
-	if h == nil || h.After == nil {
+func (h *Hooks) present(ctx context.Context) error {
+	if h == nil || h.Present == nil {
 		return nil
 	}
-	return h.After(ctx, acct, owner)
+	return h.Present(ctx)
+}
+
+// Excluding runs f while no account is being made: a change to who may
+// have one (removing someone) then lands wholly before a creation, which
+// sees it (Hooks.Present), or wholly after.
+func (p *Provisioner) Excluding(f func() error) error {
+	p.shared().mu.Lock()
+	defer p.shared().mu.Unlock()
+	return f()
+}
+
+// account is the new account the hooks shape, for subject.
+func (h *Hooks) account(subject string) store.NewAccount {
+	n := store.NewAccount{Subject: subject, Owner: store.NewOwner{Name: OwnerProfileName}}
+	if h != nil && h.Plan != nil {
+		n.Plan = h.Plan()
+	}
+	if h != nil {
+		n.Writing = h.After
+	}
+	return n
 }
 
 // Ensure returns the account for id, creating a fresh one on the first
@@ -169,20 +197,12 @@ func (p *Provisioner) Create(ctx context.Context, id identity.Identity, hooks *H
 		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
-	acct, owner, err := p.create(ctx, id.Subject)
-	if err != nil {
+	if err := p.create(ctx, hooks.account(id.Subject)); err != nil {
 		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
-	if err := hooks.after(ctx, acct, owner); err != nil {
-		// Undone: the account goes; the person behind it stays.
-		if derr := p.Store.UndoAccount(context.WithoutCancel(ctx), acct.ID); derr != nil {
-			p.Logger.Error("undoing an account failed", "account", p.logID(acct.ID), "err", derr)
-		}
-		return nil, nil, err
-	}
 	// Read back whole: its template, which an invitation may have chosen.
-	acct, owner, err = p.Find(ctx, id)
+	acct, owner, err := p.Find(ctx, id)
 	if err == nil && p.Created != nil {
 		p.Created(acct)
 	}
@@ -230,6 +250,7 @@ func (p *Provisioner) fetch(ctx context.Context, from *personal.Server, username
 		if personal.IsStatus(err, http.StatusUnauthorized) || personal.IsStatus(err, http.StatusForbidden) ||
 			personal.IsStatus(err, http.StatusNotFound) || personal.IsStatus(err, http.StatusBadRequest) {
 			p.shared().attempts.fail(subject, now)
+			p.shared().attempts.fail(oldUser(username), now)
 			p.Logger.Info("history copy failed: wrong credentials", "user", p.logID(subject))
 			return copied{}, ErrClaimFailed
 		}
@@ -265,7 +286,7 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 		return ErrClaimNotAllowed
 	}
 	now := time.Now()
-	if !p.shared().attempts.allow(subject, now) {
+	if !p.shared().attempts.allow(subject, now) || !p.shared().attempts.allow(oldUser(username), now) {
 		return ErrRateLimited
 	}
 	p.shared().copying.Lock()
@@ -275,7 +296,7 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 	now = time.Now()
 	// Again under the lock: tries sent together all passed the first check
 	// while none had failed yet (fetch counts a failure under the lock).
-	if !p.shared().attempts.allow(subject, now) {
+	if !p.shared().attempts.allow(subject, now) || !p.shared().attempts.allow(oldUser(username), now) {
 		return ErrRateLimited
 	}
 	if _, done, err := p.Store.AccountCopy(ctx, accountID); err != nil {
@@ -298,6 +319,7 @@ func (p *Provisioner) CopyInto(ctx context.Context, subject, accountID string, p
 		return err
 	}
 	p.shared().attempts.reset(subject)
+	p.shared().attempts.reset(oldUser(username))
 	p.Logger.Info("a history was copied into an account", "user", p.logID(subject),
 		"titles", len(got.states), "left out", got.skipped)
 	return nil
@@ -319,7 +341,7 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 		return nil, nil, err
 	}
 	now := time.Now()
-	if !p.shared().attempts.allow(id.Subject, now) {
+	if !p.shared().attempts.allow(id.Subject, now) || !p.shared().attempts.allow(oldUser(username), now) {
 		return nil, nil, ErrRateLimited
 	}
 
@@ -327,68 +349,81 @@ func (p *Provisioner) CopyIn(ctx context.Context, id identity.Identity, from *pe
 	// nobody's sign-up.
 	p.shared().copying.Lock()
 	defer p.shared().copying.Unlock()
-	p.shared().mu.Lock()
-	defer p.shared().mu.Unlock()
 	now = time.Now() // as CopyInto does
 	// Again under the lock, as CopyInto does.
-	if !p.shared().attempts.allow(id.Subject, now) {
+	if !p.shared().attempts.allow(id.Subject, now) || !p.shared().attempts.allow(oldUser(username), now) {
 		return nil, nil, ErrRateLimited
 	}
-
+	// A new account's checks under the accounts' lock, then the old server
+	// asked without it: that can take minutes, and other people's sign-ups
+	// don't wait for it.
+	if err := p.copyGates(ctx, id, hooks, now); err != nil {
+		return nil, nil, err
+	}
+	got, err := p.fetch(ctx, from, username, password, history, id.Subject, now)
+	p.shared().mu.Lock()
+	defer p.shared().mu.Unlock()
+	if err != nil {
+		p.shared().limiter.giveBack()
+		return nil, nil, err
+	}
+	// Someone may have made it meanwhile (signing in elsewhere).
 	if _, _, err := p.Find(ctx, id); !errors.Is(err, ErrNoAccount) {
+		p.shared().limiter.giveBack()
 		if err == nil {
 			return nil, nil, ErrAccountExists
 		}
 		return nil, nil, err
 	}
-	if !p.shared().limiter.allow(now) {
-		return nil, nil, ErrRateLimited
-	}
-	// Features have their say first (an invitation, say), before the old
-	// server is even asked.
-	// Refused, or the old server said no: no account made, none counted
-	// (wrong passwords have their own limit, attempts).
-	if err := hooks.before(ctx); err != nil {
-		p.shared().limiter.giveBack()
-		return nil, nil, err
-	}
 
-	got, err := p.fetch(ctx, from, username, password, history, id.Subject, now)
-	if err != nil {
+	// Asked again: they may have been removed while the old server was.
+	if err := hooks.present(ctx); err != nil {
 		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
-
-	acct, owner, err := p.create(ctx, id.Subject)
-	if err != nil {
+	n := hooks.account(id.Subject)
+	n.Copy = &store.CopiedHistory{Server: got.server, User: got.user, States: got.states}
+	if err := p.create(ctx, n); err != nil {
 		p.shared().limiter.giveBack()
 		return nil, nil, err
 	}
-	err = p.Store.RecordCopy(ctx, got.server, got.user, acct.ID)
 	states, skipped := got.states, got.skipped
-	if err == nil {
-		err = p.Store.MergePersonal(ctx, owner.ID, states)
-	}
-	if err == nil {
-		err = hooks.after(ctx, acct, owner)
-	}
-	if err != nil {
-		// Undone: the account and what was copied go; the person stays.
-		if derr := p.Store.UndoAccount(context.WithoutCancel(ctx), acct.ID); derr != nil {
-			p.Logger.Error("undoing an account failed", "account", p.logID(acct.ID), "err", derr)
-		}
-		return nil, nil, err
-	}
 	p.shared().attempts.reset(id.Subject)
+	p.shared().attempts.reset(oldUser(username))
 	p.Logger.Info("account made with a copied history", "user", p.logID(id.Subject),
 		"titles", len(states), "left out", skipped)
 	// Read back whole, as Create does (an invitation's template), and
 	// told like any account made: its "joined" notice.
-	acct, owner, err = p.Find(ctx, id)
+	acct, owner, err := p.Find(ctx, id)
 	if err == nil && p.Created != nil {
 		p.Created(acct)
 	}
 	return acct, owner, err
+}
+
+// copyGates is what CopyIn checks before asking the old server, under the
+// accounts' lock: no account yet, the new accounts' rate, the features'
+// say (an invitation). The rate's token is taken: CopyIn gives it back
+// if no account comes of it.
+func (p *Provisioner) copyGates(ctx context.Context, id identity.Identity, hooks *Hooks, now time.Time) error {
+	p.shared().mu.Lock()
+	defer p.shared().mu.Unlock()
+	if _, _, err := p.Find(ctx, id); !errors.Is(err, ErrNoAccount) {
+		if err == nil {
+			return ErrAccountExists
+		}
+		return err
+	}
+	if !p.shared().limiter.allow(now) {
+		return ErrRateLimited
+	}
+	// Features have their say first (an invitation, say), before the old
+	// server is even asked. Refused: none counted.
+	if err := hooks.before(ctx); err != nil {
+		p.shared().limiter.giveBack()
+		return err
+	}
+	return nil
 }
 
 func (p *Provisioner) existing(ctx context.Context, subject string) (*store.Account, *store.Profile, error) {
@@ -412,14 +447,13 @@ func (p *Provisioner) existing(ctx context.Context, subject string) (*store.Acco
 	return acct, profiles[0], nil
 }
 
-// create makes a new account.
-func (p *Provisioner) create(ctx context.Context, subject string) (*store.Account, *store.Profile, error) {
-	acct, prof, err := p.Store.CreateAccount(ctx, subject, store.NewOwner{Name: OwnerProfileName})
-	if err != nil {
-		return nil, nil, err
+// create makes a new account, all of it at once (store.MakeAccount).
+func (p *Provisioner) create(ctx context.Context, n store.NewAccount) error {
+	if _, _, err := p.Store.MakeAccount(ctx, n); err != nil {
+		return err
 	}
-	p.Logger.Info("account provisioned", "user", p.logID(subject))
-	return acct, prof, nil
+	p.Logger.Info("account provisioned", "user", p.logID(n.Subject))
+	return nil
 }
 
 // AddProfile creates another profile in an account. A kids profile's
@@ -455,8 +489,10 @@ func (p *Provisioner) logID(id string) string {
 
 // ---- Claim attempts -----------------------------------------------------------
 
-// failures counts failed claims per identity: at most maxFailures within
-// failureWindow, so the claim endpoint can't be used to guess passwords.
+// failures counts failed claims per identity, and per username on the
+// old server (oldUser): at most maxFailures within failureWindow, so the
+// claim endpoint can't be used to guess passwords, nor many identities
+// to guess one person's there (whose own server may lock them out).
 type failures struct {
 	mu   sync.Mutex
 	seen map[string][]time.Time
@@ -489,6 +525,14 @@ func (f *failures) fail(subject string, now time.Time) {
 	if f.seen == nil {
 		f.seen = make(map[string][]time.Time)
 	}
+	// Those whose failures are all past the window go, now and then.
+	if len(f.seen) >= 1024 {
+		for k := range f.seen {
+			if len(f.recent(k, now)) == 0 {
+				delete(f.seen, k)
+			}
+		}
+	}
 	f.seen[subject] = append(f.recent(subject, now), now)
 }
 
@@ -497,6 +541,9 @@ func (f *failures) reset(subject string) {
 	defer f.mu.Unlock()
 	delete(f.seen, subject)
 }
+
+// oldUser keys failures by a username on the old server.
+func oldUser(username string) string { return "old-server:" + strings.ToLower(username) }
 
 // ---- Rate limit ---------------------------------------------------------------
 

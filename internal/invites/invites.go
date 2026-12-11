@@ -128,7 +128,7 @@ func (a admin) signUpLink(ctx context.Context, inv *invite) (string, error) {
 	}
 	uses, until := inv.MaxUses-inv.Uses, time.Unix(inv.expires, 0)
 	if inv.MaxUses == 0 {
-		uses = 1000 // any number: as many as a provider's link allows
+		uses = 0 // no limit
 	}
 	if inv.expires == 0 {
 		until = time.Now().AddDate(1, 0, 0) // no end: a year at a time
@@ -261,7 +261,33 @@ func (Feature) AccountCreated(ctx context.Context, h feature.Host, _ *http.Reque
 	if n, _ := res.RowsAffected(); n == 0 {
 		return errors.New("invites: the invitation ran out meanwhile")
 	}
+	dropUsedUp(ctx, h, accountID)
 	return nil
+}
+
+// dropUsedUp deletes the sign-up link of the invitation the account used,
+// when that use was its last: the link would still make accounts at the
+// identity provider. In the background, as the account is being made; a
+// failure is logged.
+func dropUsedUp(ctx context.Context, h feature.Host, accountID string) {
+	var token string
+	err := h.DB().QueryRowContext(ctx, `SELECT i.signup_token_id FROM invites_uses u JOIN invites i ON i.id = u.invite_id
+		WHERE u.account_id = ? AND i.max_uses > 0 AND i.signup_token_id != ''
+			AND (SELECT count(*) FROM invites_uses WHERE invite_id = i.id AND (held_until IS NULL OR held_until > unixepoch())) >= i.max_uses`,
+		accountID).Scan(&token)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			h.Logger().Error("invites: reading whether an invitation is used up failed", "err", err)
+		}
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		if err := h.DropSignUpLink(ctx, token); err != nil {
+			h.Logger().Error("invites: a used-up invitation's sign-up link couldn't be deleted", "err", err)
+		}
+	}()
 }
 
 // ForgetProfiles has nothing to do: invitations belong to accounts.
@@ -645,7 +671,27 @@ func (a admin) createInvite(w http.ResponseWriter, r *http.Request) {
 	feature.JSON(w, map[string]any{"invite": inv, "link": a.h.SiteURL() + "/invite/" + code})
 }
 
+// deleteInvite deletes an invitation, its sign-up link at the identity
+// provider first: a link left there would still make accounts. The link
+// not deleted, the invitation stays, to try again.
 func (a admin) deleteInvite(w http.ResponseWriter, r *http.Request) {
+	signUps.Lock()
+	defer signUps.Unlock()
+	var token string
+	err := a.db.QueryRowContext(r.Context(), `SELECT signup_token_id FROM invites WHERE id = ?`, r.PathValue("id")).Scan(&token)
+	if errors.Is(err, sql.ErrNoRows) {
+		feature.NoContent(w)
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	if err := a.h.DropSignUpLink(r.Context(), token); err != nil {
+		a.h.Logger().Error("invites: an invitation's sign-up link couldn't be deleted, so the invitation stays", "err", err)
+		feature.Problem(w, feature.Internal, "Its sign-up link at the identity provider couldn't be deleted, so the invitation stays: try again (Overfin's log says why).")
+		return
+	}
 	if _, err := a.db.ExecContext(r.Context(), `DELETE FROM invites WHERE id = ?`, r.PathValue("id")); err != nil {
 		a.fail(w, err)
 		return

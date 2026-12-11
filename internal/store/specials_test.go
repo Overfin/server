@@ -95,4 +95,24 @@ func TestSpecialsByTitleKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("its season kept again")
+
+	// An order is chosen whose seasons have no specials: the file stays
+	// TMDB's eighth and ninth specials, told by TMDB's own names.
+	shown := Season{Number: 1, Name: "Season 1", Arranged: true, Episodes: []Episode{{ID: 201, Number: 1, Name: "Pilot"}}}
+	if err := s.ArrangeSeries(ctx, "2288", "group1", "An order", []Season{shown}, []Season{specials}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RefreshTitleKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check("an order chosen without specials")
+	// TMDB's own specials' names go with the seasons when old.
+	if err := s.PurgeSeasons(ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	s.db.QueryRowContext(ctx, `SELECT count(*) FROM own_specials`).Scan(&left)
+	if left != 0 {
+		t.Errorf("own specials' names kept past the seasons: %d", left)
+	}
 }

@@ -273,7 +273,7 @@ func TestPlayFromPeer(t *testing.T) {
 	// Nothing personal kept on B, once stopped mid-film (recording runs
 	// in the background).
 	time.Sleep(300 * time.Millisecond)
-	if got, _ := stB.ContinueWatching(ctx, playback.PeerPrefix+x.aOnB.ID, 0, 10); len(got) != 0 {
+	if got, _ := stB.ContinueTitles(ctx, playback.PeerPrefix+x.aOnB.ID, time.Now().Format(time.DateOnly), 10); len(got) != 0 {
 		t.Fatalf("B kept a position: %v", got)
 	}
 	// A copy B's catalog doesn't have (any more): not found, for the
@@ -831,5 +831,23 @@ func TestPeerPlayReplaces(t *testing.T) {
 	}
 	if n := len(livePlaybacks(x.onB)); n != 1 {
 		t.Errorf("playbacks on B after the replacement: %d", n)
+	}
+}
+
+// A replacement on another paired server than the playback it replaces
+// (here B's, said to be elsewhere's), refused: the old one goes on.
+func TestPeerReplacementElsewhereRefused(t *testing.T) {
+	x := pairForPlay(t)
+	s := x.playPeer(t)
+	old := x.pbA.Tickets.Where(func(o *playback.Stream) bool { return o.ID == s.ID })
+	if len(old) != 1 || old[0].Remote == nil {
+		t.Fatalf("the playback on A: %v", old)
+	}
+	old[0].Remote.PeerID = "elsewhere"
+	if status, r := x.start(t, `{"titleId":"title_movie_tmdb_949","delivery":"transcode","transcode":{"videoCodec":"av1"},"replaces":"`+s.ID+`"}`); status != http.StatusConflict || r.Type != "target-refused" {
+		t.Fatalf("a replacement B refuses: %d %+v", status, r)
+	}
+	if code, _ := viewerGet(t, x.srvA, s.URL()); code != 200 {
+		t.Fatalf("the old playback's stream after a refused replacement: %d", code)
 	}
 }

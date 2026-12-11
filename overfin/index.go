@@ -112,6 +112,9 @@ func versionsOf(files map[string]store.IndexFile) []media.VideoFile {
 		main := v.paths[0]
 		vf := media.VideoFile{ItemID: v.item, SourceID: v.source, Path: main, Size: v.size, Parts: len(v.paths),
 			Container: strings.TrimPrefix(strings.ToLower(filepath.Ext(main)), ".")}
+		if len(v.paths) > 1 {
+			vf.PartPaths = v.paths
+		}
 		n := 0
 		for _, sub := range files[main].Subtitles {
 			codec := subtitleCodecs[strings.ToLower(filepath.Ext(sub.Path))]

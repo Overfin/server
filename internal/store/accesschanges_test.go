@@ -23,18 +23,22 @@ func TestAccessChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := last()
-	if err := s.SetProfileTheme(ctx, acct.ID, prof.ID, "dark"); err != nil {
+	if err := s.SetAudioLanguage(ctx, acct.ID, prof.ID, "original"); err != nil {
 		t.Fatal(err)
 	}
 	if last() != start {
-		t.Error("a theme counted as an access change")
+		t.Error("a profile's own choice counted as an access change")
 	}
 	steps := []struct {
 		name string
 		do   func() error
 	}{
-		{"libraries", func() error { return s.SetProfileAccess(ctx, acct.ID, prof.ID, []string{"lib1"}, nil) }},
-		{"categories", func() error { return s.SetProfileCategories(ctx, acct.ID, prof.ID, []string{"cat_1"}) }},
+		{"libraries", func() error {
+			return s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetLibraries: true, Libraries: []string{"lib1"}, SetTags: true, BlockedTags: nil})
+		}},
+		{"categories", func() error {
+			return s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetCategories: true, Categories: []string{"cat_1"}})
+		}},
 		{"kids titles", func() error { on := true; return s.SetProfileKidsTitles(ctx, acct.ID, prof.ID, &on) }},
 	}
 	for _, st := range steps {

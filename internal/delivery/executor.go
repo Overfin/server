@@ -150,6 +150,8 @@ func (e *Executor) Plan(ctx context.Context, c store.IndexedCopy, r Request) (*P
 		switch {
 		case c.Minimal:
 			return nil, refused("not-read")
+		case c.Parts > 1:
+			return nil, refused("several-files") // a stacked film is read as one only by ffmpeg
 		case r.Own && e.OriginalFile != nil && !e.OriginalFile():
 			return nil, refused("original-file-off")
 		case e.Path == nil || e.Libraries == nil || e.Fingerprint == nil:
@@ -175,8 +177,22 @@ func (e *Executor) Plan(ctx context.Context, c store.IndexedCopy, r Request) (*P
 			return nil, targetRefused("video-codec-not-made")
 		}
 	}
+	// A stacked film (several files) is read as one by ffmpeg, converted
+	// only: copied, each part's keyframes and times would be its own.
+	audioOut := served.Audio
+	if c.Parts > 1 {
+		if picture && videoOut == wire.CodecCopy {
+			videoOut = wire.BaselineVideo
+			if t := req.Transcode; t != nil && t.VideoCodec != "" && t.VideoCodec != wire.CodecCopy && slices.Contains(enc.Wire().Video, t.VideoCodec) {
+				videoOut = t.VideoCodec
+			}
+		}
+		if audioOut == wire.CodecCopy {
+			audioOut = wire.BaselineAudio
+		}
+	}
 	p.VideoConverted = picture && videoOut != wire.CodecCopy
-	p.AudioConverted = audio != "" && served.Audio != wire.CodecCopy
+	p.AudioConverted = audio != "" && audioOut != wire.CodecCopy
 	p.Kind = KindRemux
 	if p.VideoConverted || p.AudioConverted {
 		p.Kind = KindTranscode
@@ -190,7 +206,7 @@ func (e *Executor) Plan(ctx context.Context, c store.IndexedCopy, r Request) (*P
 		}
 		a := &AudioOrder{Index: index, Copy: !p.AudioConverted}
 		if p.AudioConverted {
-			a.Codec, a.Channels = served.Audio, wire.BaselineChannels
+			a.Codec, a.Channels = audioOut, wire.BaselineChannels
 			if served.Transcode != nil && served.Transcode.AudioChannels > 0 {
 				a.Channels = served.Transcode.AudioChannels
 			}

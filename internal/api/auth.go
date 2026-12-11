@@ -70,7 +70,7 @@ type Auth struct {
 
 	mu      sync.Mutex
 	pending map[string]pendingAuth // by state
-	locks   [64]sync.Mutex         // re-checks, striped by login ID
+	locks   [64]ctxLock            // re-checks, striped by login ID
 	// failed are the logins whose last re-check failed with the provider
 	// out of reach, by ID, with when: the requests waiting behind it
 	// don't each try again (each up to the client's timeout, in turn).
@@ -105,7 +105,8 @@ type pendingAuth struct {
 const (
 	// pendingFor is how long a user has to complete a login.
 	pendingFor = 10 * time.Minute
-	// maxPending caps waiting logins and step-ups; the oldest go first.
+	// maxPending caps waiting logins and step-ups; the oldest of the
+	// client holding the most go first.
 	maxPending = 10_000
 	// maxPendingFrom caps those of one client; its own oldest go first.
 	maxPendingFrom = 20
@@ -157,6 +158,25 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 	})
 }
 
+// ctxLock is a lock waited for within a context.
+type ctxLock struct {
+	once sync.Once
+	ch   chan struct{}
+}
+
+// lock takes it, or says false when ctx ends first.
+func (l *ctxLock) lock(ctx context.Context) bool {
+	l.once.Do(func() { l.ch = make(chan struct{}, 1) })
+	select {
+	case l.ch <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (l *ctxLock) unlock() { <-l.ch }
+
 // current returns the login for a cookie value, confirming it again with
 // the provider when the last check is older than Recheck, and whether its
 // lifetime slid (confirmed again now). It returns nil when there is no
@@ -174,8 +194,11 @@ func (a *Auth) current(ctx context.Context, token string) (*store.Login, bool) {
 	h := fnv.New32a()
 	h.Write([]byte(l.ID))
 	lock := &a.locks[h.Sum32()%uint32(len(a.locks))]
-	lock.Lock()
-	defer lock.Unlock()
+	// Waited for within the request: one whose browser gave up leaves.
+	if !lock.lock(ctx) {
+		return nil, false
+	}
+	defer lock.unlock()
 	if l, err = a.Store.LoginByID(ctx, l.ID); err != nil {
 		return nil, false
 	}
@@ -374,9 +397,7 @@ func (a *Auth) begin(w http.ResponseWriter, r *http.Request, p pendingAuth, fres
 			delete(a.pending, k)
 		}
 	}
-	// Too many: the client's own oldest go first, then anyone's.
-	a.evictOldest(func(v pendingAuth) bool { return v.From == p.From }, maxPendingFrom)
-	a.evictOldest(func(pendingAuth) bool { return true }, maxPending)
+	a.makeRoom(p.From)
 	a.pending[state] = p
 	return target, true
 }
@@ -398,6 +419,32 @@ func (a *Auth) evictOldest(match func(pendingAuth) bool, max int) {
 	if n >= max {
 		delete(a.pending, oldest)
 	}
+}
+
+// makeRoom makes room for a pending login from a client. Too many: the
+// client's own oldest go first; then, all clients' together, the oldest
+// of the one holding the most. Someone keeping the map full from many
+// addresses evicts their own, not people's logins in progress. Callers
+// hold mu.
+func (a *Auth) makeRoom(from string) {
+	a.evictOldest(func(v pendingAuth) bool { return v.From == from }, maxPendingFrom)
+	if len(a.pending) >= maxPending {
+		fullest := a.fullest()
+		a.evictOldest(func(v pendingAuth) bool { return v.From == fullest }, 1)
+	}
+}
+
+// fullest is the client holding the most pending logins. Callers hold mu.
+func (a *Auth) fullest() string {
+	count := map[string]int{}
+	most, from := 0, ""
+	for _, v := range a.pending {
+		count[v.From]++
+		if n := count[v.From]; n > most {
+			most, from = n, v.From
+		}
+	}
+	return from
 }
 
 // clientFrom names a client for limits: its address, or for IPv6 its /64,

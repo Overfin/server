@@ -4,6 +4,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,7 +26,11 @@ func backendOnSocket(t *testing.T, version string) string {
 		io.WriteString(w, r.URL.Path+" from "+r.RemoteAddr+" proto="+r.Header.Get("X-Forwarded-Proto")+
 			" version="+r.Header.Get(link.LocalVersion))
 	})
-	srv := &http.Server{Handler: link.Local(version, site)}
+	online := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "online ")
+		site.ServeHTTP(w, r)
+	})
+	srv := &http.Server{Handler: link.Local(version, site, online)}
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
 	return path
@@ -91,5 +96,27 @@ func TestBesideTheBackendHeaders(t *testing.T) {
 	rec := do(h, "GET", "/films", "10.0.0.5:1", link.ClientAddr, "1.2.3.4:5", link.LocalVersion, "9.9", "X-Forwarded-Proto", "https")
 	if b := rec.Body.String(); rec.Code != 200 || !strings.Contains(b, "from 10.0.0.5:1") || !strings.Contains(b, "proto= ") {
 		t.Fatalf("%d %q", rec.Code, b)
+	}
+}
+
+// Beside its backend behind a TLS proxy sending the PROXY protocol (no
+// domain of its own), the internet's requests reach the backend's site as
+// the internet's: HTTPS cookies and HSTS when its address is https (rule
+// 26). Those from the LAN, and a visitor claiming the header, don't.
+func TestBesideTheBackendBehindAProxy(t *testing.T) {
+	h := Handler(NewSocket(backendOnSocket(t, "1.0"), "1.0"), "1.0", nil, nil, quiet)
+	req := httptest.NewRequest("GET", "/films", nil)
+	req.RemoteAddr = "203.0.113.9:443"
+	req = req.WithContext(ConnContext(req.Context(), &proxiedConn{}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.HasPrefix(rec.Body.String(), "online /films") {
+		t.Errorf("through the proxy: %d %q", rec.Code, rec.Body.String())
+	}
+	if _, body := getVia(t, h, "/films", "192.168.1.20:5000"); strings.HasPrefix(body, "online") {
+		t.Errorf("from the LAN: %q", body)
+	}
+	if rec := do(h, "GET", "/films", "192.168.1.20:5000", link.Proxied, "1"); strings.HasPrefix(rec.Body.String(), "online") {
+		t.Errorf("a visitor's own header: %q", rec.Body.String())
 	}
 }

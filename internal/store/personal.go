@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -132,6 +135,25 @@ func (s *Store) showOrderedFiles(ctx context.Context) error {
 // way two copies of one title add up: watched if either is, the furthest
 // position, the most plays, the latest play, a favorite if either is.
 func (s *Store) MergePersonal(ctx context.Context, profileID string, states []Personal) error {
+	states, err := s.ownKeys(ctx, states)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := mergePersonal(ctx, tx, profileID, states); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ownKeys names what's brought in by the keys kept here: a key TMDB
+// replaced by the new one, an episode by its own key.
+func (s *Store) ownKeys(ctx context.Context, states []Personal) ([]Personal, error) {
+	states = slices.Clone(states)
 	for i := range states {
 		states[i].Title = s.CurrentKey(ctx, states[i].Title)
 	}
@@ -140,24 +162,26 @@ func (s *Store) MergePersonal(ctx context.Context, profileID string, states []Pe
 		if r, ok := ParseTitleKey(p.Title); ok && r.Kind == "episode" {
 			key, err := s.ownEpisodeKey(ctx, r)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			states[i].Title = key
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return states, nil
+}
+
+// mergePersonal merges states, already under the keys kept here, in tx.
+func mergePersonal(ctx context.Context, tx *sql.Tx, profileID string, states []Personal) error {
+	// Plays brought in are real plays (played_at).
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
-		played, play_count, last_played_at, favorite, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		played, play_count, last_played_at, played_at, favorite, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (profile_id, title) DO UPDATE SET
 			item_id = coalesce(excluded.item_id, item_id),
 			position_ms = max(position_ms, excluded.position_ms),
 			played = max(played, excluded.played),
 			play_count = max(play_count, excluded.play_count),
 			last_played_at = nullif(max(coalesce(last_played_at, 0), coalesce(excluded.last_played_at, 0)), 0),
+			played_at = nullif(max(coalesce(played_at, 0), coalesce(excluded.played_at, 0)), 0),
 			favorite = max(favorite, excluded.favorite),
 			updated_at = excluded.updated_at`)
 	if err != nil {
@@ -171,11 +195,11 @@ func (s *Store) MergePersonal(ctx context.Context, profileID string, states []Pe
 			last = p.LastPlayedAt.Unix()
 		}
 		if _, err := stmt.ExecContext(ctx, profileID, p.Title, nullString(p.ItemID), p.PositionMs,
-			boolInt(p.Played), p.PlayCount, last, boolInt(p.Favorite), now); err != nil {
+			boolInt(p.Played), p.PlayCount, last, last, boolInt(p.Favorite), now); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // PersonalStates returns what a profile did with these titles, by title
@@ -264,16 +288,17 @@ func (s *Store) RecordPlay(ctx context.Context, profileID, title, itemID string,
 	title = s.CurrentKey(ctx, title)
 	if finished {
 		_, err := s.db.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
-			played, play_count, last_played_at, updated_at) VALUES (?, ?, ?, 0, 1, 1, ?, ?)
+			played, play_count, last_played_at, played_at, updated_at) VALUES (?, ?, ?, 0, 1, 1, ?4, ?4, ?5)
 			ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), position_ms = 0, played = 1,
-				play_count = play_count + 1, last_played_at = excluded.last_played_at, updated_at = excluded.updated_at`,
+				play_count = play_count + 1, last_played_at = excluded.last_played_at, played_at = excluded.played_at,
+				updated_at = excluded.updated_at`,
 			profileID, title, nullString(itemID), at.Unix(), at.Unix())
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
-		last_played_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+		last_played_at, played_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
 		ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), position_ms = excluded.position_ms,
-			last_played_at = excluded.last_played_at, updated_at = excluded.updated_at`,
+			last_played_at = excluded.last_played_at, played_at = excluded.played_at, updated_at = excluded.updated_at`,
 		profileID, title, nullString(itemID), positionMs, at.Unix(), at.Unix())
 	return err
 }
@@ -281,7 +306,9 @@ func (s *Store) RecordPlay(ctx context.Context, profileID, title, itemID string,
 // SetPlayed marks titles (title key → item ID, "" for a title no library
 // has) watched or not. Watched, a
 // title's position goes back to the start and it counts as played at
-// least once; not watched, its position and count start over.
+// least once; not watched, its position and count start over, and its
+// last play goes back to its last real one (played_at): a title marked
+// watched by mistake, never played, leaves History (decided 2026-12-10).
 func (s *Store) SetPlayed(ctx context.Context, profileID string, titles map[string]string, played bool, at time.Time) error {
 	titles = s.currentKeyMap(ctx, titles)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -299,7 +326,7 @@ func (s *Store) SetPlayed(ctx context.Context, profileID string, titles map[stri
 		} else {
 			q = `INSERT INTO profile_titles (profile_id, title, item_id, last_played_at, updated_at) VALUES (?, ?, ?, NULL, ?)
 				ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), played = 0, position_ms = 0,
-					play_count = 0, updated_at = excluded.updated_at`
+					play_count = 0, last_played_at = played_at, updated_at = excluded.updated_at`
 		}
 		args := []any{profileID, title, nullString(itemID), at.Unix(), at.Unix()}
 		if !played {
@@ -342,36 +369,6 @@ func (s *Store) CatalogEpisodeIDs(ctx context.Context, parentID string) ([]strin
 	return ids, rows.Err()
 }
 
-// inProgressRows are a profile's titles in the middle (its ID the only
-// argument): the item each was last seen as, if the index still has it,
-// else another copy of the same title (a title's state outlives its files
-// and the server they were on), else the item as kept (kinds the index
-// doesn't hold); when, its series and kind as the index knows them.
-const inProgressRows = `SELECT coalesce(a.id, b.id, pt.item_id) AS id, pt.last_played_at AS at, pt.title AS title,
-		coalesce(a.series_id, b.series_id) AS series, coalesce(a.kind, b.kind) AS kind
-	FROM profile_titles pt
-	LEFT JOIN catalog_items a ON a.id = pt.item_id
-	LEFT JOIN catalog_items b ON a.id IS NULL AND b.id =
-		(SELECT x.id FROM catalog_items x WHERE x.title_key = pt.title ORDER BY x.id LIMIT 1)
-	WHERE pt.profile_id = ? AND pt.position_ms > 0 AND coalesce(a.id, b.id, pt.item_id) IS NOT NULL`
-
-// InProgress lists the items a profile is in the middle of, the last
-// played first: Continue Watching. A title watched before and started
-// again is in the middle too. kinds, when set, keeps those the index knows
-// as one of them.
-func (s *Store) InProgress(ctx context.Context, profileID string, kinds []string, offset, limit int) ([]string, error) {
-	q := `SELECT id FROM (` + inProgressRows + `)`
-	args := []any{profileID}
-	if len(kinds) > 0 {
-		q += ` WHERE kind IN (` + marks(len(kinds)) + `)`
-		for _, k := range kinds {
-			args = append(args, k)
-		}
-	}
-	q += ` ORDER BY at DESC, title LIMIT ? OFFSET ?`
-	return s.ids(ctx, q, append(args, limit, offset)...)
-}
-
 // nextUpCTEs define next(series, at, id): for each series a profile
 // watched an episode of (its ID the two arguments), the next episode the
 // library has that it hasn't watched (id NULL when there's none), and
@@ -409,21 +406,6 @@ func (s *Store) NextUp(ctx context.Context, profileID, seriesID string, offset, 
 	}
 	q := `WITH ` + nextUpCTEs + ` SELECT id FROM next WHERE id IS NOT NULL` + filter + ` ORDER BY at DESC, id LIMIT ? OFFSET ?`
 	return s.ids(ctx, q, append(args, limit, offset)...)
-}
-
-// ContinueWatching lists what a profile is in the middle of and the next
-// episode of each series it follows, together, the last watched first. A
-// series shows once: an episode in the middle stands for it, rather than
-// its next one.
-func (s *Store) ContinueWatching(ctx context.Context, profileID string, offset, limit int) ([]string, error) {
-	q := `WITH ` + nextUpCTEs + `, resume AS (` + inProgressRows + `)
-		SELECT id FROM (
-			SELECT id, at FROM resume
-			UNION ALL
-			SELECT id, at FROM next WHERE id IS NOT NULL
-				AND series NOT IN (SELECT series FROM resume WHERE series IS NOT NULL)
-		) ORDER BY at DESC, id LIMIT ? OFFSET ?`
-	return s.ids(ctx, q, profileID, profileID, profileID, limit, offset)
 }
 
 // History lists, by title key, the films and episodes a profile played,
@@ -472,7 +454,9 @@ func (s *Store) ForgetProgress(ctx context.Context, profileID, title string) err
 	return err
 }
 
-// ClearPersonal forgets everything kept about a profile's titles.
+// ClearPersonal forgets everything kept about a profile's titles, the
+// audio and subtitles it chose for each included (they'd still show what
+// it watched).
 func (s *Store) ClearPersonal(ctx context.Context, profileID string) error {
 	// All or nothing: a clearing cut short isn't half done.
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -480,7 +464,7 @@ func (s *Store) ClearPersonal(ctx context.Context, profileID string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"continue_dismissed", "not_interested", "profile_titles"} {
+	for _, table := range []string{"continue_dismissed", "not_interested", "title_tracks", "profile_titles"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE profile_id = ?`, profileID); err != nil {
 			return err
 		}
@@ -492,18 +476,70 @@ func (s *Store) ClearPersonal(ctx context.Context, profileID string) error {
 // their history copied into; "" if none.
 func (s *Store) CopiedInto(ctx context.Context, serverID, userID string) (string, error) {
 	var account string
-	err := s.read.QueryRowContext(ctx, `SELECT account_id FROM history_copies WHERE server_id = ? AND user_id = ?`,
-		serverID, userID).Scan(&account)
+	err := s.read.QueryRowContext(ctx, `SELECT account_id FROM history_copies WHERE server_id = ?1 AND user_id = ?2
+		UNION ALL SELECT ?3 FROM history_copies_kept WHERE old_key = ?4 LIMIT 1`,
+		serverID, userID, CopiedIntoDeleted, oldCopyKey(serverID, userID)).Scan(&account)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return account, err
 }
 
+// CopiedIntoDeleted is CopiedInto's answer for an old account copied into
+// an Overfin account deleted since: copied all the same.
+const CopiedIntoDeleted = "deleted"
+
+// oldCopyKey is what's kept of an old account copied into an Overfin
+// account deleted since: a hash of its server's ID and its user ID.
+func oldCopyKey(serverID, userID string) string {
+	h := sha256.Sum256([]byte(serverID + "\x00" + userID))
+	return hex.EncodeToString(h[:])
+}
+
+// keepCopies keeps the old accounts copied into an Overfin account about
+// to be deleted (their hashed keys), so none is copied into another.
+func keepCopies(ctx context.Context, tx *sql.Tx, accountID string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT server_id, user_id FROM history_copies WHERE account_id = ?`, accountID)
+	if err != nil {
+		return err
+	}
+	var keys []string
+	for rows.Next() {
+		var server, user string
+		if err := rows.Scan(&server, &user); err != nil {
+			rows.Close()
+			return err
+		}
+		keys = append(keys, oldCopyKey(server, user))
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO history_copies_kept (old_key) VALUES (?)`, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // RecordCopy notes that a user of another Jellyfin server had their
 // history copied into account.
 func (s *Store) RecordCopy(ctx context.Context, serverID, userID, account string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO history_copies (server_id, user_id, account_id, copied_at)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := recordCopy(ctx, tx, serverID, userID, account); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func recordCopy(ctx context.Context, tx *sql.Tx, serverID, userID, account string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO history_copies (server_id, user_id, account_id, copied_at)
 		VALUES (?, ?, ?, ?)`, serverID, userID, account, time.Now().Unix())
 	return err
 }

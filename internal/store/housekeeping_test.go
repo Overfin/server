@@ -10,9 +10,9 @@ import (
 
 // Housekeeping that keeps old credentials from lingering: expired logins
 // and sessions deleted (the live ones kept); a session in use pushed
-// back; with a lost secret key (ForgetSealed), every PIN and login gone,
-// and federation as it was (this server's keys, its peers), what's left
-// still working.
+// back; with a lost secret key (ForgetSealed), every PIN, login and
+// session gone, and federation as it was (this server's keys, its peers),
+// what's left still working.
 func TestExpiryAndForgetting(t *testing.T) {
 	ctx := context.Background()
 	st := openTest(t)
@@ -105,7 +105,7 @@ func TestExpiryAndForgetting(t *testing.T) {
 	if l, _ := st.LoginByToken(ctx, long); l != nil {
 		t.Error("a login kept")
 	}
-	if s, err := st.SessionByToken(ctx, tok); err != nil || s == nil {
-		t.Errorf("the session (not sealed) lost: %v", err)
+	if s, _ := st.SessionByToken(ctx, tok); s != nil {
+		t.Error("a session kept with its login gone")
 	}
 }

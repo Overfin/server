@@ -310,7 +310,12 @@ func (g *Gateway) preamble(c io.Reader, pub ed25519.PublicKey) (string, bool) {
 			g.logger.Error("link: the used codes couldn't be read, so nothing is paired", "err", err)
 			return "NO error", false
 		}
-		if slices.Contains(strings.Fields(string(used)), hex.EncodeToString(sum[:])) {
+		// A spent code pairs again only the backend it paired: one that
+		// didn't hear the answer (the connection lost on the last line)
+		// tries again with it, and is answered as the first time.
+		spent := slices.Contains(strings.Fields(string(used)), hex.EncodeToString(sum[:]))
+		again := spent && g.backend != nil && bytes.Equal(pub, g.backend)
+		if spent && !again {
 			g.stranger("link: a backend asked to pair with a code already used; make a new one on the backend")
 			return "NO code-used", false
 		}
@@ -323,6 +328,9 @@ func (g *Gateway) preamble(c io.Reader, pub ed25519.PublicKey) (string, bool) {
 				g.logger.Warn("link: a backend asked to pair with another code", "attempts", g.failures)
 			}
 			return "NO wrong-code", false
+		}
+		if again {
+			return "OK " + hex.EncodeToString(proof(code, "gateway", g.id.Public(), pub)), true
 		}
 		// The code is spent before anything else is kept: a crash or a
 		// failed write between the two leaves it spent (pair again with a

@@ -10,6 +10,11 @@ import (
 	"strconv"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/unicode"
 )
 
 // ffmpegArguments are ffmpeg's arguments for a stretch of the file open as
@@ -25,18 +30,14 @@ import (
 // input's (-t or -to before -i), some files are read to their end.
 //
 // external: the track is a file of its own, its first subtitle stream;
-// else the video file's stream index. charset: a text file's character
-// set when it isn't UTF-8 ("" otherwise). demuxer: what ffmpeg reads the
-// file as.
-func ffmpegArguments(external bool, index int, from, to float64, pictures, matroska bool, charset, demuxer string) []string {
+// else the video file's stream index; a text file is UTF-8 (recoded).
+// demuxer: what ffmpeg reads the file as.
+func ffmpegArguments(external bool, index int, from, to float64, pictures, matroska bool, demuxer string) []string {
 	args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-copyts"}
 	if !matroska {
 		args = append(args, "-start_at_zero")
 	}
 	args = append(args, "-ss", seconds(from))
-	if external && !pictures && charset != "" {
-		args = append(args, "-sub_charenc", charset)
-	}
 	stream := "0:s:0"
 	if !external {
 		stream = "0:" + strconv.Itoa(index)
@@ -96,21 +97,33 @@ func runFFmpeg(ctx context.Context, ffmpeg string, args []string, file *os.File,
 	return body, nil
 }
 
-// textCharset is the character set ffmpeg is told a subtitle file is in:
-// none when it reads as UTF-8 (or starts with a byte order mark, which
-// ffmpeg reads), else Windows-1252, the usual one of the others (French
-// .srt files often are). Five bytes aren't Windows-1252 characters
-// (0x81, 0x8D, 0x8F, 0x90, 0x9D): ffmpeg drops a line holding one, as a
-// file in another code page may. Its start is enough to tell.
-func textCharset(f io.ReaderAt) string {
+// maxRecoded is the largest subtitle file decoded to UTF-8 here; one
+// already in UTF-8 is handed to ffmpeg as it is, at any size.
+const maxRecoded = 32 << 20
+
+// textEncoding is what a text subtitle file is decoded from, to hand
+// ffmpeg UTF-8: nil when it already is UTF-8 or starts with a byte order
+// mark (ffmpeg reads those). UTF-16 without a mark when its start reads as
+// one (half its bytes zero, on one side: subtitles are mostly digits and
+// Latin letters); it's valid UTF-8 too, so it's told first. Else
+// Windows-1252, the usual one of the others (French .srt files often
+// are). Go decodes it, not ffmpeg: ffmpeg drops every line holding one of
+// the five bytes Windows-1252 lacks (0x81, 0x8D, 0x8F, 0x90, 0x9D), which
+// a file in another code page has (Windows-1250's ť, 1251's ђ); here they
+// become U+FFFD and the line stays. Its start is enough to
+// tell.
+func textEncoding(f io.ReaderAt) encoding.Encoding {
 	buf := make([]byte, 256<<10)
 	n, err := f.ReadAt(buf, 0)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return ""
+		return nil
 	}
 	b := buf[:n]
 	if bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) || bytes.HasPrefix(b, []byte{0xFF, 0xFE}) || bytes.HasPrefix(b, []byte{0xFE, 0xFF}) {
-		return ""
+		return nil
+	}
+	if order, ok := utf16Order(b); ok {
+		return unicode.UTF16(order, unicode.IgnoreBOM)
 	}
 	// A character cut at the end of what was read isn't an error.
 	if n == len(buf) {
@@ -119,7 +132,52 @@ func textCharset(f io.ReaderAt) string {
 		}
 	}
 	if utf8.Valid(b) {
-		return ""
+		return nil
 	}
-	return "CP1252"
+	return charmap.Windows1252
+}
+
+// utf16Order says whether text without a byte order mark is UTF-16, and
+// in which order: of its first pairs of bytes, at least 40% have a zero
+// on one side and under 5% on the other.
+func utf16Order(b []byte) (unicode.Endianness, bool) {
+	b = b[:min(len(b), 4096)&^1]
+	pairs := len(b) / 2
+	if pairs < 8 {
+		return unicode.LittleEndian, false
+	}
+	first, second := 0, 0
+	for i := 0; i < len(b); i += 2 {
+		if b[i] == 0 {
+			first++
+		}
+		if b[i+1] == 0 {
+			second++
+		}
+	}
+	switch {
+	case first*10 >= pairs*4 && second*20 < pairs:
+		return unicode.BigEndian, true
+	case second*10 >= pairs*4 && first*20 < pairs:
+		return unicode.LittleEndian, true
+	}
+	return unicode.LittleEndian, false
+}
+
+// recoded is the file decoded from enc to UTF-8, in memory (a memfd,
+// handed to ffmpeg as the file would be). The caller closes it.
+func recoded(file io.ReaderAt, size int64, enc encoding.Encoding) (*os.File, error) {
+	if size > maxRecoded {
+		return nil, ErrTooLarge
+	}
+	fd, err := unix.MemfdCreate("subtitle", unix.MFD_CLOEXEC)
+	if err != nil {
+		return nil, ErrFailed
+	}
+	out := os.NewFile(uintptr(fd), "subtitle")
+	if _, err := io.Copy(out, enc.NewDecoder().Reader(io.NewSectionReader(file, 0, size))); err != nil {
+		out.Close()
+		return nil, ErrFailed
+	}
+	return out, nil
 }

@@ -12,11 +12,19 @@ import "net/http"
 // same release, as on the link.
 const LocalVersion = "Overfin-Version"
 
+// Proxied is the header with which the gateway beside its backend says a
+// request came through the proxy in front that sends the PROXY protocol:
+// from the internet, over the proxy's HTTPS when the site's address is
+// https (rule 26).
+const Proxied = "Overfin-Proxied"
+
 // Local is the handler the backend serves the gateway beside it: site,
-// with the visitor's address the gateway gives (ClientAddr). A gateway of
-// another version gets a 503 naming the backend's.
-func Local(version string, site http.Handler) http.Handler {
-	site = withClientAddr(site)
+// with the visitor's address the gateway gives (ClientAddr); or online,
+// for a request through the proxy in front (Proxied), the site as the
+// internet has it (its HTTPS cookies and HSTS, when its address is
+// https). A gateway of another version gets a 503 naming the backend's.
+func Local(version string, site, online http.Handler) http.Handler {
+	site, online = withClientAddr(site), withClientAddr(online)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(LocalVersion) != version {
 			w.Header().Set(LocalVersion, version)
@@ -25,6 +33,11 @@ func Local(version string, site http.Handler) http.Handler {
 		}
 		r.Header.Del(LocalVersion)
 		r.Header.Del(CheckOnly)
+		if r.Header.Get(Proxied) != "" {
+			r.Header.Del(Proxied)
+			online.ServeHTTP(w, r)
+			return
+		}
 		site.ServeHTTP(w, r)
 	})
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/overfin/server/internal/cookie"
+	"github.com/overfin/server/internal/creation"
 	"github.com/overfin/server/internal/emails"
 	"github.com/overfin/server/internal/feature"
 	"github.com/overfin/server/internal/identity"
@@ -236,8 +237,18 @@ func (m *Managed) Middleware(next http.Handler) http.Handler {
 				id.Groups = []string{ManagedAdminGroup}
 			}
 			ctx := identity.With(r.Context(), id)
+			// Removed or disabled since this request found them, by the
+			// time their account would be made (the panel's removal runs
+			// under the creation lock): no account for no one.
+			subject := u.Subject
+			ctx = creation.Person(ctx, func(ctx context.Context) error {
+				u, err := m.Store.UserBySubject(ctx, subject)
+				if errors.Is(err, store.ErrNotFound) || (err == nil && u.Disabled) {
+					return provision.ErrNotAllowed
+				}
+				return err
+			})
 			if u.Registered {
-				subject := u.Subject
 				ctx = markHeld(ctx, func(ctx context.Context) (string, error) {
 					return m.Store.UserInvitation(ctx, subject)
 				})
@@ -395,10 +406,7 @@ func (m *Managed) signIn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.Email = signedIn.Email
-		// Confirming it's them counts for this login only: someone guessing
-		// the email's password from elsewhere can't stop its person from
-		// confirming, nor the other way round.
-		client = "login " + login.ID
+		client = confirmingClient(login)
 	} else if !m.checked(w, r, req) || !m.cleanEmail(w, r, &req) {
 		return
 	}
@@ -452,6 +460,19 @@ func (m *Managed) signIn(w http.ResponseWriter, r *http.Request) {
 		m.rememberDevice(w, r, req.Email)
 	}
 	m.startLogin(w, r, u, req.Return, true)
+}
+
+// confirmingClient is who a signed-in person confirming their password
+// counts as (mayTry): this login only, so that someone guessing the
+// email's password from elsewhere can't stop its person from confirming,
+// nor the other way round. Not a login made through a screen code: a
+// stolen login cookie makes as many as it likes, so its tries count
+// against the email's cap from anywhere too.
+func confirmingClient(l *store.Login) string {
+	if l.ByCode {
+		return "code login " + l.ID
+	}
+	return "login " + l.ID
 }
 
 // mayTry says whether one more password may be tried for email from client

@@ -1,6 +1,6 @@
 // Package imdb keeps what Overfin uses of IMDb's free datasets (rule 115):
-// each film's, series' and episode's type, years, length and rating, and
-// each season's rating, from its episodes. IMDb publishes the datasets
+// each film's, series' and episode's type, years, length and rating. IMDb
+// publishes the datasets
 // every day for personal and non-commercial use; a server whose operator
 // switched them on downloads them itself, once a day.
 //
@@ -52,18 +52,10 @@ type Title struct {
 	Season, Number int
 }
 
-// Season is a season's rating: its rated episodes' ratings, each counting
-// for its votes.
-type Season struct {
-	Rating float64
-	Votes  int
-	// Episodes is how many of its episodes have a rating.
-	Episodes int
-}
-
-// The file: the titles in blocks of blockSize, the seasons in blocks
-// (a series' seasons never split between two), then both indexes, then a
-// footer saying where each part starts. Integers are varints; IDs are
+// The file: the titles in blocks of blockSize, a second part (seasons'
+// ratings in files built before 2026-12-11, nothing read since; empty
+// now), then both parts' indexes, then a footer saying where each part
+// starts. Integers are varints; IDs are
 // IMDb's numbers, each block's first in full and the others as the
 // difference from the one before.
 const (
@@ -86,10 +78,9 @@ type block struct {
 // Data is an open file of IMDb's data. It's safe for concurrent use;
 // after Close, nothing is found.
 type Data struct {
-	mu      sync.RWMutex
-	f       *os.File
-	titles  []block // ends with the start of the seasons
-	seasons []block // ends with the start of the indexes
+	mu     sync.RWMutex
+	f      *os.File
+	titles []block // ends with the start of the second part
 	// Titles is how many titles the file holds; Built, when it was made
 	// (Unix seconds).
 	Titles int
@@ -141,7 +132,7 @@ func read(f *os.File) (*Data, error) {
 	r := &reader{b: idx}
 	d := &Data{f: f, Titles: titles, Built: built}
 	d.titles = r.index(int64(len(magic)), seasonsAt)
-	d.seasons = r.index(seasonsAt, indexAt)
+	r.index(seasonsAt, indexAt) // the second part's, read past
 	if r.err != nil || r.pos != len(idx) {
 		return nil, errors.New("a broken file of IMDb's data")
 	}
@@ -183,33 +174,6 @@ func (d *Data) Title(id string) (Title, bool) {
 		}
 	}
 	return Title{}, false
-}
-
-// Season returns the rating of a series' season as IMDb numbers its
-// seasons, and whether any of its episodes has one. IMDb's numbers aren't
-// another site's (orders differ): to rate another site's season, match its
-// episodes by ID instead.
-func (d *Data) Season(series string, season int) (Season, bool) {
-	n, ok := number(series)
-	if !ok {
-		return Season{}, false
-	}
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	b, ok := d.load(d.seasons, series)
-	if !ok {
-		return Season{}, false
-	}
-	r := &reader{b: b}
-	var prev uint64
-	for r.pos < len(r.b) && r.err == nil {
-		s, of, number := r.season(prev)
-		prev = of
-		if of == n && number == season {
-			return s, r.err == nil
-		}
-	}
-	return Season{}, false
 }
 
 // load reads the block that holds id, if any can: the last one whose
@@ -338,15 +302,6 @@ func (r *reader) title(prev uint64) (Title, uint64) {
 		t.Votes = int(r.uint())
 	}
 	return t, n
-}
-
-// season reads a season's rating, with its series' number (as the
-// difference from prev) and its own.
-func (r *reader) season(prev uint64) (Season, uint64, int) {
-	of := uint64(int64(prev) + r.int())
-	number := int(r.uint())
-	s := Season{Rating: float64(r.uint()) / 100, Votes: int(r.uint()), Episodes: int(r.uint())}
-	return s, of, number
 }
 
 // writer writes blocks of records and keeps their index.

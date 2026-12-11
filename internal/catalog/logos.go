@@ -36,6 +36,18 @@ type Logos struct {
 	// when TMDB isn't there or failed; Pause, between two requests, to go
 	// easy on TMDB.
 	Every, Pause time.Duration
+	now          func() time.Time
+	// Titles TMDB failed on lately (not 404), by key, and when: left
+	// failedFor, so ten that always fail at the head of the list don't
+	// stop every pass before the rest. Once runs alone (Run).
+	failedAt map[string]time.Time
+}
+
+func (l *Logos) clock() time.Time {
+	if l.now != nil {
+		return l.now()
+	}
+	return time.Now()
 }
 
 // Run checks the titles on the list until there are none left, trying
@@ -58,8 +70,8 @@ func (l *Logos) Run(ctx context.Context) {
 }
 
 // Once checks every title on the list, and says whether none is left. A
-// title TMDB fails on stays on the list for the next pass; one TMDB
-// doesn't know is taken off it; ten failures in a row stop this pass.
+// title TMDB fails on stays on the list, left an hour; one TMDB doesn't
+// know is taken off it; ten failures in a row stop this pass.
 func (l *Logos) Once(ctx context.Context) (done bool, err error) {
 	// The default language's logo is in the language TMDB is asked in
 	// (Titles), the others' in the languages offered.
@@ -72,7 +84,10 @@ func (l *Logos) Once(ctx context.Context) (done bool, err error) {
 		return false, err
 	}
 	checked, streak := 0, 0
-	failed := map[string]bool{}
+	if l.failedAt == nil {
+		l.failedAt = map[string]time.Time{}
+	}
+	failed := lately(l.failedAt, l.clock())
 	defer func() {
 		if checked > 0 {
 			l.Logger.Info("catalog: titles' logos checked with TMDB", "titles", checked)
@@ -110,6 +125,7 @@ func (l *Logos) Once(ctx context.Context) (done bool, err error) {
 				return false, err
 			case err != nil:
 				failed[t.Key()] = true
+				l.failedAt[t.Key()] = l.clock()
 				if streak++; streak == 10 {
 					return false, err
 				}

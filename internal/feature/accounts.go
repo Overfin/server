@@ -19,9 +19,12 @@ type AccountGate interface {
 	// to have no opinion. Nothing is created yet. Adopting(ctx) tells
 	// whether the visitor is bringing an existing account over.
 	NewAccount(ctx context.Context, h Host, r *http.Request) (*AccountPlan, error)
-	// AccountCreated runs once the account exists and the plan is applied,
-	// with the plan this feature gave (nil if none). An error undoes the
-	// account.
+	// AccountCreated runs once the account and its plan are written, just
+	// before they're committed, with the plan this feature gave (nil if
+	// none). An error leaves no account. The feature writes its own
+	// database only (h.DB()); the account may still fail to commit after
+	// it, so what it writes must be safe to keep for an account that never
+	// came (an invitation's use counted, say).
 	AccountCreated(ctx context.Context, h Host, r *http.Request, accountID string, plan *AccountPlan) error
 }
 

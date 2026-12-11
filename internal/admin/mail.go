@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/mail"
 
@@ -65,7 +66,7 @@ func (p *Panel) sendSample(w http.ResponseWriter, r *http.Request, _ *session) {
 	m, _, _ := p.Mail.Mail()
 	to := senderAddress(m.From)
 	if err := p.Mail.SendSample(r.Context(), r.PathValue("name"), to); err != nil {
-		invalid(w, err.Error())
+		p.problemOr(w, "sending a sample email", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"summary": "Sent to " + to + ", the sender's address."})
@@ -90,9 +91,20 @@ func (p *Panel) setMail(w http.ResponseWriter, r *http.Request, _ *session) {
 	}
 	summary, err := p.Mail.SetMail(r.Context(), req.Mail, req.Password, senderAddress(req.From))
 	if err != nil {
-		invalid(w, err.Error())
+		p.problemOr(w, "setting up email", err)
 		return
 	}
 	m, hasPassword, inFile := p.Mail.Mail()
 	writeJSON(w, http.StatusOK, map[string]any{"summary": summary, "mail": mailJSON{Mail: m, HasPassword: hasPassword, InFile: inFile}})
+}
+
+// problemOr answers a Problem as it says, any other failure as a logged
+// 500: Go's text for an internal one isn't shown.
+func (p *Panel) problemOr(w http.ResponseWriter, what string, err error) {
+	var plain Problem
+	if errors.As(err, &plain) {
+		invalid(w, string(plain))
+		return
+	}
+	p.fail(w, what, err)
 }

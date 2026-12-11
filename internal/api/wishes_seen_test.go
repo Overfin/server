@@ -109,7 +109,7 @@ func TestWishesAProfileCantSeeWait(t *testing.T) {
 	}
 	w := all[0]
 	// Limited to a library: a title no library has is hidden from it.
-	if err := st.SetProfileAccess(ctx, w.AccountID, w.ProfileID, []string{"lib"}, nil); err != nil {
+	if err := st.SetProfileLimits(ctx, w.AccountID, w.ProfileID, store.ProfileLimits{SetLibraries: true, Libraries: []string{"lib"}, SetTags: true, BlockedTags: nil}); err != nil {
 		t.Fatal(err)
 	}
 	if n := visible(); n != 0 {
@@ -118,7 +118,7 @@ func TestWishesAProfileCantSeeWait(t *testing.T) {
 	if kept, _ := st.Wishes(ctx, w.ProfileID); len(kept) != 1 {
 		t.Errorf("the wish itself went: %+v", kept)
 	}
-	if err := st.SetProfileAccess(ctx, w.AccountID, w.ProfileID, nil, nil); err != nil {
+	if err := st.SetProfileLimits(ctx, w.AccountID, w.ProfileID, store.ProfileLimits{SetLibraries: true, Libraries: nil, SetTags: true, BlockedTags: nil}); err != nil {
 		t.Fatal(err)
 	}
 	if n := visible(); n != 1 {

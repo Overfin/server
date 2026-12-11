@@ -40,9 +40,13 @@ type FFmpegMaker struct {
 	// Dir is the folder deliveries are written in, each in its own; its
 	// content is Overfin's alone (Clear empties it).
 	Dir string
-	// Path is a version's file, opened only within Libraries.
-	Path      func(ctx context.Context, itemID, sourceID string) (string, error)
+	// Path is a version's files, opened only within Libraries: one,
+	// or a stacked film's parts in order.
+	Path      func(ctx context.Context, itemID, sourceID string) ([]string, error)
 	Libraries func(ctx context.Context) (files.Libraries, error)
+	// PartLength is a stacked film's part's length (ms), by its file's
+	// fingerprint, as the copies keeper read it; ok false when it hasn't.
+	PartLength func(ctx context.Context, fingerprint string) (ms int64, ok bool, err error)
 	// Hardware is where pictures are converted now (the control panel's
 	// choice).
 	Hardware func(ctx context.Context) Hardware
@@ -105,9 +109,9 @@ type ffmpegDelivery struct {
 	dir     string
 	ext     string
 	ffmpeg  string
-	// file is the copy's file, open for the delivery's life: each run's
-	// input.
-	file   *files.File
+	// file is the copy's file (or files), open for the delivery's life:
+	// each run's input.
+	file   *input
 	hw     Hardware
 	tmpl   job
 	starts []float64
@@ -133,6 +137,12 @@ type ffmpegDelivery struct {
 	// gen counts the runs: a request waiting for its segment sees another
 	// request's restart by it.
 	gen int
+	// dying is the exit of the run last stopped, nil once it ended: no run
+	// starts before, as it would write into the same folder. switching
+	// counts the requests waiting for it to start their run, the lock let
+	// go: no run then isn't a failed one.
+	dying     <-chan struct{}
+	switching int
 }
 
 // Encoders are what ffmpeg makes on the hardware chosen now.
@@ -162,15 +172,25 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 		return nil, err
 	}
 	var starts []float64
+	// offset is a Matroska file's first keyframe time, when its times
+	// don't start at 0 (cut from a broadcast, say): its index's times are
+	// the file's own, while the player's and ffmpeg's -ss count from the
+	// file's start. Taken off, a restart at the keyframe of 14 s in a file
+	// starting at 10 s no longer began at 22 s.
+	var offset int64
 	if copied {
-		kf, err := m.keyframesOf(ctx, c.Fingerprint, file)
+		kf, err := m.keyframesOf(ctx, c.Fingerprint, file.File)
 		if err != nil {
 			file.Close()
 			return nil, err
 		}
+		if j.Demuxer == "matroska" && len(kf) > 0 && kf[0] > 0 {
+			offset = kf[0]
+			j.Offset = float64(offset) / 1000
+		}
 		for _, k := range kf {
-			if k < c.Facts.DurationMs {
-				starts = append(starts, float64(k)/1000)
+			if k-offset < c.Facts.DurationMs {
+				starts = append(starts, float64(k-offset)/1000)
 			}
 		}
 		if len(starts) == 0 {
@@ -219,7 +239,7 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 		d.audioFrom = func(ctx context.Context, from float64) bool {
 			ctx, cancel := context.WithTimeout(ctx, audioWait)
 			defer cancel()
-			ok, err := m.AudioFrom(ctx, file, file.Info.Size(), a.Index, from)
+			ok, err := m.AudioFrom(ctx, file, file.Info.Size(), a.Index, from+float64(offset)/1000) // the file's own times
 			return ok || err != nil
 		}
 	}
@@ -235,7 +255,7 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 	d.mu.Lock()
 	from, err := d.startFor(ctx, first)
 	if err == nil {
-		if err = d.run(from); err != nil {
+		if err = d.run(ctx, from); err != nil {
 			err = busy("maker-failed")
 		}
 	}
@@ -314,32 +334,83 @@ func (m *FFmpegMaker) keyframesOf(ctx context.Context, fingerprint string, file 
 	return kf, nil
 }
 
-func (m *FFmpegMaker) jobOf(ctx context.Context, o Order) (job, *files.File, error) {
+func (m *FFmpegMaker) jobOf(ctx context.Context, o Order) (job, *input, error) {
 	c := o.Copy
-	path, err := m.Path(ctx, c.ItemID, c.SourceID)
-	if err != nil {
+	paths, err := m.Path(ctx, c.ItemID, c.SourceID)
+	if err != nil || len(paths) == 0 {
 		return job{}, nil, unreachable("no-file")
 	}
 	libs, err := m.Libraries(ctx)
 	if err != nil {
 		return job{}, nil, err
 	}
-	f, err := libs.Open(path)
+	first, err := libs.Open(paths[0])
 	if err != nil {
 		return job{}, nil, unreachable("no-file")
 	}
-	if fp, err := files.Fingerprint(f); err != nil || fp != c.Fingerprint {
+	f := &input{File: first}
+	if fp, err := files.Fingerprint(first); err != nil || fp != c.Fingerprint {
 		f.Close()
 		return job{}, nil, unreachable("no-file")
 	}
 	head := make([]byte, describe.SniffSize)
-	n, _ := f.ReadAt(head, 0)
+	n, _ := first.ReadAt(head, 0)
 	demuxer := describe.Demuxer(describe.Sniff(head[:n]))
 	if demuxer == "" {
 		f.Close()
 		return job{}, nil, refused("not-made")
 	}
-	j := job{Demuxer: demuxer, Order: o, Video: c.Facts.Video}
+	if len(paths) > 1 {
+		// A stacked film: its parts read as one (input), converted only
+		// (Executor.Plan): copied, each part's keyframes and times are
+		// its own.
+		if o.Video != nil && o.Video.Copy || o.Audio != nil && o.Audio.Copy || startsWithID3(head[:n]) || m.PartLength == nil {
+			f.Close()
+			return job{}, nil, refused("not-made")
+		}
+		var lengths []int64
+		length := func(fp string) error {
+			ms, ok, err := m.PartLength(ctx, fp)
+			switch {
+			case err != nil:
+				return err
+			case !ok || ms <= 0:
+				return refused("not-read") // the copies keeper reads it first
+			}
+			lengths = append(lengths, ms)
+			return nil
+		}
+		if err := length(c.Fingerprint); err != nil {
+			f.Close()
+			return job{}, nil, err
+		}
+		for _, p := range paths[1:] {
+			part, err := libs.Open(p)
+			if err != nil {
+				f.Close()
+				return job{}, nil, unreachable("no-file")
+			}
+			f.more = append(f.more, part)
+			n, _ := part.ReadAt(head, 0)
+			if describe.Demuxer(describe.Sniff(head[:n])) != demuxer || startsWithID3(head[:n]) {
+				f.Close()
+				return job{}, nil, refused("not-made")
+			}
+			fp, err := files.Fingerprint(part)
+			if err == nil {
+				err = length(fp)
+			}
+			if err != nil {
+				f.Close()
+				return job{}, nil, err
+			}
+		}
+		if f.list, err = concatList(lengths); err != nil {
+			f.Close()
+			return job{}, nil, err
+		}
+	}
+	j := job{Demuxer: demuxer, Parts: len(paths), Order: o, Video: c.Facts.Video}
 	if o.Video != nil {
 		v, ok := c.Streams["v"]
 		if !ok {
@@ -387,7 +458,7 @@ func (m *FFmpegMaker) Try(ctx context.Context, c store.IndexedCopy, hw Hardware)
 	args = append(append(args[:len(args)-2:len(args)-2], "-t", strconv.Itoa(TestSeconds)), out...)
 	cmd := exec.CommandContext(ctx, m.FFmpeg, args...)
 	cmd.Dir = j.Dir
-	cmd.ExtraFiles = []*os.File{file.File}
+	cmd.ExtraFiles = file.descriptors()
 	var log strings.Builder
 	cmd.Stderr = &limitedWriter{w: &log, left: 64 << 10}
 	start := time.Now()
@@ -540,12 +611,30 @@ func (d *ffmpegDelivery) startFor(ctx context.Context, n int) (int, error) {
 	return d.audible, nil
 }
 
-// run starts ffmpeg at segment n, the run before stopped. d.mu is held.
-func (d *ffmpegDelivery) run(n int) error {
-	if d.stopped {
-		return ErrGone
+// run starts ffmpeg at segment n, the run before stopped and ended
+// (killWait at most, else busy). d.mu is held, and let go while the run
+// before ends: another request may start a run meanwhile, which is
+// stopped in turn (the latest asked wins; the other's request sees the
+// new run).
+func (d *ffmpegDelivery) run(ctx context.Context, n int) error {
+	for tries := 0; ; tries++ {
+		if d.stopped {
+			return ErrGone
+		}
+		if d.cmd == nil && d.dying == nil {
+			break
+		}
+		if tries == 3 {
+			return errors.New("delivery: runs started over one another")
+		}
+		d.kill()
+		d.switching++
+		err := d.waitDead(ctx)
+		d.switching--
+		if err != nil {
+			return err
+		}
 	}
-	d.kill()
 	j := d.tmpl
 	j.StartSegment = n
 	if n > 0 {
@@ -578,7 +667,7 @@ func (d *ffmpegDelivery) run(n int) error {
 	}
 	cmd := exec.Command(d.ffmpeg, args...)
 	cmd.Dir = d.dir
-	cmd.ExtraFiles = []*os.File{d.file.File}
+	cmd.ExtraFiles = d.file.descriptors()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -600,25 +689,44 @@ func (d *ffmpegDelivery) run(n int) error {
 	return nil
 }
 
-// kill stops the run, if any, and waits for it (killWait at most), d.mu
-// held all along: a request meanwhile can't start a run of its own, which
-// this one's caller would lose track of.
+// kill stops the run, if any, without waiting: dying is its end. d.mu is
+// held.
 func (d *ffmpegDelivery) kill() {
 	if d.cmd == nil {
 		return
 	}
-	cmd, exited := d.cmd, d.exited
-	d.cmd = nil
+	cmd := d.cmd
+	d.cmd, d.dying = nil, d.exited
 	if d.paused {
 		cmd.Process.Signal(syscall.SIGCONT)
 		d.paused = false
 	}
 	cmd.Process.Kill()
+}
+
+// waitDead waits for the run last stopped to end, killWait at most (a
+// read stuck on a stalled mount ends it later), d.mu let go meanwhile.
+// d.mu is held.
+func (d *ffmpegDelivery) waitDead(ctx context.Context) error {
+	dying := d.dying
+	if dying == nil {
+		return nil
+	}
+	d.mu.Unlock()
+	var err error
 	select {
-	case <-exited:
+	case <-dying:
+	case <-ctx.Done():
+		err = ctx.Err()
 	case <-time.After(killWait):
 		d.logger.Warn("delivery: a stopped ffmpeg hasn't ended yet (a stalled read?)", "delivery", d.id)
+		err = errors.New("delivery: the run before hasn't ended")
 	}
+	d.mu.Lock()
+	if err == nil && d.dying == dying {
+		d.dying = nil
+	}
+	return err
 }
 
 // segmentPath is segment n's file.
@@ -669,10 +777,11 @@ func (d *ffmpegDelivery) exitedWell() bool {
 	}
 }
 
-// failed says whether the run ended with an error. d.mu is held.
+// failed says whether the run ended with an error, or none runs nor is
+// about to. d.mu is held.
 func (d *ffmpegDelivery) failed() bool {
 	if d.cmd == nil {
-		return true
+		return d.switching == 0
 	}
 	select {
 	case <-d.exited:
@@ -724,7 +833,7 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 			// Unless the run makes the segment it would start at soon,
 			// and goes on to n (another request may have started it).
 			if !d.done[n] && (from < d.runStart || from > high+farAhead) {
-				if err := d.run(from); errors.Is(err, ErrGone) {
+				if err := d.run(ctx, from); errors.Is(err, ErrGone) || ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 					return nil, err
 				} else if err != nil {
 					return nil, busy("maker-failed")
@@ -837,6 +946,9 @@ func (m *FFmpegMaker) Stop(_ context.Context, id string) error {
 	d.mu.Lock()
 	d.stopped = true
 	d.kill()
+	// Its end waited for without the lock (the requests waiting see it
+	// stopped), so the folder goes once nothing writes into it.
+	d.waitDead(context.Background())
 	d.mu.Unlock()
 	d.file.Close()
 	return os.RemoveAll(d.dir)

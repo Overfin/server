@@ -80,30 +80,13 @@ func TestBuildAndFind(t *testing.T) {
 			t.Errorf("%s found: %+v", id, got)
 		}
 	}
-	// Season 1: (9.0×300 + 8.0×100) / 400; the episode without a rating
-	// doesn't count.
-	if s, ok := d.Season("tt0903747", 1); !ok || s != (Season{Rating: 8.75, Votes: 400, Episodes: 2}) {
-		t.Errorf("season 1: %+v %v", s, ok)
-	}
-	if s, ok := d.Season("tt0903747", 2); !ok || s != (Season{Rating: 8.5, Votes: 50, Episodes: 1}) {
-		t.Errorf("season 2: %+v %v", s, ok)
-	}
-	for _, k := range []struct {
-		series string
-		season int
-	}{{"tt0903747", 3}, {"tt0903747", 9}, {"tt0133093", 1}, {"tt0000001", 1}} {
-		if s, ok := d.Season(k.series, k.season); ok {
-			t.Errorf("%s season %d: %+v", k.series, k.season, s)
-		}
-	}
 	d.Close()
 	if _, ok := d.Title("tt0133093"); ok {
 		t.Error("found after Close")
 	}
 }
 
-// Many titles and seasons: lookups across blocks, a series' seasons never
-// split between two.
+// Many titles: lookups across blocks.
 func TestManyBlocks(t *testing.T) {
 	var b, e, r strings.Builder
 	b.WriteString("tconst\ttitleType\tisAdult\tstartYear\tendYear\truntimeMinutes\n")
@@ -133,14 +116,6 @@ func TestManyBlocks(t *testing.T) {
 		series := fmt.Sprintf("tt%07d", 1000000+s)
 		if got, ok := d.Title(series); !ok || got.Kind != Series {
 			t.Errorf("%s: %+v %v", series, got, ok)
-		}
-		for season := 1; season <= 3; season++ {
-			// Episodes rated season+1 (10 votes) and season+2 (20).
-			want := Season{Rating: (float64(season+1)*10 + float64(season+2)*20) / 30, Votes: 30, Episodes: 2}
-			got, ok := d.Season(series, season)
-			if !ok || got.Votes != want.Votes || got.Episodes != 2 || got.Rating < want.Rating-0.01 || got.Rating > want.Rating+0.01 {
-				t.Errorf("%s season %d: %+v %v", series, season, got, ok)
-			}
 		}
 	}
 	last := fmt.Sprintf("tt%07d", ep-1)
@@ -211,9 +186,7 @@ func TestRealDatasets(t *testing.T) {
 	defer d.Close()
 	m, ok := d.Title("tt0133093")
 	t.Logf("The Matrix: %+v %v", m, ok)
-	s, ok := d.Season("tt0903747", 5)
-	t.Logf("Breaking Bad season 5: %+v %v", s, ok)
-	if m.Kind != Movie || m.Start != 1999 || m.Votes < 1000000 || !ok || s.Episodes < 10 {
+	if m.Kind != Movie || m.Start != 1999 || m.Votes < 1000000 || !ok {
 		t.Error("not what IMDb says")
 	}
 }

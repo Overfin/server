@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,6 +44,7 @@ import (
 	"github.com/overfin/server/internal/provision"
 	"github.com/overfin/server/internal/ratings"
 	"github.com/overfin/server/internal/routes"
+	"github.com/overfin/server/internal/seal"
 	"github.com/overfin/server/internal/server"
 	"github.com/overfin/server/internal/site"
 	"github.com/overfin/server/internal/store"
@@ -53,6 +56,9 @@ import (
 // database, the keys, the image cache and the
 // playbacks in progress.
 type shared struct {
+	// bg counts the run's background work (background): shutdown waits
+	// for it before the databases close.
+	bg     sync.WaitGroup
 	logger *slog.Logger
 	db     *store.Store
 	// moduleDBs are the modules' own databases, by module name.
@@ -103,9 +109,6 @@ type shared struct {
 	// searches limits searches per account, across reloads.
 	searches *api.AccountLimiter
 	lookups  *api.AccountLimiter
-	// directory is the identity provider's connector, when configured:
-	// who the people behind accounts are, kept briefly in memory.
-	directory *connector.Cache
 	// mail is the SMTP server emails go through, nil for none: the
 	// configuration file's (mailInFile), or the control panel's.
 	mail       atomic.Pointer[mail.Sender]
@@ -131,6 +134,31 @@ func senderFor(m config.Mail, password string, db *store.Store) *mail.Sender {
 			}
 			return ""
 		}}
+}
+
+// background runs f, the run's background work, counted in sh.bg.
+func (sh *shared) background(f func()) {
+	sh.bg.Add(1)
+	go func() {
+		defer sh.bg.Done()
+		f()
+	}()
+}
+
+// waitBackground waits for the background work, its context ended, to
+// end: at most limit, false if some didn't.
+func (sh *shared) waitBackground(limit time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		sh.bg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(limit):
+		return false
+	}
 }
 
 func newProvisioner(cfg *config.Config, sh *shared) *provision.Provisioner {
@@ -253,7 +281,7 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	for _, m := range modules {
 		info := m.Info()
 		mounts = append(mounts, api.Mount{Module: m, Library: lib, DB: sh.moduleDBs[info.Name], Logger: logger, Admin: b.admin,
-			Settings: cfg.Modules[info.Name], SiteURL: siteURL(cfg), SignUp: signUp(cfg)})
+			Settings: cfg.Modules[info.Name], SiteURL: siteURL(cfg), SignUps: signUps(cfg, sh.keys)})
 		b.tabs = append(b.tabs, admin.Tab{Name: info.Name, Description: info.Description, UI: info.AdminUI})
 	}
 	for i := range mounts {
@@ -270,11 +298,11 @@ func build(cfg *config.Config, sh *shared) (*built, error) {
 	}
 	sets := []routes.Set{
 		api.Account{Sessions: sessions, Provisioner: prov, Logger: logger, Mounts: mounts,
-			Images: sh.images, PINs: checker,
+			PINs: checker,
 			// With Overfin's own sign-in, newcomers name their profile first.
 			AskFirst: managed != nil, EndPlaybacks: pb.EndWhere},
 		api.Profiles{Sessions: sessions, Provisioner: prov, Store: db,
-			PINs: checker, Images: sh.images, LogoutURL: cfg.Identity.LogoutURL, Logger: logger,
+			PINs: checker, LogoutURL: cfg.Identity.LogoutURL, Logger: logger,
 			EndPlaybacks: pb.EndWhere},
 		api.Branding{Store: db},
 		api.Info{Store: db, Mounts: mounts},
@@ -418,6 +446,9 @@ type gateway struct {
 	gpuTest atomic.Pointer[admin.GPUTest]
 	cfg     *config.Config
 	current atomic.Pointer[built]
+	// stopPocketID stops the start's setting up of Pocket ID, if it's
+	// still trying, once a reload gave Pocket ID newer values (under mu).
+	stopPocketID context.CancelFunc
 }
 
 func newGateway(path string, cfg *config.Config, sh *shared) (*gateway, error) {
@@ -487,7 +518,7 @@ func (g *gateway) SendInvitation(ctx context.Context, to, link string) error {
 		return err
 	}
 	if err := s.SendMessage(ctx, to, msg); err != nil {
-		return admin.Problem("It didn't go through: " + mail.Detail(err))
+		return admin.Problem("It didn't go through: " + mail.Reason(err))
 	}
 	return nil
 }
@@ -500,11 +531,11 @@ func (g *gateway) CanSendMail() bool { return g.sh.mail.Load() != nil }
 func (g *gateway) SendPairingCode(ctx context.Context, to, code, group string, expires time.Time) error {
 	s := g.sh.mail.Load()
 	if s == nil {
-		return problem("Email is off: set it up first.")
+		return admin.Problem("Email is off: set it up first.")
 	}
 	// Only pairing codes go out this way.
 	if !strings.HasPrefix(code, "msfp-pair-0.") || len(code) > 1200 {
-		return problem("That isn't a pairing code.")
+		return admin.Problem("That isn't a pairing code.")
 	}
 	_, lang, _, _ := g.sh.db.Languages(ctx)
 	msg, err := g.sh.emails.Write(ctx, "code", lang, emails.Vars{Code: code, Group: group, Date: expires})
@@ -512,7 +543,7 @@ func (g *gateway) SendPairingCode(ctx context.Context, to, code, group string, e
 		return err
 	}
 	if err := s.SendMessage(ctx, to, msg); err != nil {
-		return problemf("It didn't go through: %s", mail.Detail(err))
+		return admin.Problem("It didn't go through: " + mail.Reason(err))
 	}
 	return nil
 }
@@ -580,8 +611,28 @@ func (g *gateway) Tabs() []admin.Tab {
 	return g.current.Load().tabs
 }
 
+// pocketIDChanged says whether Pocket ID must be given Overfin's client and
+// groups again for cfg: what it was given (setUpPocketID) changed.
+func pocketIDChanged(old, cfg *config.Config) bool {
+	return cfg.Connector.Kind == "pocketid" && cfg.OIDC.Enabled() && (old.OIDC.ClientID != cfg.OIDC.ClientID ||
+		old.Secrets.OIDCClientSecret != cfg.Secrets.OIDCClientSecret || old.OIDC.RedirectURL != cfg.OIDC.RedirectURL ||
+		old.Identity.RequiredGroup != cfg.Identity.RequiredGroup)
+}
+
+// pocketIDAgain gives Pocket ID Overfin's client and groups at a reload;
+// tests change it.
+var pocketIDAgain = func(ctx context.Context, cfg *config.Config) error {
+	p, client, groups := pocketIDSetup(cfg)
+	return p.Setup(ctx, client, groups)
+}
+
+// pocketIDTimeout bounds setting Pocket ID up again at a reload.
+const pocketIDTimeout = 30 * time.Second
+
 // reload reads the configuration again and, if it's valid and needs no
 // restart, switches to it. Otherwise nothing changes and the error says why.
+// A change Pocket ID must know of is given to it first: Pocket ID refusing
+// it refuses the reload.
 func (g *gateway) reload(getenv func(string) string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -598,6 +649,18 @@ func (g *gateway) reload(getenv func(string) string) error {
 	b, err := build(cfg, g.sh)
 	if err != nil {
 		return err
+	}
+	if pocketIDChanged(g.cfg, cfg) {
+		// Under the lock, as all of a reload: a rare change, made by hand.
+		ctx, cancel := context.WithTimeout(context.Background(), pocketIDTimeout)
+		defer cancel()
+		if err := pocketIDAgain(ctx, cfg); err != nil {
+			return fmt.Errorf("the new client or groups couldn't be given to Pocket ID: %w", err)
+		}
+		if g.stopPocketID != nil {
+			g.stopPocketID()
+		}
+		g.sh.logger.Info("Pocket ID is set up for Overfin again", "client", cfg.OIDC.ClientID)
 	}
 	b.apply()
 	g.current.Store(b)
@@ -872,11 +935,20 @@ func (g *gateway) TMDBToken() (set, inEnv bool) {
 // SetTMDBToken tests and saves the operator's TMDB token, and uses it at once;
 // "" removes it, and TMDB's data with it, as TMDB's terms ask. Errors say what's wrong in plain words.
 func (g *gateway) SetTMDBToken(ctx context.Context, token string) (string, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.cfg.Secrets.TMDBToken != "" {
-		return "", admin.Problem("TMDB's token is set in Overfin's environment (OVERFIN_TMDB_TOKEN): change it there.")
+	inEnv := func() error {
+		if g.cfg.Secrets.TMDBToken != "" {
+			return admin.Problem("TMDB's token is set in Overfin's environment (OVERFIN_TMDB_TOKEN): change it there.")
+		}
+		return nil
 	}
+	g.mu.Lock()
+	err := inEnv()
+	g.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	// Asked of TMDB without the lock: that can take seconds, and keepers
+	// and the panel wait for the lock meanwhile.
 	token = strings.TrimSpace(token)
 	var client *tmdb.Client
 	if token != "" {
@@ -885,6 +957,12 @@ func (g *gateway) SetTMDBToken(ctx context.Context, token string) (string, error
 			return "", forPage(err)
 		}
 		client = c
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	// Again: a reload may have brought the environment's meanwhile.
+	if err := inEnv(); err != nil {
+		return "", err
 	}
 	old := g.sh.tmdb
 	g.sh.tmdb = client
@@ -980,14 +1058,6 @@ func restartOnly(old, new *config.Config) []string {
 	if old.Connector != new.Connector || old.Secrets.ConnectorToken != new.Secrets.ConnectorToken {
 		changed = append(changed, "connector")
 	}
-	// Pocket ID is given Overfin's client and groups once, at start
-	// (setUpPocketID): changed on a reload, Overfin would use what Pocket ID
-	// doesn't have.
-	if new.Connector.Kind == "pocketid" && (old.OIDC.ClientID != new.OIDC.ClientID ||
-		old.Secrets.OIDCClientSecret != new.Secrets.OIDCClientSecret || old.OIDC.RedirectURL != new.OIDC.RedirectURL ||
-		old.Identity.RequiredGroup != new.Identity.RequiredGroup) {
-		changed = append(changed, "oidc.client_id, OVERFIN_OIDC_CLIENT_SECRET, oidc.redirect_url, identity.required_group (with Pocket ID)")
-	}
 	if !bytes.Equal(old.Secrets.Key, new.Secrets.Key) {
 		changed = append(changed, "OVERFIN_SECRET_KEY")
 	}
@@ -1022,11 +1092,15 @@ func restartOnly(old, new *config.Config) []string {
 	return changed
 }
 
-// signUp makes invitations' sign-up links at Pocket ID, whose accounts join
-// the group the site requires; nil with other providers.
-func signUp(cfg *config.Config) func(ctx context.Context, previous string, uses int, until time.Time) (string, string, error) {
+// signUps makes invitations' sign-up links at Pocket ID, whose accounts
+// join the group the site requires; nil with other providers.
+func signUps(cfg *config.Config, k *keys.Keys) api.SignUps {
 	cn := cfg.Connector
 	if cn.Kind != "pocketid" || !cfg.OIDC.Enabled() {
+		return nil
+	}
+	box, err := seal.New(k.TokenEncryption)
+	if err != nil {
 		return nil
 	}
 	p := &connector.PocketID{BaseURL: cn.URL, Key: cfg.Secrets.ConnectorToken, HTTP: oidc.NewClient(cn.Dial)}
@@ -1034,28 +1108,147 @@ func signUp(cfg *config.Config) func(ctx context.Context, previous string, uses 
 	if g := cfg.Identity.RequiredGroup; g != "" {
 		groups = append(groups, g)
 	}
-	// Pocket ID's issuer is its public address, where people go.
-	link := func(t connector.SignupToken) string {
-		return strings.TrimSuffix(cfg.OIDC.Issuer, "/") + "/st/" + url.PathEscape(t.Token)
+	return &pocketSignUps{p: p, box: box, groups: groups, issuer: strings.TrimSuffix(cfg.OIDC.Issuer, "/")}
+}
+
+// pocketSignUps are invitations' sign-up tokens at Pocket ID. Pocket ID 3
+// keeps only a token's hash, so the link's ID given to the invitation
+// holds the token itself, sealed with this server's key, and the sign-ups
+// the invitation allows after this token's ("any" for no limit): "s2.
+// <left>.<its ID>.<the token, sealed>". Pocket ID takes 100 uses a token
+// at most: one spent with sign-ups left is followed by a new one, so the
+// uses are counted across tokens and the invitation's limit is kept.
+// "s1.<its ID>.<sealed>" is from before the count (its token had all the
+// uses an invitation with a limit gave), and a bare ID from before that,
+// its token read back from Pocket ID, as Pocket ID 2 lists them.
+type pocketSignUps struct {
+	p      *connector.PocketID
+	box    *seal.Box
+	groups []string
+	issuer string
+}
+
+// pocketUses is the most uses Pocket ID gives a sign-up token.
+const pocketUses = 100
+
+// anyLeft is no limit on sign-ups, in a link's ID.
+const anyLeft = -1
+
+// signUpContext binds a sealed token to its ID.
+func signUpContext(id string) string { return "pocket id sign-up token " + id }
+
+// keyed is the link's ID for a token, with the sign-ups left after it.
+func (s *pocketSignUps) keyed(t connector.SignupToken, left int) string {
+	n := "any"
+	if left != anyLeft {
+		n = strconv.Itoa(left)
 	}
-	return func(ctx context.Context, previous string, uses int, until time.Time) (string, string, error) {
-		if previous != "" {
-			t, err := p.FindSignupToken(ctx, previous)
-			switch {
-			case err == nil && t.UsedUp:
-				return "", t.ID, nil
-			case err == nil:
-				return link(t), t.ID, nil
-			case !errors.Is(err, connector.ErrNotFound):
-				return "", "", err
+	return "s2." + n + "." + t.ID + "." + base64.RawURLEncoding.EncodeToString(s.box.Seal([]byte(t.Token), signUpContext(t.ID)))
+}
+
+// unkeyed is a link's ID's token ID, token ("" when it doesn't hold it),
+// and the sign-ups left after it (known false for an ID from before the
+// count).
+func (s *pocketSignUps) unkeyed(key string) (id, token string, left int, known bool) {
+	rest, ok := strings.CutPrefix(key, "s2.")
+	if ok {
+		var n string
+		n, rest, _ = strings.Cut(rest, ".")
+		if n == "any" {
+			left, known = anyLeft, true
+		} else if v, err := strconv.Atoi(n); err == nil && v >= 0 {
+			left, known = v, true
+		}
+	} else if rest, ok = strings.CutPrefix(key, "s1."); !ok {
+		return key, "", 0, false
+	}
+	id, sealed, _ := strings.Cut(rest, ".")
+	b, err := base64.RawURLEncoding.DecodeString(sealed)
+	if err != nil {
+		return id, "", left, known
+	}
+	plain, err := s.box.Open(b, signUpContext(id))
+	if err != nil {
+		return id, "", left, known
+	}
+	return id, string(plain), left, known
+}
+
+// link is where people use a token: Pocket ID's issuer is its public
+// address.
+func (s *pocketSignUps) link(token string) string { return s.issuer + "/st/" + url.PathEscape(token) }
+
+// Link gives the previous token's link while it works; once spent, a new
+// token's for the sign-ups left (none left: no link), and once expired, a
+// new token's for the invitation's uses left (0: no limit). One whose
+// token can't be told any more is deleted for the new one.
+func (s *pocketSignUps) Link(ctx context.Context, previous string, uses int, until time.Time) (string, string, error) {
+	if uses == 0 {
+		uses = anyLeft
+	}
+	if previous != "" {
+		id, token, left, known := s.unkeyed(previous)
+		if !known {
+			// From before the count: its token had all of a limited
+			// invitation's uses.
+			left = 0
+			if uses == anyLeft {
+				left = anyLeft
 			}
 		}
-		t, err := p.NewSignupToken(ctx, uses, time.Until(until), groups)
-		if err != nil {
+		t, err := s.p.FindSignupToken(ctx, id)
+		switch {
+		case err == nil && t.UsedUp && left == 0:
+			return "", previous, nil
+		case err == nil && t.UsedUp:
+			// Spent, with sign-ups left: deleted (the invitation's
+			// deletion drops only its current token), and a new token for
+			// those, within what Overfin still allows.
+			if err := s.p.DeleteSignupToken(ctx, id); err != nil {
+				return "", "", err
+			}
+			if uses != anyLeft && (left == anyLeft || uses < left) {
+				left = uses
+			}
+			return s.newToken(ctx, left, until)
+		case err == nil && token != "":
+			return s.link(token), previous, nil
+		case err == nil && t.Token != "":
+			// An ID from before, Pocket ID 2 listing its token: kept now.
+			return s.link(t.Token), s.keyed(t, left), nil
+		case err == nil:
+			if err := s.p.DeleteSignupToken(ctx, id); err != nil {
+				return "", "", err
+			}
+		case !errors.Is(err, connector.ErrNotFound):
 			return "", "", err
 		}
-		return link(t), t.ID, nil
 	}
+	return s.newToken(ctx, uses, until)
+}
+
+// newToken makes a token for uses sign-ups (anyLeft: no limit), 100 at
+// most, its link's ID carrying the rest.
+func (s *pocketSignUps) newToken(ctx context.Context, uses int, until time.Time) (string, string, error) {
+	take, left := pocketUses, anyLeft
+	if uses != anyLeft {
+		take = min(uses, pocketUses)
+		left = uses - take
+	}
+	t, err := s.p.NewSignupToken(ctx, take, time.Until(until), s.groups)
+	if err != nil {
+		return "", "", err
+	}
+	return s.link(t.Token), s.keyed(t, left), nil
+}
+
+// Drop deletes a token: its invitation was deleted or used up.
+func (s *pocketSignUps) Drop(ctx context.Context, key string) error {
+	id, _, _, _ := s.unkeyed(key)
+	if id == "" {
+		return nil
+	}
+	return s.p.DeleteSignupToken(ctx, id)
 }
 
 // Mail is the SMTP server's settings in effect, whether it has a password,
@@ -1092,11 +1285,11 @@ func (g *gateway) MailTemplates() ([]admin.MailTemplate, string) {
 // language, with a made-up code.
 func (g *gateway) SendSample(ctx context.Context, name, to string) error {
 	if !slices.Contains(emails.Names, name) {
-		return problem("There's no such email.")
+		return admin.Problem("There's no such email.")
 	}
 	s := g.sh.mail.Load()
 	if s == nil {
-		return problem("Email is off: set it up first.")
+		return admin.Problem("Email is off: set it up first.")
 	}
 	_, lang, _, _ := g.sh.db.Languages(ctx)
 	// A link that leads where the real one would, but works for nobody.
@@ -1116,7 +1309,7 @@ func (g *gateway) SendSample(ctx context.Context, name, to string) error {
 		return err
 	}
 	if err := s.SendMessage(ctx, to, msg); err != nil {
-		return problemf("It didn't go through: %s", mail.Detail(err))
+		return admin.Problem("It didn't go through: " + mail.Reason(err))
 	}
 	return nil
 }
@@ -1130,7 +1323,7 @@ func (g *gateway) SetMail(ctx context.Context, m config.Mail, password, testTo s
 	inFile := g.sh.mailInFile
 	g.mu.Unlock()
 	if inFile {
-		return "", problem("Email is set in Overfin's configuration file: change it there.")
+		return "", admin.Problem("Email is set in Overfin's configuration file: change it there.")
 	}
 	m.Host, m.From, m.Username = strings.TrimSpace(m.Host), strings.TrimSpace(m.From), strings.TrimSpace(m.Username)
 	if m.Host == "" {
@@ -1149,7 +1342,7 @@ func (g *gateway) SetMail(ctx context.Context, m config.Mail, password, testTo s
 		password = old.Password
 	}
 	if m.Username != "" && password == "" {
-		return "", problem("With a username, the SMTP server's password is needed too.")
+		return "", admin.Problem("With a username, the SMTP server's password is needed too.")
 	}
 	s := senderFor(m, password, g.sh.db)
 	_, lang, _, _ := g.sh.db.Languages(ctx)
@@ -1158,7 +1351,7 @@ func (g *gateway) SetMail(ctx context.Context, m config.Mail, password, testTo s
 		return "", err
 	}
 	if err := s.SendMessage(ctx, testTo, msg); err != nil {
-		return "", problemf("A test email to %s didn't go through, so nothing changed: %s", testTo, mail.Detail(err))
+		return "", admin.Problem("A test email to " + testTo + " didn't go through, so nothing changed: " + mail.Reason(err))
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {

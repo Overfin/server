@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"maps"
 	"path"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -442,22 +443,53 @@ func (b *Builder) title(ctx context.Context, library string, w *work, used map[s
 	if len(w.files) == 0 {
 		return nil
 	}
-	entries := make([]analyse.Entry, 0, len(w.files))
-	byRel := map[string]walk.File{}
+	// The folder's files read together, unless two of the library's
+	// folders hold the same path in it: then each folder's apart, so both
+	// files are kept (as two titles) and a subtitle stays with its own
+	// folder's video.
+	groups := [][]walk.File{w.files}
+	seen := map[string]bool{}
 	for _, f := range w.files {
-		entries = append(entries, analyse.Entry{Path: f.Rel, Size: f.Size})
-		byRel[f.Rel] = f
-	}
-	res := analyse.Analyse(entries)
-	for _, t := range res.Titles {
-		if len(t.Videos) == 0 {
-			continue
+		if seen[f.Rel] {
+			groups = byRoot(w.files)
+			break
 		}
-		if err := b.analysed(ctx, library, w, t, byRel, used); err != nil {
-			return err
+		seen[f.Rel] = true
+	}
+	for _, files := range groups {
+		entries := make([]analyse.Entry, 0, len(files))
+		byRel := map[string]walk.File{}
+		for _, f := range files {
+			entries = append(entries, analyse.Entry{Path: f.Rel, Size: f.Size})
+			byRel[f.Rel] = f
+		}
+		res := analyse.Analyse(entries)
+		for _, t := range res.Titles {
+			if len(t.Videos) == 0 {
+				continue
+			}
+			if err := b.analysed(ctx, library, w, t, byRel, used); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// byRoot are files by their library folder, in the order first met.
+func byRoot(files []walk.File) [][]walk.File {
+	var out [][]walk.File
+	at := map[string]int{}
+	for _, f := range files {
+		i, ok := at[f.Root]
+		if !ok {
+			i = len(out)
+			at[f.Root] = i
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], f)
+	}
+	return out
 }
 
 // seed is what the index already says of a file: its item and version,
@@ -550,12 +582,22 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 			}
 		}
 	}
+	// A departed item can be this title only when the new files' name
+	// agrees with one of its names: a new film beside an upgraded one
+	// would otherwise be matched as it, and take its item.
+	fits := b.fits(ctx, w, t, q.Name, kind, hintOf)
+	var departedFit []string
+	for _, id := range departed {
+		if fits(id) {
+			departedFit = append(departedFit, id)
+		}
+	}
 	if q.TMDB == 0 {
 		// The departed items' title, only when they all had that one: two
 		// films of a collection folder both upgraded would otherwise both
 		// take the first one's.
 		one := 0
-		for i, id := range departed {
+		for i, id := range departedFit {
 			if n := hintOf(id); i == 0 || n == one {
 				one = n
 			} else {
@@ -593,7 +635,7 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 		}
 	}()
 	if t.Kind != analyse.Show {
-		return b.film(library, w, t, byRel, known, used, tmdbID, now)
+		return b.film(library, w, t, byRel, known, used, tmdbID, fits, now)
 	}
 	var places map[string]match.Place
 	if r.Best != nil && r.Best.Kind == rtmdb.TV {
@@ -610,10 +652,83 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 	return b.series(ctx, library, w, t, byRel, known, used, tmdbID, places, now)
 }
 
+// fits says whether a departed item may be title t, named name: when
+// that name, or one its files' names say (a lone file in a collection
+// folder is named after the folder), agrees with one of the item's names
+// (its old files', or its TMDB title's, original and other names
+// included); or when neither names anything.
+func (b *Builder) fits(ctx context.Context, w *work, t *analyse.Title, name string, kind rtmdb.Kind,
+	hintOf func(id string) int) func(id string) bool {
+	fileName := func(p string) string {
+		base := path.Base(filepath.ToSlash(p))
+		n, _, _ := analyse.ParseName(strings.TrimSuffix(base, path.Ext(base)))
+		return n
+	}
+	var keys []string
+	for _, n := range append([]string{name}, mapped(t.Videos, func(v *analyse.Video) string { return fileName(v.Path) })...) {
+		if k := analyse.Key(n); k != "" && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	agrees := func(other string) bool {
+		k := analyse.Key(other)
+		for _, key := range keys {
+			if k == "" {
+				return false
+			}
+			a, b := key, k
+			if len(a) > len(b) {
+				a, b = b, a
+			}
+			if a == b || strings.HasPrefix(b, a+" ") {
+				return true
+			}
+		}
+		return false
+	}
+	said := map[string]bool{}
+	return func(id string) bool {
+		if len(keys) == 0 {
+			return true
+		}
+		if ok, done := said[id]; done {
+			return ok
+		}
+		ok := false
+		for _, o := range w.old {
+			if o.ItemID != id {
+				continue
+			}
+			if agrees(fileName(o.Path)) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			if n := hintOf(id); n > 0 {
+				if t, found, err := b.DB.MatchTitleOf(ctx, kindName(kind), strconv.Itoa(n)); err == nil && found {
+					ok = slices.ContainsFunc(append([]string{t.Name, t.OriginalName}, t.Names...), agrees)
+				}
+			}
+		}
+		said[id] = ok
+		return ok
+	}
+}
+
+// mapped is f of each of xs.
+func mapped[X, Y any](xs []X, f func(X) Y) []Y {
+	out := make([]Y, 0, len(xs))
+	for _, x := range xs {
+		out = append(out, f(x))
+	}
+	return out
+}
+
 // film indexes a film: one item, each version a file (a film in parts, its
 // first part's version).
 func (b *Builder) film(library string, w *work, t *analyse.Title, byRel map[string]walk.File,
-	known map[string]store.IndexedItem, used map[string]bool, tmdbID string, now time.Time) error {
+	known map[string]store.IndexedItem, used map[string]bool, tmdbID string, fits func(id string) bool, now time.Time) error {
 	item, added := "", now
 	for _, v := range t.Videos {
 		if s, ok := b.seedOf(w, byRel[v.Path], known); ok && !used[s.item] {
@@ -634,7 +749,7 @@ func (b *Builder) film(library string, w *work, t *analyse.Title, byRel map[stri
 		stays := w.staying()
 		one, oneAdded, many := "", time.Time{}, false
 		for _, o := range w.old {
-			if it, ok := known[o.ItemID]; ok && it.Kind == "movie" && !stays[o.ItemID] && o.ItemID != one {
+			if it, ok := known[o.ItemID]; ok && it.Kind == "movie" && !stays[o.ItemID] && o.ItemID != one && fits(o.ItemID) {
 				many = one != ""
 				one, oneAdded = o.ItemID, o.AddedAt
 			}
@@ -784,10 +899,12 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 	w.items = append(w.items, store.CatalogItem{ID: seriesID, Kind: "series", Name: name, SortName: store.SortName(name), Year: t.Year,
 		TMDB: tmdbID, LibraryID: library, AddedAt: added, FolderName: t.Folder})
 
-	// Episodes, by where reelid placed each file (else its numbers).
-	eps := map[[2]int]*episode{}
+	// Episodes, by where reelid placed each file (else its numbers), and
+	// the range it holds: "E01E02" beside "E01" is an episode of its own,
+	// not a version of E01.
+	eps := map[[3]int]*episode{}
 	numberless := map[[2]string]int{}
-	var order [][2]int
+	var order [][3]int
 	for _, v := range t.Videos {
 		season, numbers, ids := v.Season, v.Episodes, []int(nil)
 		if p, ok := places[v.Path]; ok && len(p.Episodes) > 0 {
@@ -810,19 +927,12 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 				end = last
 			}
 		}
-		k := [2]int{season, first}
+		k := [3]int{season, first, end}
 		if first == 0 {
 			// No number: one episode per name (its versions together), not
 			// every numberless file of the season in one. Keys below -1, which no stored episode has (-1 is
 			// "none").
-			name := v.Name
-			if name == "" {
-				// reelid names an episode only after its numbers: the file's
-				// name then, its version label aside ("Bloopers 1080p").
-				base := path.Base(v.Path)
-				name = strings.Replace(strings.TrimSuffix(base, path.Ext(base)), v.Version, "", 1)
-			}
-			nk := [2]string{strconv.Itoa(season), analyse.Key(name)}
+			nk := [2]string{strconv.Itoa(season), analyse.Key(numberlessName(v))}
 			n, ok := numberless[nk]
 			if !ok {
 				n = -2 - len(numberless)
@@ -862,7 +972,7 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 		}
 	}
 	for s, id := range seasons {
-		if !slices.ContainsFunc(order, func(k [2]int) bool { return k[0] == s }) {
+		if !slices.ContainsFunc(order, func(k [3]int) bool { return k[0] == s }) {
 			continue
 		}
 		used[id] = true
@@ -895,8 +1005,13 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 				}
 			}
 		}
+		if item == "" && k[1] < -1 {
+			// A numberless episode is placed by no number: its file upgraded
+			// (all its files gone) keeps its item by name.
+			item = departedByName(w, known, seriesID, e.season, numberlessName(e.videos[0]), used)
+		}
 		if item == "" {
-			if id, ok := byPlace[k]; ok && !used[id] {
+			if id, ok := byPlace[[2]int{k[0], k[1]}]; ok && !used[id] {
 				item = id
 			} else {
 				item = newID()
@@ -922,6 +1037,56 @@ func (b *Builder) series(ctx context.Context, library string, w *work, t *analys
 		b.versions(w, item, e.videos, byRel, known, eadded)
 	}
 	return nil
+}
+
+// numberlessName is a numberless episode's name: reelid names an episode
+// only after its numbers, so the file's name then, its version label
+// aside ("Bloopers 1080p").
+func numberlessName(v *analyse.Video) string {
+	if v.Name != "" {
+		return v.Name
+	}
+	base := path.Base(v.Path)
+	return strings.Replace(strings.TrimSuffix(base, path.Ext(base)), v.Version, "", 1)
+}
+
+// departedByName is the departed numberless episode of seriesID's season
+// whose old file's name agrees with name (the shorter of the two names
+// beginning the longer: the old one's version label isn't known), when
+// one does, or one alone does exactly; "" otherwise.
+func departedByName(w *work, known map[string]store.IndexedItem, seriesID string, season int, name string, used map[string]bool) string {
+	key := analyse.Key(name)
+	if key == "" {
+		return ""
+	}
+	stays := w.staying()
+	var exact, near []string
+	for _, o := range w.old {
+		it, ok := known[o.ItemID]
+		if !ok || it.Kind != "episode" || it.SeriesID != seriesID || it.Season != season || it.Episode >= 0 ||
+			stays[o.ItemID] || used[o.ItemID] {
+			continue
+		}
+		base := path.Base(filepath.ToSlash(o.Path))
+		old := analyse.Key(strings.TrimSuffix(base, path.Ext(base)))
+		switch {
+		case old == key:
+			if !slices.Contains(exact, o.ItemID) {
+				exact = append(exact, o.ItemID)
+			}
+		case strings.HasPrefix(old, key+" ") || strings.HasPrefix(key, old+" "):
+			if !slices.Contains(near, o.ItemID) {
+				near = append(near, o.ItemID)
+			}
+		}
+	}
+	switch {
+	case len(exact) == 1:
+		return exact[0]
+	case len(exact) == 0 && len(near) == 1:
+		return near[0]
+	}
+	return ""
 }
 
 // Status says where the index stands, for the control panel.
@@ -989,8 +1154,8 @@ func kindName(k rtmdb.Kind) string {
 // moves finds the pass's new files that are files that left another place
 // (moved): those that left its folders in this pass, and those that left
 // in another lately (store.DepartedFiles), by fingerprint. A new file is
-// read for its fingerprint only when some file left: a first build reads
-// none. It returns the fingerprints found again, and the files that left
+// read for its fingerprint only when some file left, or a hand fix keeps
+// files: a first build reads none. It returns the fingerprints found again, and the files that left
 // and weren't, to wait for.
 func (b *Builder) moves(ctx context.Context, c walk.Change, works []*work) ([]string, []store.Departed, error) {
 	moved, fps := map[string]seed{}, map[string]string{}
@@ -1035,7 +1200,13 @@ func (b *Builder) moves(ctx context.Context, c walk.Change, works []*work) ([]st
 			left = append(left, d)
 		}
 	}
-	if len(pool) == 0 {
+	// A hand fix keeping files: new files are read too, so a fixed one
+	// back under a new item is written as fixed (store.FixesKeepFiles).
+	fixed, err := b.DB.FixesKeepFiles(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(pool) == 0 && !fixed {
 		return nil, nil, nil
 	}
 	libs := files.NewLibraries(c.Library.Folders)

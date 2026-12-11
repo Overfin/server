@@ -50,7 +50,9 @@ the wizard says how to get one; for now the site can't be used without
 it), a username and a password
 for the control panel, and your email and a password, for you, the site's
 first admin. The wizard and the control panel answer private addresses
-only (your LAN, a VPN). That check reads the address a connection comes
+only (your LAN, a VPN), opened by the machine's address, its name or
+localhost (over plain http, other names get "421": so that no web page
+can reach them by its own). That check reads the address a connection comes
 from, which Docker doesn't always keep (IPv6 through its userland proxy,
 rootless Docker: every connection then looks like a private one), so
 what keeps them off the internet is where their port is published: the

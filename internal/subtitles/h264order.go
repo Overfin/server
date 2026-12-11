@@ -27,6 +27,11 @@ func h264SPS(b []byte) []byte {
 			return b[8 : 8+n]
 		}
 	}
+	// A first length of 256 to 511 reads as a start code too: lengths that
+	// lead exactly to the end, each to a NAL unit, are lengths.
+	if sps, ok := lengthNALs(b); ok && bytes.HasPrefix(b, []byte{0, 0, 1}) {
+		return sps
+	}
 	// Annex B starts with a start code; a length of 1 holds one too.
 	if i := bytes.Index(b, []byte{0, 0, 1}); i >= 0 && i <= 1 && bytes.Count(b[:i], []byte{0}) == i {
 		for b = b[i+3:]; len(b) > 0; {
@@ -56,6 +61,26 @@ func h264SPS(b []byte) []byte {
 		b = b[4+n:]
 	}
 	return nil
+}
+
+// lengthNALs reads b as NAL units each after its length in 4 bytes: the
+// first SPS, and whether the lengths lead exactly to b's end, each to a
+// NAL unit (its forbidden bit clear).
+func lengthNALs(b []byte) (sps []byte, ok bool) {
+	for len(b) > 0 {
+		if len(b) < 5 {
+			return nil, false
+		}
+		n := int(binary.BigEndian.Uint32(b))
+		if n <= 0 || n > len(b)-4 || b[4]&0x80 != 0 {
+			return nil, false
+		}
+		if sps == nil && b[4]&0x1f == 7 {
+			sps = b[4 : 4+n]
+		}
+		b = b[4+n:]
+	}
+	return sps, true
 }
 
 // h264Reorders says whether an SPS (its NAL unit, header byte first) may

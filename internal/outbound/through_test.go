@@ -62,10 +62,7 @@ func TestThrough(t *testing.T) {
 	if _, err := DialContext(context.Background(), "tcp", "peer.example.org:443"); err == nil || err.Error() != "through the gateway" {
 		t.Errorf("dial: %v", err)
 	}
-	if _, err := Transport().DialContext(context.Background(), "tcp", "other.example.org:443"); err == nil {
-		t.Error("the transport went around it")
-	}
-	if strings.Join(asked, " ") != "peer.example.org:443 other.example.org:443" {
+	if strings.Join(asked, " ") != "peer.example.org:443" {
 		t.Errorf("asked %v", asked)
 	}
 }

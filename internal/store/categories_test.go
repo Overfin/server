@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -146,14 +147,32 @@ func TestCategories(t *testing.T) {
 			t.Errorf("after ordering: %d is %s", i, c.Names["en"])
 		}
 	}
+	// Left out by Series: deleting it would widen Series (rule 42), so
+	// it's refused, naming Series.
+	ex, ok := errors.AsType[*ExceptedError](s.DeleteCategory(ctx, anime.ID))
+	if !ok || len(ex.Categories) != 1 || ex.Categories[0].ID != series.ID {
+		t.Fatalf("deleting a category another leaves out: %v", ex)
+	}
+	if _, err := s.CategoryByID(ctx, anime.ID); err != nil {
+		t.Errorf("refused, yet deleted: %v", err)
+	}
+	if p, _ := s.Profile(ctx, acct.ID, kid.ID); !slices.Contains(p.Categories, anime.ID) {
+		t.Errorf("refused, yet out of the profile: %v", p.Categories)
+	}
+	series.Rules.Except = nil
+	if err := s.SaveCategory(ctx, series); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.DeleteCategory(ctx, anime.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := in(series); !slices.Equal(got, []string{id(2), id(3), id(4)}) {
-		t.Errorf("series once anime is gone: %v", got)
+	// One left out must exist when saved.
+	series.Rules.Except = []string{anime.ID}
+	if err := s.SaveCategory(ctx, series); !errors.Is(err, ErrExceptGone) {
+		t.Errorf("leaving out a deleted category: %v", err)
 	}
-	if s, _ := s.CategoryByID(ctx, series.ID); len(s.Rules.Except) != 0 {
-		t.Errorf("except kept: %v", s.Rules.Except)
+	if c, _ := s.CategoryByID(ctx, series.ID); len(c.Rules.Except) != 0 {
+		t.Errorf("except saved: %v", c.Rules.Except)
 	}
 	if _, err := s.CategoryByID(ctx, anime.ID); err != ErrNotFound {
 		t.Errorf("deleted: %v", err)

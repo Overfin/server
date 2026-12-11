@@ -1,11 +1,13 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/msfp-io/msfp-go"
+	"github.com/msfp-io/msfp-go/wire"
 )
 
 // A pairing code withdrawn: listed no more; again, or one that isn't, not
@@ -52,5 +54,29 @@ func TestFederationAnswersRefused(t *testing.T) {
 		if rec := b.do("POST", path, `{}`, nil); rec.Code != 404 {
 			t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
 		}
+	}
+}
+
+// A peer's new key is confirmed only as the fingerprint the operator
+// compared: another key waiting in its place is said, nothing confirmed;
+// the one compared is.
+func TestPeerKeyConfirmedAsCompared(t *testing.T) {
+	b, e, db := fedPanel(t, "A")
+	old, compared, other := wire.NewKey().Public(), wire.NewKey().Public(), wire.NewKey().Public()
+	putPeer(t, db, msfp.PeerRecord{ID: "peer-2", Name: "B", State: msfp.Paired, Key: old,
+		Pending: &wire.Rotation{Old: old, New: other}})
+	body := `{"fingerprint":"` + wire.Fingerprint(compared) + `"}`
+	if rec := b.do("POST", "/admin/api/federation/peers/peer-2/confirm-key", body, nil); rec.Code != 409 || !strings.Contains(rec.Body.String(), "key-changed") {
+		t.Fatalf("another key waiting: %d %s", rec.Code, rec.Body)
+	}
+	if rec := b.do("POST", "/admin/api/federation/peers/peer-2/confirm-key", `{}`, nil); rec.Code != 409 || !strings.Contains(rec.Body.String(), "key-changed") {
+		t.Fatalf("no fingerprint: %d %s", rec.Code, rec.Body)
+	}
+	if p, err := e.Peer(context.Background(), "peer-2"); err != nil || p.Fingerprint != wire.Fingerprint(old) {
+		t.Fatalf("confirmed anyway: %s %v", p.Fingerprint, err)
+	}
+	body = `{"fingerprint":"` + wire.Fingerprint(other) + `"}`
+	if rec := b.do("POST", "/admin/api/federation/peers/peer-2/confirm-key", body, nil); rec.Code != 200 {
+		t.Fatalf("the key compared: %d %s", rec.Code, rec.Body)
 	}
 }

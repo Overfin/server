@@ -10,6 +10,7 @@ import (
 
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/media"
+	"github.com/overfin/server/internal/streak"
 )
 
 // unusedFor is how long previews no file has are kept: a file being moved
@@ -53,6 +54,8 @@ type Keeper struct {
 	now    func() time.Time
 	// retry is failedWait's wait, for tests.
 	retry time.Duration
+	// suspects are the files that failed once (streak).
+	suspects streak.Suspects
 }
 
 // Run keeps previews until ctx ends: a pass now, then every Every (a
@@ -141,6 +144,9 @@ func (k *Keeper) pass(ctx context.Context) error {
 		}
 		listed++
 		versions[[2]string{f.ItemID, f.SourceID}] = true
+		if f.Parts > 1 {
+			return true // a stacked film: its first part's pictures alone would be shown along all of it
+		}
 		fp, real, newFile, err := k.fingerprint(ctx, libs, f, start)
 		if err != nil {
 			return true // unreadable now, or not a library's: next pass
@@ -182,6 +188,13 @@ func (k *Keeper) pass(ctx context.Context) error {
 		return err
 	}
 	slices.SortStableFunc(queue, func(a, b todo) int {
+		// A file that failed once is tried after the rest.
+		if sa, sb := k.suspects.Has(a.fp), k.suspects.Has(b.fp); sa != sb {
+			if sb {
+				return -1
+			}
+			return 1
+		}
 		if a.added != b.added {
 			if a.added {
 				return -1
@@ -200,6 +213,7 @@ func (k *Keeper) pass(ctx context.Context) error {
 		return ra - rb
 	})
 	made := 0
+	failures := streak.Pass{Suspects: &k.suspects}
 	var told time.Time // when Made was last told, during this pass
 	untold := false    // sets made since
 	for _, t := range queue {
@@ -230,10 +244,22 @@ func (k *Keeper) pass(ctx context.Context) error {
 			if !errors.Is(err, errFileFailed) {
 				return err
 			}
-			k.Logger.Warn("seek-bar previews of a file failed; tried again in a week", "item", t.itemID, "err", err)
-			k.DB.PreviewFailed(ctx, t.fp, k.clock())
+			// Recorded at its second failure, in a later pass: three
+			// in a row are the machine's, likelier than the files'.
+			record, stop := failures.Failed(t.fp)
+			if record {
+				k.Logger.Warn("seek-bar previews of a file failed again; tried again in a week", "item", t.itemID, "err", err)
+				k.DB.PreviewFailed(ctx, t.fp, k.clock())
+				continue
+			}
+			k.Logger.Warn("seek-bar previews of a file failed; tried again at the next pass", "item", t.itemID, "err", err)
+			if stop {
+				k.Logger.Warn("seek-bar previews failed for several files in a row: the pass stops")
+				break
+			}
 			continue
 		}
+		failures.Went(t.fp)
 		made++
 		untold = true
 		if made%100 == 0 {

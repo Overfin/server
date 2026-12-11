@@ -22,7 +22,7 @@ func TestProfilesLoseOldUserColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE profiles SET theme = 'dark', audio_language = 'original',
+	if _, err := s.db.ExecContext(ctx, `UPDATE profiles SET audio_language = 'original',
 		subtitle_language = 'fr', kids_titles = 1 WHERE id = ?`, prof.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,11 @@ func TestProfilesLoseOldUserColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.RecordPlay(ctx, prof.ID, "movie/tmdb/949", "item", 60_000, false, time.Now())
+	// Kept as Overfin did then (no played_at yet).
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms, last_played_at, updated_at)
+		VALUES (?, 'movie/tmdb/949', 'item', 60000, ?2, ?2)`, prof.ID, time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
 	var nulls int
 	s.db.QueryRowContext(ctx, `SELECT count(*) FROM profiles WHERE jellyfin_user_id IS NULL
 		AND jellyfin_username IS NULL AND jellyfin_token IS NULL`).Scan(&nulls)
@@ -50,7 +54,7 @@ func TestProfilesLoseOldUserColumns(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("profiles: %v %v", got, err)
 	}
-	if p := got[0]; p.ID != prof.ID || !p.Owner || p.Theme != "dark" || p.AudioLanguage != "original" ||
+	if p := got[0]; p.ID != prof.ID || !p.Owner || p.AudioLanguage != "original" ||
 		p.SubtitleLanguage != "fr" || p.KidsTitles == nil || !*p.KidsTitles {
 		t.Errorf("owner: %+v", p)
 	}
@@ -106,27 +110,5 @@ func TestProfilesLoseOldUserColumns(t *testing.T) {
 	s.db.QueryRowContext(ctx, `SELECT count(*) FROM profile_titles`).Scan(&n)
 	if n != 0 {
 		t.Errorf("cascade after the rebuild: %d rows left", n)
-	}
-}
-
-// Continue Watching finds a title wherever its copy is now: the item it was
-// last seen as, else another with the same title, else the item as kept.
-func TestInProgressFollowsTheTitle(t *testing.T) {
-	s := openTest(t)
-	ctx := context.Background()
-	_, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
-	s.PutCatalog(ctx, []CatalogItem{{ID: "0000000000000000000000000000000b", Kind: "movie", Name: "Heat", SortName: "Heat", TMDB: "949"}}, 1)
-	s.RefreshTitleKeys(ctx)
-	now := time.Now()
-	// Watched as an item the library no longer has.
-	s.RecordPlay(ctx, prof.ID, "movie/tmdb/949", "0000000000000000000000000000000a", 60_000, false, now)
-	// And something the index doesn't hold (an audiobook, say).
-	s.RecordPlay(ctx, prof.ID, "item/0000000000000000000000000000000c", "0000000000000000000000000000000c", 60_000, false, now.Add(-time.Hour))
-	got, err := s.InProgress(ctx, prof.ID, nil, 0, 10)
-	if err != nil || len(got) != 2 || got[0] != "0000000000000000000000000000000b" || got[1] != "0000000000000000000000000000000c" {
-		t.Errorf("in progress: %v %v", got, err)
-	}
-	if got, _ := s.InProgress(ctx, prof.ID, []string{"movie"}, 0, 10); len(got) != 1 {
-		t.Errorf("films in progress: %v", got)
 	}
 }

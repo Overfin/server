@@ -422,7 +422,7 @@ func (a *Titles) fetch(ctx context.Context, src TitleSource, t store.ArtworkTarg
 		// Which episode each file is stays TMDB's own order.
 		var own map[int]*tmdb.SeasonFull
 		if own, err = ownSeasons(ctx, src, id); err == nil {
-			err = a.Store.SetOwnSeasons(ctx, t.TMDB, storeSeasons(own))
+			err = a.Store.SetOwnSeasons(ctx, t.TMDB, a.englishSpecials(ctx, id, storeSeasons(own)), a.clock())
 		}
 	}
 	if got == nil && err == nil {

@@ -1,15 +1,12 @@
 <!-- Features & limits: what this server offers, and how far it goes. One
      form for the whole page, saved at once from its bar, which shows only
-     with unsaved changes. Changes kept in the browser (a draft) survive
-     the sign-in a save may need first. -->
+     with unsaved changes. -->
 <script lang="ts">
   import { PageHead, Card, Setting, Busy, Notice, Loading, toast } from '@overfin/ui';
-  import { api, ApiError } from '../lib/api';
+  import { api } from '../lib/api';
   import { message, numberIn } from '../lib/format';
-  import { leaveFreely, unsaved } from '../lib/router.svelte';
+  import { unsaved } from '../lib/router.svelte';
   import type { FeatureSettings, FeaturesState } from '../lib/types-people';
-
-  const DRAFT = 'overfin-panel-draft';
 
   // A field of the form: where its value goes in the settings, and how.
   type Kind = 'number' | 'choice' | 'text' | 'onOff';
@@ -22,7 +19,6 @@
 
   let data = $state<FeaturesState | null>(null);
   let problem = $state('');
-  let draft = $state<FeatureSettings | null>(null);
   // The form's values, by field key.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let values = $state<Record<string, any>>({});
@@ -66,7 +62,6 @@
   async function start() {
     try {
       const s = await api<FeaturesState>('GET', '/admin/api/features');
-      try { draft = JSON.parse(sessionStorage.getItem(DRAFT) || 'null'); } catch { draft = null; }
       const f: Field[] = [];
       f.push(
         { path: 'limits.onLimit', kind: 'choice', label: 'One stream too many' },
@@ -80,42 +75,22 @@
       );
       fields = f;
       data = s;
-      // A draft fills in over the current settings: one kept from an older
-      // version may lack sections, or have some that are gone.
-      const begin = structuredClone({ ...s.features,
-        ...Object.fromEntries(Object.entries(draft || {}).filter(([k]) => k in s.features)) });
       settle();
-      load(begin);
     } catch (err) {
       problem = message(err);
     }
   }
 
-  function discard() {
-    sessionStorage.removeItem(DRAFT);
-    settle();
-  }
-
   async function save() {
     // An empty number field is refused, not saved as 0.
     for (const fl of fields) if (fl.kind === 'number') numberIn(values[fl.path], fl.label, fl.zero);
-    const wanted = collect();
-    try {
-      const out = await api<{ features: FeatureSettings }>('PUT', '/admin/api/features', wanted);
-      sessionStorage.removeItem(DRAFT);
-      data!.features = out.features;
-      settle();
-      toast('Saved and applied.');
-    } catch (err) {
-      if (err instanceof ApiError && err.type === 'step-up-required') {
-        // Changes need a recent sign-in: keep them, sign in, come back.
-        sessionStorage.setItem(DRAFT, JSON.stringify(wanted));
-        leaveFreely();
-        location.href = '/admin/login?return=/admin/%23/features';
-        return;
-      }
-      throw err;
-    }
+    // This page's part only (limits, wishes): Registration's settings are
+    // kept as the server has them now.
+    const { limits, wishes } = collect();
+    const out = await api<{ features: FeatureSettings }>('PUT', '/admin/api/features', { limits, wishes });
+    data!.features = out.features;
+    settle();
+    toast('Saved and applied.');
   }
 
   start();
@@ -128,7 +103,6 @@
 {:else if !data}
   <Loading />
 {:else}
-  {#if draft}<div class="notice warn">Your unsaved changes are back: save them to apply them.</div>{/if}
 
 
   <div class="cards">
@@ -179,7 +153,7 @@
   {#if dirty}
     <div class="savebar">
       <span class="grow">You have unsaved changes.</span>
-      <button type="button" class="ghost" onclick={discard}>Discard</button>
+      <button type="button" class="ghost" onclick={settle}>Discard</button>
       <Busy kind="primary" action={save}>Save changes</Busy>
     </div>
   {/if}

@@ -50,6 +50,9 @@ func Handler(b Backend, version string, revoked *Revocations, cache *Cache, logg
 			pr.Out.Header.Del("Upgrade")
 			pr.Out.Header.Del("Connection")
 			pr.Out.Header.Set(link.ClientAddr, ClientAddr(pr.In))
+			if Proxied(pr.In) {
+				pr.Out.Header.Set(link.Proxied, "1")
+			}
 			// HTTPS: the gateway's own, or a trusted proxy's in front of it
 			// (it makes the backend's cookies stricter, never looser).
 			if pr.In.TLS != nil || viaTrustedHTTPS(pr.In) {
@@ -147,11 +150,13 @@ func canonicalPath(p, escaped string) bool {
 }
 
 // stripInternal takes off what only the gateway itself may send the
-// backend: its cache's check (link.CheckOnly) and the visitor's address.
+// backend: its cache's check (link.CheckOnly), the visitor's address, and
+// the way it came (link.Proxied).
 func stripInternal(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Del(link.CheckOnly)
 		r.Header.Del(link.ClientAddr)
+		r.Header.Del(link.Proxied)
 		next.ServeHTTP(w, r)
 	})
 }

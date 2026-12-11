@@ -172,8 +172,10 @@ func TestMoveGoneEpisodeIDs(t *testing.T) {
 }
 
 // A paired server whose title comes back under another key with the same
-// IMDb ID (its TMDB merged the entry): what profiles did with it follows.
-// A library title under another ID with that IMDb ID is fetched again.
+// IMDb ID it sends: what profiles did with it follows for a title keyed by
+// TheTVDB, never for TMDB's, whose IMDb IDs Overfin reads itself (rule
+// 100). A library title under another ID with that IMDb ID is fetched
+// again.
 func TestPeerKeyFollows(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
@@ -184,12 +186,15 @@ func TestPeerKeyFollows(t *testing.T) {
 		t.Fatal(err)
 	}
 	imdb := map[string]string{"imdb": "tt0000001"}
+	tvdb := func(tmdb string) map[string]string { return map[string]string{"imdb": "tt0000009", "tmdb": tmdb} }
 	if err := s.SetPeerTitles(ctx, peer.ID, []PeerTitle{{Key: "movie/tmdb/100", Kind: "movie", Library: "l", IDs: imdb},
-		{Key: "movie/tmdb/7", Kind: "movie", Library: "l"}}); err != nil {
+		{Key: "movie/tmdb/7", Kind: "movie", Library: "l"}, {Key: "series/tvdb/100", Kind: "series", Library: "l", IDs: tvdb("100")}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordPlay(ctx, p.ID, "movie/tmdb/100", "", 0, true, at); err != nil {
-		t.Fatal(err)
+	for _, k := range []string{"movie/tmdb/100", "series/tmdb/100"} {
+		if err := s.RecordPlay(ctx, p.ID, k, "", 0, true, at); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := s.AddWish(ctx, p.ID, "movie/tmdb/100"); err != nil {
 		t.Fatal(err)
@@ -204,14 +209,18 @@ func TestPeerKeyFollows(t *testing.T) {
 	}
 
 	if err := s.SetPeerTitles(ctx, peer.ID, []PeerTitle{{Key: "movie/tmdb/200", Kind: "movie", Library: "l", IDs: imdb},
-		{Key: "movie/tmdb/400", Kind: "movie", Library: "l", IDs: map[string]string{"imdb": "tt0000003"}}}); err != nil {
+		{Key: "movie/tmdb/400", Kind: "movie", Library: "l", IDs: map[string]string{"imdb": "tt0000003"}},
+		{Key: "series/tvdb/100", Kind: "series", Library: "l", IDs: tvdb("200")}}); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := s.PersonalStates(ctx, p.ID, []string{"movie/tmdb/200"})
-	if !got["movie/tmdb/200"].Played {
-		t.Fatalf("followed: %+v", got)
+	got, _ := s.PersonalStates(ctx, p.ID, []string{"movie/tmdb/100", "movie/tmdb/200", "series/tmdb/200"})
+	if !got["series/tmdb/200"].Played {
+		t.Errorf("TheTVDB's title not followed: %+v", got)
 	}
-	if w, _ := s.Wishes(ctx, p.ID); len(w) != 1 || w[0].Title != "movie/tmdb/200" {
+	if got["movie/tmdb/200"].Played || !got["movie/tmdb/100"].Played {
+		t.Errorf("TMDB's title followed by the peer's IMDb ID: %+v", got)
+	}
+	if w, _ := s.Wishes(ctx, p.ID); len(w) != 1 || w[0].Title != "movie/tmdb/100" {
 		t.Fatalf("wish: %v", wishTitles(w))
 	}
 	// Read before the library had it: still found, at any pass.

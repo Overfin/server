@@ -58,6 +58,8 @@ type fileOptions struct {
 	tail      []byte
 	// trackType is the second track's (a subtitle track's by default).
 	trackType uint64
+	// buttons puts a buttons track between the two, which ffmpeg leaves out.
+	buttons bool
 }
 
 // mkvFile is a file of `clusters` clusters a second apart (ms ticks), a
@@ -75,8 +77,13 @@ func mkvFile(clusters int, lines []line, o fileOptions) []byte {
 		o.frame = func(s string) []byte { return []byte(s) }
 	}
 	info := el(infoID, el(timestampScaleID, u32(1_000_000)))
+	var buttons []byte
+	if o.buttons {
+		buttons = el(trackEntryID, el(trackNumberID, u32(3)), el(trackTypeID, u32(0x12)), el(codecIDID, []byte("B_VOBBTN")))
+	}
 	tracks := el(tracksID,
 		el(trackEntryID, el(trackNumberID, u32(1)), el(trackTypeID, u32(1)), el(codecIDID, []byte("V_MPEG4/ISO/AVC"))),
+		buttons,
 		el(trackEntryID, el(trackNumberID, u32(2)), el(trackTypeID, u32(o.trackType)), el(codecIDID, []byte(o.codec)), o.encodings))
 	var clusterBytes [][]byte
 	for c := range clusters {
@@ -132,6 +139,15 @@ func texts(blocks []Block) []string {
 }
 
 // ---- What it reads -----------------------------------------------------
+
+// A track ffmpeg leaves out (buttons) isn't counted: the subtitle track is
+// at ffprobe's index.
+func TestMatroskaTrackPlaceAsFFprobe(t *testing.T) {
+	_, blocks, err := read(mkvFile(10, someLines, fileOptions{buttons: true}), 0, 3)
+	if err != nil || !slices.Equal(texts(blocks), []string{"one"}) {
+		t.Fatalf("%v %q", err, texts(blocks))
+	}
+}
 
 func TestMatroskaOnlyTheStretch(t *testing.T) {
 	codec, blocks, err := read(mkvFile(20, someLines, fileOptions{}), 4.5, 12)

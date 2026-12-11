@@ -28,7 +28,7 @@ func (failingCreation) AccountCreated(context.Context, feature.Host, *http.Reque
 	return errors.New("refused")
 }
 
-// An account whose making failed is undone, the person behind it kept:
+// An account whose making failed leaves none, the person behind it kept:
 // their email, password and login stay, to try again.
 func TestUndoneAccountKeepsPerson(t *testing.T) {
 	var st *store.Store

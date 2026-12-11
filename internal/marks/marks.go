@@ -16,6 +16,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -33,10 +34,12 @@ import (
 	"github.com/C0PT3R/reelmark"
 	"github.com/msfp-io/msfp-go/describe"
 	"github.com/msfp-io/msfp-go/wire"
+
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/previews"
 	"github.com/overfin/server/internal/store"
+	"github.com/overfin/server/internal/streak"
 )
 
 // Keeper keeps the marks: a pass now, then every Every, or when woken (a
@@ -68,6 +71,8 @@ type Keeper struct {
 	Every    time.Duration
 	Logger   *slog.Logger
 	now      func() time.Time
+	// suspects are the files that failed once (streak).
+	suspects streak.Suspects
 }
 
 // retryFailed is how long a file reelmark couldn't read waits.
@@ -145,7 +150,9 @@ func (k *Keeper) listed(ctx context.Context, libs files.Libraries, items map[str
 		// media type sniffed, never a playlist or a script (SECURITY.md
 		// rule 141), and still the file probed (below).
 		want, isProbed := probed[v]
-		if !ok || !isProbed {
+		if !ok || !isProbed || f.Parts > 1 {
+			// A stacked film's marks would be its first part's: its
+			// credits halfway through.
 			return true
 		}
 		fl, err := libs.Open(f.Path)
@@ -238,7 +245,22 @@ func (k *Keeper) pass(ctx context.Context) error {
 	if len(queue) == 0 {
 		return nil
 	}
+	suspected := func(u unit) bool {
+		for fp := range u.targets {
+			if k.suspects.Has(fp) {
+				return true
+			}
+		}
+		return false
+	}
 	slices.SortStableFunc(queue, func(a, b unit) int {
+		// A unit with a file that failed once is tried after the rest.
+		if sa, sb := suspected(a), suspected(b); sa != sb {
+			if sb {
+				return -1
+			}
+			return 1
+		}
 		if a.added != b.added {
 			if a.added {
 				return -1
@@ -260,11 +282,16 @@ func (k *Keeper) pass(ctx context.Context) error {
 		gpu = k.GPU(ctx)
 	}
 	marked := 0
+	failures := streak.Pass{Suspects: &k.suspects}
 	for _, u := range queue {
 		if on, err := k.On(ctx); err != nil || !on {
 			return err
 		}
-		n, err := k.runWhenIdle(ctx, libs, u, gpu)
+		n, err := k.runWhenIdle(ctx, libs, u, gpu, &failures)
+		if errors.Is(err, errStopped) {
+			k.Logger.Warn("marks: several files in a row couldn't be read: the pass stops, tried again at the next")
+			break
+		}
 		if err != nil {
 			return err
 		}
@@ -278,6 +305,9 @@ func (k *Keeper) pass(ctx context.Context) error {
 	}
 	return nil
 }
+
+// errStopped: a run reached streak.Limit failures in a row.
+var errStopped = errors.New("marks: failures in a row")
 
 // spread puts each file's kept marks on its versions that lack them (a
 // version that arrived with a file already marked).
@@ -414,7 +444,7 @@ func detected(basis string, version int) string {
 // runWhenIdle runs a unit while nothing is being converted: a conversion
 // starting stops it, and it starts again once none is (what reelmark
 // read so far is in its cache). It says how many files it marked.
-func (k *Keeper) runWhenIdle(ctx context.Context, libs files.Libraries, u unit, gpu string) (int, error) {
+func (k *Keeper) runWhenIdle(ctx context.Context, libs files.Libraries, u unit, gpu string, failures *streak.Pass) (int, error) {
 	for {
 		for k.Busy != nil && k.Busy() {
 			select {
@@ -441,7 +471,7 @@ func (k *Keeper) runWhenIdle(ctx context.Context, libs files.Libraries, u unit, 
 				}
 			}
 		}()
-		n, err := k.run(runCtx, libs, u, gpu)
+		n, err := k.run(runCtx, libs, u, gpu, failures)
 		cancel()
 		<-stopped
 		if ctx.Err() != nil {
@@ -458,9 +488,12 @@ func (k *Keeper) runWhenIdle(ctx context.Context, libs files.Libraries, u unit, 
 // run reads a unit with reelmark and keeps what it found of its targets.
 // Each file is opened through the libraries' checks and handed to
 // reelmark as the file Overfin holds open, never a path to resolve again.
-func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu string) (int, error) {
+// A file that couldn't be read is noted in failures; errStopped when
+// they stop the pass.
+func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu string, failures *streak.Pass) (int, error) {
 	paths := make([]string, len(u.compare))
-	fps := map[string]string{} // reelmark's path → fingerprint
+	fps := map[string]string{}      // reelmark's path → fingerprint
+	demuxers := map[string]string{} // reelmark's path → ffmpeg's demuxer
 	for i, f := range u.compare {
 		fl, err := libs.Open(f.path)
 		if err != nil {
@@ -475,13 +508,28 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 		}
 		paths[i] = fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), fl.Fd())
 		fps[paths[i]] = f.fp
+		// The type its bytes say, which ffmpeg reads it as: a concat list
+		// or a playlist posing as a video is never followed. "" refuses it.
+		head := make([]byte, describe.SniffSize)
+		n, _ := fl.ReadAt(head, 0)
+		demuxers[paths[i]] = describe.Demuxer(describe.Sniff(head[:n]))
 	}
 	var stats unitStats
 	began := time.Now()
+	// A picture read that failed (its ffmpeg) leaves every recap it may
+	// have shown unfound: the unit's markings aren't finished.
+	var picturesFailed error
 	a := reelmark.Analyser{
-		Reader: reelmark.Reader{Tools: reelmark.Tools{FFmpeg: k.FFmpeg, FFprobe: k.FFprobe, GPU: gpu}, CacheDir: filepath.Join(k.CacheDir, "reelmark"),
+		Reader: reelmark.Reader{Tools: reelmark.Tools{FFmpeg: k.FFmpeg, FFprobe: k.FFprobe, GPU: gpu,
+			Demuxer: func(path string) string { return demuxers[path] }, Nice: 19}, CacheDir: filepath.Join(k.CacheDir, "reelmark"),
 			Measure: stats.add},
-		Pictures: func(path string) []reelmark.Picture { return k.pictures(ctx, path, fps[path]) },
+		Pictures: func(path string) []reelmark.Picture {
+			p, err := k.pictures(ctx, path, fps[path])
+			if err != nil && picturesFailed == nil {
+				picturesFailed = err
+			}
+			return p
+		},
 		// Its key frames' darkness, measured when its previews were made.
 		Dark: func(path string) []reelmark.Frame {
 			if k.Previews == nil {
@@ -512,6 +560,7 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 	}
 	marked := 0
 	at := k.clock()
+	stopped := false
 	for _, r := range results {
 		fp := fps[r.Path]
 		if !u.targets[fp] {
@@ -523,17 +572,32 @@ func (k *Keeper) run(ctx context.Context, libs files.Libraries, u unit, gpu stri
 				f = c
 			}
 		}
+		if r.Err == nil && picturesFailed != nil {
+			r.Err = fmt.Errorf("marks: recap pictures: %w", picturesFailed)
+		}
 		if r.Err != nil {
-			k.Logger.Warn("marks: a file couldn't be read; tried again in a week", "item", f.item, "err", r.Err)
-			if err := k.DB.MarksFailed(ctx, fp, u.basis, at); err != nil {
-				return marked, err
+			// Recorded at its second failure, in a later pass: three in
+			// a row are the machine's, likelier than the files'.
+			record, stop := failures.Failed(fp)
+			if record {
+				k.Logger.Warn("marks: a file couldn't be marked again; tried again in a week", "item", f.item, "err", r.Err)
+				if err := k.DB.MarksFailed(ctx, fp, u.basis, at); err != nil {
+					return marked, err
+				}
+				continue
 			}
+			k.Logger.Warn("marks: a file couldn't be marked; tried again at the next pass", "item", f.item, "err", r.Err)
+			stopped = stopped || stop
 			continue
 		}
 		if err := k.DB.PutFileMarks(ctx, fp, u.basis, segments(r.Segments), f.versions, at); err != nil {
 			return marked, err
 		}
 		marked++
+		failures.Went(fp)
+	}
+	if stopped {
+		return marked, errStopped
 	}
 	return marked, nil
 }
@@ -556,11 +620,11 @@ func segments(in []reelmark.Segment) []wire.CopySegment {
 // previews' thumbnails when Overfin made them, hashed; else small
 // pictures Overfin makes of its own (key frames, one every 10 s), kept by
 // fingerprint. nil when neither can be had.
-func (k *Keeper) pictures(ctx context.Context, path, fp string) []reelmark.Picture {
+func (k *Keeper) pictures(ctx context.Context, path, fp string) ([]reelmark.Picture, error) {
 	if k.Previews != nil && fp != "" {
 		if set, ok := k.Previews.Get(fp); ok {
 			if p := fromSheets(k.Previews, fp, set); p != nil {
-				return p
+				return p, nil
 			}
 		}
 	}
@@ -624,9 +688,9 @@ func ownArguments(file *os.File) []string {
 // ffmpeg decodes its key frames, one every 10 s, shrunk to 9 × 8 grey,
 // at the lowest priority; each is hashed as reelmark hashes, and the
 // hashes kept by fingerprint.
-func (k *Keeper) ownPictures(ctx context.Context, path, fp string) []reelmark.Picture {
+func (k *Keeper) ownPictures(ctx context.Context, path, fp string) ([]reelmark.Picture, error) {
 	if fp == "" || !files.FingerprintForm.MatchString(fp) {
-		return nil
+		return nil, nil
 	}
 	dir := filepath.Join(k.CacheDir, "pictures")
 	name := filepath.Join(dir, fp+".txt")
@@ -637,12 +701,12 @@ func (k *Keeper) ownPictures(ctx context.Context, path, fp string) []reelmark.Pi
 		// playlist can't make ffmpeg read another (as the previews).
 		file, err := os.Open(path)
 		if err != nil {
-			return nil
+			return nil, err
 		}
 		defer file.Close()
 		args := ownArguments(file)
 		if args == nil {
-			return nil
+			return nil, nil // not a type ffmpeg reads here: no pictures, for good
 		}
 		cmd := exec.CommandContext(ctx, k.FFmpeg, args...)
 		cmd.ExtraFiles = []*os.File{file}
@@ -650,11 +714,11 @@ func (k *Keeper) ownPictures(ctx context.Context, path, fp string) []reelmark.Pi
 		cmd.Stdout = &out
 		cmd.WaitDelay = 2 * time.Second
 		if err := cmd.Start(); err != nil {
-			return nil
+			return nil, err
 		}
 		syscall.Setpriority(syscall.PRIO_PROCESS, cmd.Process.Pid, 19)
 		if err := cmd.Wait(); err != nil {
-			return nil
+			return nil, err
 		}
 		var sb strings.Builder
 		raw := out.Bytes()
@@ -679,7 +743,7 @@ func (k *Keeper) ownPictures(ctx context.Context, path, fp string) []reelmark.Pi
 			pics = append(pics, reelmark.Picture{AtMs: int64(i) * ownInterval, Hash: h})
 		}
 	}
-	return pics
+	return pics, nil
 }
 
 // hashGrey is reelmark's difference hash (HashPicture) of a 9 × 8 grey

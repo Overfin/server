@@ -13,6 +13,7 @@ type Store interface {
 	CatalogState(ctx context.Context) (store.CatalogState, error)
 	CatalogUnmatched(ctx context.Context) (map[string]int, error)
 	DepartedFiles(ctx context.Context) (map[string]store.Departed, error)
+	FixesKeepFiles(ctx context.Context) (bool, error)
 	Gone(ctx context.Context) (map[string]string, error)
 	HeldElsewhere(ctx context.Context, ids []string, library string, titles []string) (map[string]bool, error)
 	IndexFiles(ctx context.Context, library string, title string) (map[string]store.IndexFile, error)

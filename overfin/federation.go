@@ -107,6 +107,9 @@ func (sh *shared) federation(cfg *config.Config) *msfp.Engine {
 	address := federationAddress(cfg, sh.logger)
 	if eng := f.engine.Load(); eng != nil {
 		eng.SetDiscovery(cfg.Federation.Discovery)
+		// The cap saved in the panel: what paired servers play here
+		// follows it at once (raised or removed too, not at a restart).
+		eng.SetMaxBitrate(cfg.Limits.MaxBitrateKbps)
 		if address != "" && address != f.address {
 			// Another site address: a move (MSFP core section 13),
 			// announced once this server answers there.
@@ -137,11 +140,11 @@ func (sh *shared) federation(cfg *config.Config) *msfp.Engine {
 	}
 	f.engine.Store(eng)
 	f.address = address
-	go func() {
+	sh.background(func() {
 		if err := eng.Run(f.runCtx()); err != nil && !errors.Is(err, context.Canceled) {
 			sh.logger.Error("federation: the engine's background work stopped", "error", err)
 		}
-	}()
+	})
 	return eng
 }
 

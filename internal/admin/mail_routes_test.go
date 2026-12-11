@@ -18,13 +18,14 @@ type fakeMail struct {
 	sampleTo   string
 	sampleName string
 	refuse     string
+	broken     error
 }
 
 func (f *fakeMail) Mail() (config.Mail, bool, bool) { return f.m, f.password != "", false }
 
 func (f *fakeMail) SetMail(_ context.Context, m config.Mail, password, testTo string) (string, error) {
 	if f.refuse != "" {
-		return "", errors.New(f.refuse)
+		return "", Problem(f.refuse)
 	}
 	f.m, f.testedTo = m, testTo
 	if password != "" {
@@ -39,7 +40,10 @@ func (f *fakeMail) MailTemplates() ([]MailTemplate, string) {
 
 func (f *fakeMail) SendSample(_ context.Context, name, to string) error {
 	if name == "nope" {
-		return errors.New("there's no email called nope")
+		return Problem("There's no such email.")
+	}
+	if f.broken != nil {
+		return f.broken
 	}
 	f.sampleName, f.sampleTo = name, to
 	return nil
@@ -92,5 +96,10 @@ func TestMailRoutes(t *testing.T) {
 	}
 	if rec := b.do("POST", "/admin/api/mail/templates/nope/test", `{}`, nil); rec.Code != 400 {
 		t.Errorf("a sample of nothing: %d", rec.Code)
+	}
+	// Any other failure: Go's text isn't shown.
+	f.broken = errors.New("emails: template: reset.html:3: unexpected EOF")
+	if rec := b.do("POST", "/admin/api/mail/templates/reset/test", `{}`, nil); rec.Code != 500 || strings.Contains(rec.Body.String(), "EOF") {
+		t.Errorf("an internal failure: %d %s", rec.Code, rec.Body)
 	}
 }

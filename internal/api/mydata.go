@@ -100,7 +100,6 @@ type exportProfileJSON struct {
 	BlockedTags []string `json:"blockedTags,omitempty"`
 	// KidsTitles is its "children's content" choice; absent, not chosen.
 	KidsTitles *bool  `json:"kidsTitles,omitempty"`
-	Theme      string `json:"theme,omitempty"`
 	HasPIN     bool   `json:"hasPin"`
 	CreatedAt  string `json:"createdAt"`
 	// OutOfContinue are the series it took out of Continue Watching (by
@@ -312,7 +311,7 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 			ID: p.ID, Name: p.Name, Kind: p.Kind, Owner: p.Owner, Language: p.Language,
 			AudioLanguage: p.AudioLanguage, SubtitleLanguage: p.SubtitleLanguage, Tracks: trackChoices,
 			MaxAge: p.MaxAge, Categories: p.Categories, Libraries: p.Libraries, BlockedTags: p.BlockedTags,
-			KidsTitles: p.KidsTitles, Theme: p.Theme, HasPIN: p.HasPIN, CreatedAt: p.Created.Format(time.RFC3339),
+			KidsTitles: p.KidsTitles, HasPIN: p.HasPIN, CreatedAt: p.Created.Format(time.RFC3339),
 			Titles: titles, Modules: mods, OutOfContinue: hidden, NotInterested: notInterested,
 			Wishlist: wishlist, WishesOff: wishesOff, WishesArrived: arrived,
 		})

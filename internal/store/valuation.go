@@ -280,11 +280,22 @@ func (s *Store) ValuationFacts(ctx context.Context, now time.Time, interests []P
 			f.title(p.Title)
 		}
 	}
+	// Asked for and watchlisted, whether a library has them or not: a
+	// series with no season here or seen counts for each of its aired
+	// seasons (decided 2026-12-10).
+	var series []string
 	for _, a := range f.Requests {
-		f.title(a.Title)
+		if f.title(a.Title) == nil {
+			series = append(series, a.Title)
+		}
 	}
 	for _, p := range f.Interests {
-		f.title(p.Title)
+		if f.title(p.Title) == nil {
+			series = append(series, p.Title)
+		}
+	}
+	if err := s.airedSeasons(ctx, f, series, now); err != nil {
+		return nil, err
 	}
 	// And Overfin's picks, which the libraries lack.
 	if err := s.picks(ctx, f, now); err != nil {
@@ -304,6 +315,39 @@ func (s *Store) ValuationFacts(ctx context.Context, now time.Time, interests []P
 		}
 	}
 	return f, nil
+}
+
+// airedSeasons adds the aired seasons (TMDB's, specials apart, as the
+// catalog has them) of the series keys gives that have none valued yet.
+func (s *Store) airedSeasons(ctx context.Context, f *ValuationFacts, keys []string, now time.Time) error {
+	done := map[string]bool{}
+	for _, key := range keys {
+		r, ok := ParseTitleKey(key)
+		if !ok || r.Kind != "series" || r.Source != "tmdb" || done[key] {
+			continue
+		}
+		done[key] = true
+		valued := false
+		for k := range f.Titles {
+			valued = valued || strings.HasPrefix(k, key+"/s")
+		}
+		if valued {
+			continue
+		}
+		err := s.each(ctx, func(rows *sql.Rows) error {
+			var n int
+			if err := rows.Scan(&n); err != nil {
+				return err
+			}
+			f.title(TitleRef{Kind: "season", Source: "tmdb", ID: r.ID, Season: n}.Key())
+			return nil
+		}, `SELECT season FROM catalog_seasons WHERE series = ? AND season > 0 AND air_date IS NOT NULL AND air_date <= ?
+			ORDER BY season`, r.ID, now.Format(time.DateOnly))
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Ref parses a title key, an episode's with its place in its series' order;

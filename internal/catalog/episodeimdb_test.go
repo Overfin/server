@@ -147,3 +147,43 @@ func TestEpisodeIMDbFailing(t *testing.T) {
 		t.Errorf("the failing episode asked %d times within the hour, want 1", failing)
 	}
 }
+
+// offAfterOne switches IMDb's data off once it's been asked once.
+type offAfterOne struct {
+	fakeEpisodeIMDb
+	on *bool
+}
+
+func (f *offAfterOne) EpisodeIMDb(ctx context.Context, series, season, episode int) (string, error) {
+	*f.on = false
+	return f.fakeEpisodeIMDb.EpisodeIMDb(ctx, series, season, episode)
+}
+
+// IMDb's data switched off during a pass: no further episode is asked.
+func TestEpisodeIMDbSwitchedOff(t *testing.T) {
+	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
+	st, err := store.Open(context.Background(), storetest.Path(t), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	one, two := 1, 2
+	st.PutCatalog(ctx, []store.CatalogItem{{ID: id(1), Kind: "series", Name: "GoT", SortName: "got", TMDB: "1399"},
+		{ID: id(2), Kind: "episode", Name: "E1", SortName: "e1", SeriesID: id(1), SeasonNumber: &one, EpisodeNumber: &one},
+		{ID: id(3), Kind: "episode", Name: "E2", SortName: "e2", SeriesID: id(1), SeasonNumber: &one, EpisodeNumber: &two}}, 1)
+	st.RefreshTitleKeys(ctx)
+	if err := st.SetSeason(ctx, "1399", store.Season{Number: 1, Name: "Season 1", Episodes: []store.Episode{
+		{ID: 63056, Number: 1, Name: "Winter", AirDate: "2011-04-17"},
+		{ID: 63057, Number: 2, Name: "Kingsroad", AirDate: "2011-04-24"},
+	}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	src := &offAfterOne{fakeEpisodeIMDb{ids: map[[3]int]string{{1399, 1, 1}: "tt1480055", {1399, 1, 2}: "tt1668746"}}, &on}
+	job := &EpisodeIMDb{Store: st, Source: func() EpisodeIMDbSource { return src }, On: func(context.Context) (bool, error) { return on, nil },
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := job.Once(ctx); err != nil || src.asked != 1 {
+		t.Errorf("switched off after one: asked %d, %v", src.asked, err)
+	}
+}

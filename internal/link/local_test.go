@@ -11,8 +11,12 @@ import (
 // The backend answers the gateway beside it only at its own version, and
 // takes the visitor's address it gives.
 func TestLocal(t *testing.T) {
-	h := Local("1.0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, r.RemoteAddr+" "+r.Header.Get(ClientAddr)+r.Header.Get(LocalVersion)+r.Header.Get(CheckOnly))
+	site := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, r.RemoteAddr+" "+r.Header.Get(ClientAddr)+r.Header.Get(LocalVersion)+r.Header.Get(CheckOnly)+r.Header.Get(Proxied))
+	})
+	h := Local("1.0", site, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "online ")
+		site.ServeHTTP(w, r)
 	}))
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set(LocalVersion, "1.0")
@@ -22,6 +26,14 @@ func TestLocal(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != 200 || rec.Body.String() != "192.168.1.5:4000 " {
 		t.Fatalf("%d %q", rec.Code, rec.Body.String())
+	}
+	// Through the proxy in front: the site as the internet has it.
+	req.Header.Set(Proxied, "1")
+	req.Header.Set(LocalVersion, "1.0")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Body.String() != "online 192.168.1.5:4000 " {
+		t.Fatalf("proxied: %d %q", rec.Code, rec.Body.String())
 	}
 	req.Header.Set(LocalVersion, "2.0")
 	rec = httptest.NewRecorder()

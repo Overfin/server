@@ -137,23 +137,48 @@ func (pb Playback) end(s *playback.Stream, reason, by string) {
 
 // replacedBy ends old, which s replaces. Of the same title, the two count
 // as one playback: s, starting past the watched mark (a switch of track,
-// quality or delivery just past it, before old's next report), would
-// count as a restart, and old, ended at its last report below the mark,
-// isn't watched either. So s starts where old did, unless old, ended past
-// the mark, counts itself. Ended first, old's place can't move meanwhile.
-// renewed: s continues old's stream, from where the buffer ends, ahead of
-// the viewer (Tickets.Inherit).
-func (pb Playback) replacedBy(old, s *playback.Stream, renewed bool) {
-	same := old.ItemID != "" && old.ItemID == s.ItemID
-	if old.Remote != nil && s.Remote != nil {
-		// The same version there: another has its own length, and mark.
-		same = old.Remote.PeerID == s.Remote.PeerID && old.Remote.Key == s.Remote.Key &&
-			old.Remote.Copy.ID == s.Remote.Copy.ID
-	}
+// quality, version or delivery just past it, before old's next report),
+// would count as a restart, and old, ended at its last report below the
+// mark, isn't watched either. So s starts where old did, unless old, ended
+// past the mark, counts itself. Ended first, old's place can't move
+// meanwhile. renewed: s continues old's stream, from where the buffer
+// ends, ahead of the viewer (Tickets.Inherit).
+func (pb Playback) replacedBy(ctx context.Context, old, s *playback.Stream, renewed bool) {
 	pb.end(old, "replaced", "")
-	if watched, ok := watchedMs(old); same && ok {
-		pb.Tickets.Inherit(s, old, watched*10_000, renewed)
+	pb.inherit(ctx, old, s, renewed)
+}
+
+// inherit makes s one playback with from, ended, when both are of the same
+// title: its versions here (one item's, or two items' of that title) and
+// on paired servers alike, by its key. Each has its own length and mark;
+// positions are times in all (Tickets.Inherit).
+func (pb Playback) inherit(ctx context.Context, from, s *playback.Stream, renewed bool) {
+	// The playback has begun: a client leaving now doesn't make the two
+	// unlike titles.
+	ctx = context.WithoutCancel(ctx)
+	a, b := pb.titleKey(ctx, from), pb.titleKey(ctx, s)
+	if a == "" || a != b {
+		return
 	}
+	if watched, ok := watchedMs(from); ok {
+		pb.Tickets.Inherit(s, from, watched*10_000, renewed)
+	}
+}
+
+// titleKey is the title a playback plays, by its key; "" when unknown.
+func (pb Playback) titleKey(ctx context.Context, s *playback.Stream) string {
+	if s.Remote != nil {
+		return s.Remote.Key
+	}
+	if s.ItemID == "" || pb.Library.Provisioner == nil {
+		return ""
+	}
+	keys, err := pb.Library.Provisioner.Store.TitleKeys(ctx, []string{s.ItemID})
+	if err != nil {
+		pb.Logger.Warn("reading a playback's title failed", "err", err)
+		return ""
+	}
+	return keys[s.ItemID]
 }
 
 // stopped ends a playback just removed for reason (as Tickets.Remove has

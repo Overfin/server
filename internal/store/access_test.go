@@ -69,7 +69,7 @@ func TestHiddenTagAnyCase(t *testing.T) {
 	if err != nil || allowed[id(0)] || allowed[id(1)] || !allowed[id(2)] {
 		t.Errorf("allowed: %v %v", allowed, err)
 	}
-	if tags, _ := s.CatalogTags(ctx); len(tags) != 1 {
+	if tags, _ := s.CatalogTags(ctx, nil); len(tags) != 1 {
 		t.Errorf("tags: %v", tags)
 	}
 	if !a.Blocks([]string{"épouvante"}) {
@@ -121,7 +121,7 @@ func TestAccessAndListings(t *testing.T) {
 	if got := list(ListQuery{Access: &Access{BlockedTags: []string{"HORROR"}}}); !slices.Equal(got, []string{id(0), id(5)}) {
 		t.Errorf("horror hidden: %v", got)
 	}
-	tags, _ := s.CatalogTags(ctx)
+	tags, _ := s.CatalogTags(ctx, nil)
 	if len(tags) != 1 {
 		t.Errorf("tags: %v", tags)
 	}
@@ -161,7 +161,7 @@ func TestAccessAndListings(t *testing.T) {
 	}
 
 	// A profile's access, kept and read back.
-	if err := s.SetProfileAccess(ctx, acct.ID, prof.ID, []string{"films"}, []string{"Horror"}); err != nil {
+	if err := s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetLibraries: true, Libraries: []string{"films"}, SetTags: true, BlockedTags: []string{"Horror"}}); err != nil {
 		t.Fatal(err)
 	}
 	p, _ := s.Profile(ctx, acct.ID, prof.ID)
@@ -171,8 +171,19 @@ func TestAccessAndListings(t *testing.T) {
 	if a := AccessOf(p); a == nil || !a.GetsLibrary("films") || a.GetsLibrary("tv") || !a.Blocks([]string{"horror"}) {
 		t.Errorf("access of: %+v", a)
 	}
-	s.SetProfileAccess(ctx, acct.ID, prof.ID, nil, nil)
-	if p, _ := s.Profile(ctx, acct.ID, prof.ID); p.Libraries != nil || AccessOf(p) != nil {
+	// A change of other limits keeps these: two changes at once, of
+	// different limits, keep both.
+	age := 10
+	if err := s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetKind: true, Kind: "kids", MaxAge: &age}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Profile(ctx, acct.ID, prof.ID); !slices.Equal(p.Libraries, []string{"films"}) || !slices.Equal(p.BlockedTags, []string{"Horror"}) ||
+		p.Kind != "kids" || p.MaxAge == nil || *p.MaxAge != 10 {
+		t.Errorf("another limit: %+v", p)
+	}
+	s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetKind: true, Kind: "standard"})
+	s.SetProfileLimits(ctx, acct.ID, prof.ID, ProfileLimits{SetLibraries: true, Libraries: nil, SetTags: true, BlockedTags: nil})
+	if p, _ := s.Profile(ctx, acct.ID, prof.ID); p.Libraries != nil || AccessOf(p) != nil || p.MaxAge != nil {
 		t.Errorf("cleared: %+v", p)
 	}
 	// A film just added, its keywords not known yet: hidden from that
@@ -264,8 +275,8 @@ func TestPlayedFilters(t *testing.T) {
 // A series' watched and in-progress filters, which look its episodes up
 // in the profile's history by the series' key: a series named like
 // another's start, one the index can't name (its episodes keyed by their
-// own IDs), an episode without numbers, two copies, and history for
-// episodes the libraries don't have.
+// own IDs), an episode without numbers, two copies (judged as one), and
+// history for episodes the libraries don't have.
 func TestSeriesPlayedFilters(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
@@ -297,15 +308,20 @@ func TestSeriesPlayedFilters(t *testing.T) {
 		{ID: id(14), Kind: "series", Name: "G", SortName: "g1", TMDB: "7", LibraryID: "tv"},
 		ep(15, id(14), &one, &one),
 		{ID: id(16), Kind: "series", Name: "G", SortName: "g2", TMDB: "7", LibraryID: "tv4k"},
+		// Two copies, the episode one has watched and one more in the other.
+		{ID: id(17), Kind: "series", Name: "H", SortName: "h1", TMDB: "8", LibraryID: "tv"},
+		ep(18, id(17), &one, &one),
+		{ID: id(19), Kind: "series", Name: "H", SortName: "h2", TMDB: "8", LibraryID: "tv4k"},
+		ep(20, id(19), &one, &one), ep(21, id(19), &one, &two),
 	}, 1)
 	if err := s.RefreshTitleKeys(ctx); err != nil {
 		t.Fatal(err)
 	}
 	_, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
-	keys, _ := s.TitleKeys(ctx, []string{id(1), id(2), id(4), id(6), id(8), id(10), id(15)})
+	keys, _ := s.TitleKeys(ctx, []string{id(1), id(2), id(4), id(6), id(8), id(10), id(15), id(18)})
 	at := time.Unix(1_000_000, 0)
 	s.SetPlayed(ctx, prof.ID, map[string]string{keys[id(1)]: id(1), keys[id(2)]: id(2), keys[id(6)]: id(6),
-		keys[id(8)]: id(8), keys[id(10)]: id(10), "series/tmdb/6/s1/e1": ""}, true, at)
+		keys[id(8)]: id(8), keys[id(10)]: id(10), keys[id(18)]: id(18), "series/tmdb/6/s1/e1": ""}, true, at)
 	s.RecordPlay(ctx, prof.ID, keys[id(4)], id(4), 60_000, false, at)
 	s.RecordPlay(ctx, prof.ID, keys[id(15)], id(15), 60_000, false, at)
 	s.RecordPlay(ctx, prof.ID, "series/tmdb/6/s1/e2", "", 60_000, false, at)
@@ -317,9 +333,11 @@ func TestSeriesPlayedFilters(t *testing.T) {
 		q    ListQuery
 		want []string
 	}{
+		// A series' copies judged as one: G's second copy has no episode
+		// of its own, H's first lacks the one not watched.
 		{ListQuery{Played: &yes}, []string{id(0), id(5), id(7), id(9), id(11)}},
-		{ListQuery{Played: &no}, []string{id(3), id(13), id(14), id(16)}},
-		{ListQuery{InProgress: true}, []string{id(3), id(14)}},
+		{ListQuery{Played: &no}, []string{id(3), id(13), id(14), id(16), id(17), id(19)}},
+		{ListQuery{InProgress: true}, []string{id(3), id(14), id(16)}},
 	} {
 		// Every copy (a listing shows one).
 		c.q.Kinds, c.q.ProfileID = []string{"series"}, prof.ID

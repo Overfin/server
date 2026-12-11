@@ -278,15 +278,19 @@ func TestKeeperPass(t *testing.T) {
 	if fp2, _, ok := k.ForVersion(ctx, "22222222222222222222222222222222", "22222222222222222222222222222222"); !ok || fp2 != fpNew {
 		t.Errorf("the copy: %v %v", fp2, ok)
 	}
-	// The broken one failed.
-	if failed, _ := db.PreviewsFailedSince(ctx, now.Add(-time.Hour)); len(failed) != 1 {
-		t.Errorf("failed: %v", failed)
+	// The broken one failed: suspected, not yet recorded.
+	if failed, _ := db.PreviewsFailedSince(ctx, now.Add(-time.Hour)); len(failed) != 0 {
+		t.Errorf("failed once: %v", failed)
 	}
 
-	// The old file gone: its previews stay a week, then go.
+	// The old file gone: its previews stay a week, then go. The broken
+	// one fails again: recorded.
 	k.Files, now = fakeFiles(list[1:]).list, now.Add(10*time.Minute)
 	if err := k.pass(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if failed, _ := db.PreviewsFailedSince(ctx, now.Add(-time.Hour)); len(failed) != 1 {
+		t.Errorf("failed twice: %v", failed)
 	}
 	if _, ok := st.Get(fpOld); !ok {
 		t.Error("gone at once")

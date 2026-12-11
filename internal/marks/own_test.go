@@ -33,7 +33,7 @@ func TestOwnPicturesReadOnlyTheFile(t *testing.T) {
 	k := &Keeper{FFmpeg: ff, CacheDir: t.TempDir()}
 	path := func(f *os.File) string { return fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), f.Fd()) }
 
-	if p := k.ownPictures(context.Background(), path(held), "1a-0123456789abcdef0123456789abcdef"); len(p) < 3 {
+	if p, _ := k.ownPictures(context.Background(), path(held), "1a-0123456789abcdef0123456789abcdef"); len(p) < 3 {
 		t.Fatalf("a video's own pictures: %d", len(p))
 	}
 	list := filepath.Join(dir, "list.mkv")
@@ -45,7 +45,7 @@ func TestOwnPicturesReadOnlyTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	if p := k.ownPictures(context.Background(), path(l), "1b-0123456789abcdef0123456789abcdef"); p != nil {
+	if p, _ := k.ownPictures(context.Background(), path(l), "1b-0123456789abcdef0123456789abcdef"); p != nil {
 		t.Errorf("pictures of the descriptor a concat list names: %d", len(p))
 	}
 }
@@ -60,7 +60,21 @@ func TestOwnPicturesSkipTheCover(t *testing.T) {
 	}
 	defer f.Close()
 	k := &Keeper{FFmpeg: "ffmpeg", CacheDir: t.TempDir()}
-	if p := k.ownPictures(context.Background(), fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), f.Fd()), "1a-0123456789abcdef0123456789abcdef"); len(p) < 3 {
+	if p, _ := k.ownPictures(context.Background(), fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), f.Fd()), "1a-0123456789abcdef0123456789abcdef"); len(p) < 3 {
 		t.Errorf("pictures: %d", len(p))
+	}
+}
+
+// An ffmpeg that fails says so: the unit's recaps weren't looked for.
+func TestOwnPicturesFailureSaid(t *testing.T) {
+	video := mediatest.CoverFirst(t, t.TempDir(), 30)
+	f, err := os.Open(video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	k := &Keeper{FFmpeg: "/bin/false", CacheDir: t.TempDir()}
+	if p, err := k.ownPictures(context.Background(), fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), f.Fd()), "1a-0123456789abcdef0123456789abcdef"); err == nil {
+		t.Errorf("a failed ffmpeg: %d pictures, no error", len(p))
 	}
 }

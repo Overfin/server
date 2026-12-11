@@ -8,8 +8,10 @@ go: the admins' email, a webhook, or both. "Email the person" also warns
 someone, in their language, before their access ends. Emails need
 Overfin's own sign-in and an email server (Server, Email). "Send a test"
 sends one where the page says, saved or not. End dates are checked every
-hour; a notice about one is sent once per end date, and one that fails is
-logged, not sent again.
+hour; a notice about one is sent once per end date, by email and by the
+webhook each, and one that fails is logged, not sent again. An email
+waits for email to be set up: switched on before it, the webhook gets
+the notice at once and the admins once email works.
 
 One email is on by default: when another server asks to pair with this
 one, or to join one of your groups, the admins are emailed once per
@@ -30,7 +32,9 @@ with the event in an `X-Overfin-Event` header too:
 `event` is `account.joined`, `account.expiring`, `account.expired`, or
 `test` (with no `account`). `content` and `text` are the notice in words,
 what Discord's and Slack's webhooks show, so their webhook addresses work
-as they are; `allowed_mentions` keeps Discord from pinging anyone.
+as they are: `content` with Discord's markdown escaped, `text` with
+Slack's `&`, `<` and `>`, so a name shows as written (no link, no
+mention); `allowed_mentions` keeps Discord from pinging anyone.
 `account.name` is the label you gave the account, else the person's email
 (with Overfin's own sign-in), else its owner profile's name. `expiresAt`
 is there when the account has an end date.

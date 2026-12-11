@@ -864,7 +864,8 @@ func first(s []string) string {
 // (specials only after a special); nil when there's none.
 func (l Library) nextEpisode(ctx context.Context, p *store.Profile, ep store.TitleRef) (*library.TitleSummary, error) {
 	st := l.Provisioner.Store
-	ep, err := st.PlaceTitle(ctx, ep)
+	// Of an episode listed twice, after the listing it's watched at.
+	ep, err := st.PlaceWatched(ctx, p.ID, ep)
 	if err != nil {
 		return nil, err
 	}

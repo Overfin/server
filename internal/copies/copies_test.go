@@ -170,10 +170,6 @@ func TestIDs(t *testing.T) {
 	if len(e) != 22 || !wire.ID(e) || e == ETag(k1, "1-"+strings.Repeat("b", 32)) || e == ETag(k2, "1-"+strings.Repeat("a", 32)) {
 		t.Errorf("etag %q", e)
 	}
-	ep := EpisodeCopyID(k1, id, "series/tmdb/1/s1/e2")
-	if !wire.ID(ep) || ep == id || ep == EpisodeCopyID(k1, id, "series/tmdb/1/s1/e3") {
-		t.Errorf("episode copy ID %q", ep)
-	}
 }
 
 // A kept probe has no file name, no attachment, no string naming the

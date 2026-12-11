@@ -74,3 +74,30 @@ func TestMigrationClaim(t *testing.T) {
 		t.Errorf("a second copy: %d %s", code, body)
 	}
 }
+
+// In a demo, whose accounts visitors share, no history comes in: the copy
+// is refused and not offered.
+func TestMigrationRefusedInDemo(t *testing.T) {
+	srv, _ := newServerWith(t, options{migration: true, demo: true})
+	post := func(who, path, body string) (int, string) {
+		req, _ := http.NewRequest("POST", srv.URL+path, strings.NewReader(body))
+		req.Header.Set("Remote-User", who)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := client(srv, who).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	if code, body := getAs(t, srv, "newcomer", "/api/v1/me"); strings.Contains(body, `"claim"`) {
+		t.Errorf("offered in a demo: %d %s", code, body)
+	}
+	if code, body := post("member", "/api/v1/me", "{}"); code != 201 {
+		t.Fatalf("an account: %d %s", code, body)
+	}
+	if code, body := post("member", "/api/v1/me/history/copy", `{"username":"old2","password":"pw"}`); code == 204 || !strings.Contains(body, "demo") {
+		t.Errorf("copied in a demo: %d %s", code, body)
+	}
+}

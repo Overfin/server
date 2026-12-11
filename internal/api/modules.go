@@ -40,9 +40,16 @@ type Mount struct {
 	Peers []Mount
 	// SiteURL is the site's address, when known.
 	SiteURL string
-	// SignUp is feature.Host's SignUpLink; nil when the identity provider
-	// has no sign-up links.
-	SignUp func(ctx context.Context, previous string, uses int, until time.Time) (link, id string, err error)
+	// SignUps are feature.Host's sign-up links; nil when the identity
+	// provider has none.
+	SignUps SignUps
+}
+
+// SignUps are an identity provider's sign-up links, for invitations: see
+// feature.Host's SignUpLink and DropSignUpLink.
+type SignUps interface {
+	Link(ctx context.Context, previous string, uses int, until time.Time) (link, id string, err error)
+	Drop(ctx context.Context, id string) error
 }
 
 func (m Mount) Name() string { return m.Module.Info().Name }
@@ -63,11 +70,24 @@ func (h *host) Setting(key string) string { return h.mount.Settings[key] }
 
 func (h *host) SiteURL() string { return h.mount.SiteURL }
 
+func (h *host) Demo() bool { return h.mount.Library.Sessions != nil && h.mount.Library.Sessions.Demo }
+
+// errNoRoutes: a host given outside Setup (an offer, an export, a hook)
+// takes no routes.
+var errNoRoutes = errors.New("routes are registered in Setup only")
+
 func (h *host) SignUpLink(ctx context.Context, previous string, uses int, until time.Time) (string, string, error) {
-	if h.mount.SignUp == nil {
+	if h.mount.SignUps == nil {
 		return "", "", nil
 	}
-	return h.mount.SignUp(ctx, previous, uses, until)
+	return h.mount.SignUps.Link(ctx, previous, uses, until)
+}
+
+func (h *host) DropSignUpLink(ctx context.Context, id string) error {
+	if h.mount.SignUps == nil || id == "" {
+		return nil
+	}
+	return h.mount.SignUps.Drop(ctx, id)
 }
 
 func (h *host) Templates(ctx context.Context) ([]feature.AccountTemplate, error) {
@@ -104,6 +124,9 @@ func (h *host) HandleAdmin(pattern string, fn http.HandlerFunc) error {
 }
 
 func (h *host) Handle(pattern string, fn feature.Handler) error {
+	if h.reg == nil {
+		return fmt.Errorf("module %s: %q: %w", h.mount.Module.Info().Name, pattern, errNoRoutes)
+	}
 	l := h.mount.Library
 	return h.reg.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		c := l.Sessions.Current(w, r)
@@ -115,6 +138,9 @@ func (h *host) Handle(pattern string, fn feature.Handler) error {
 }
 
 func (h *host) HandleVisitor(pattern string, fn feature.VisitorHandler) error {
+	if h.reg == nil {
+		return fmt.Errorf("module %s: %q: %w", h.mount.Module.Info().Name, pattern, errNoRoutes)
+	}
 	l := h.mount.Library
 	return h.reg.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		id, _ := identity.FromContext(r.Context()) // the registrar guarantees one
@@ -142,6 +168,10 @@ func (v visitor) Copy(w http.ResponseWriter, from, username, password string) bo
 		return false
 	}
 	l := v.mount.Library
+	// A demo's accounts are shared: no history comes in.
+	if l.Sessions.InDemo(w) {
+		return false
+	}
 	old, err := personal.NewServer(from)
 	if err != nil {
 		l.Logger.Error("migration: the other server's address isn't usable", "from", from)
@@ -167,6 +197,11 @@ func (h callerHistory) Copied(ctx context.Context) (bool, error) {
 }
 
 func (h callerHistory) Copy(w http.ResponseWriter, r *http.Request, from, username, password string) bool {
+	// A demo's accounts are shared: one visitor's history would be in
+	// everyone's profile, and use up its one copy.
+	if h.l.Sessions.InDemo(w) {
+		return false
+	}
 	if username == "" || len(username) > 128 || password == "" || len(password) > 256 {
 		problem.Send(w, problem.InvalidRequest, "")
 		return false
@@ -294,6 +329,7 @@ func creationHooks(r *http.Request, mounts []Mount, prov *provision.Provisioner)
 	}
 	var said []say
 	return &provision.Hooks{
+		Present: creation.PersonCheck(r.Context()),
 		Before: func(ctx context.Context) error {
 			if id, ok := identity.FromContext(r.Context()); ok && prov.AdminGroup != "" && slices.Contains(id.Groups, prov.AdminGroup) {
 				ctx = creation.Admin(ctx)
@@ -317,15 +353,16 @@ func creationHooks(r *http.Request, mounts []Mount, prov *provision.Provisioner)
 			}
 			return nil
 		},
-		After: func(ctx context.Context, acct *store.Account, owner *store.Profile) error {
+		// The first plan given shapes the account.
+		Plan: func() store.AccountPlan {
 			for _, s := range said {
 				if s.plan != nil {
-					if err := applyPlan(ctx, prov.Store, acct.ID, s.plan); err != nil {
-						return err
-					}
-					break
+					return store.AccountPlan{Template: s.plan.Template, Expires: s.plan.Expires, Label: s.plan.Label}
 				}
 			}
+			return store.AccountPlan{}
+		},
+		After: func(ctx context.Context, acct *store.Account, owner *store.Profile) error {
 			for _, s := range said {
 				if err := s.gate.AccountCreated(ctx, &host{mount: s.mount}, r, acct.ID, s.plan); err != nil {
 					return err
@@ -334,25 +371,4 @@ func creationHooks(r *http.Request, mounts []Mount, prov *provision.Provisioner)
 			return nil
 		},
 	}
-}
-
-// applyPlan shapes a new account: its template, when its access ends, and
-// its label.
-func applyPlan(ctx context.Context, db *store.Store, accountID string, plan *feature.AccountPlan) error {
-	if plan.Template != "" {
-		if err := db.SetAccountTemplate(ctx, accountID, plan.Template); err != nil {
-			return fmt.Errorf("plan: template %q: %w", plan.Template, err)
-		}
-	}
-	if !plan.Expires.IsZero() {
-		if err := db.SetAccountExpiry(ctx, accountID, plan.Expires); err != nil {
-			return err
-		}
-	}
-	if plan.Label != "" {
-		if err := db.SetAccountLabel(ctx, accountID, plan.Label); err != nil {
-			return err
-		}
-	}
-	return nil
 }

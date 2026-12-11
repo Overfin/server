@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -138,6 +139,42 @@ func TestCopyAttemptsAreLimited(t *testing.T) {
 	before := len(fake.logins)
 	if _, _, err := p.CopyIn(context.Background(), id, from, "alice", alicePass, history, nil); !errors.Is(err, ErrRateLimited) {
 		t.Errorf("after %d failures: %v, want ErrRateLimited", maxFailures, err)
+	}
+	if len(fake.logins) != before {
+		t.Error("the server was asked despite the limit")
+	}
+}
+
+// An old account copied once stays copied when the Overfin account it
+// went into is deleted: it can't be copied into another (rule 87).
+func TestCopyOutlivesTheAccount(t *testing.T) {
+	p, _, from := copySetup(t, "")
+	ctx := context.Background()
+	acct, _, err := p.CopyIn(ctx, identity.Identity{Subject: "first"}, from, "alice", alicePass, history, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Store.DeleteAccount(ctx, acct.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.CopyIn(ctx, identity.Identity{Subject: "second"}, from, "alice", alicePass, history, nil); !errors.Is(err, ErrClaimNotAllowed) {
+		t.Errorf("copied again after its account went: %v", err)
+	}
+}
+
+// Many identities guessing one person's password there, one try each:
+// the limit is per username on the old server too.
+func TestCopyAttemptsPerOldUsername(t *testing.T) {
+	p, fake, from := copySetup(t, "")
+	for i := range maxFailures {
+		id := identity.Identity{Subject: fmt.Sprint("guesser-", i)}
+		if _, _, err := p.CopyIn(context.Background(), id, from, "alice", "wrong", history, nil); !errors.Is(err, ErrClaimFailed) {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+	before := len(fake.logins)
+	if _, _, err := p.CopyIn(context.Background(), identity.Identity{Subject: "another"}, from, "Alice", "wrong", history, nil); !errors.Is(err, ErrRateLimited) {
+		t.Errorf("a new identity, the same username: %v, want ErrRateLimited", err)
 	}
 	if len(fake.logins) != before {
 		t.Error("the server was asked despite the limit")

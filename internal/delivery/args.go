@@ -77,6 +77,14 @@ type job struct {
 	// past the keyframe, which ffmpeg's seek would land before).
 	StartSeconds float64
 	SeekSeconds  float64
+	// Parts is how many files the input is: a stacked film's, more than
+	// one (input).
+	Parts int
+	// Offset is the file's own time at the film's start (a Matroska
+	// file's first keyframe, when its times don't start at 0): ffmpeg
+	// keeps the file's times (-copyts), so a time compared to its packets'
+	// or frames' adds it. Its -ss counts from the start already.
+	Offset float64
 }
 
 // errArgs is an order Overfin's ffmpeg doesn't make.
@@ -119,20 +127,20 @@ func outWidth(v *wire.VideoStream, h int) int {
 	return (sw * h / sh) &^ 1
 }
 
-// hdr says whether the copy's picture is HDR (PQ or HLG).
+// hdr says whether the copy's picture is HDR (PQ, HLG or Dolby Vision).
 func hdr(v *wire.VideoStream) bool {
-	if v == nil || v.Colour == nil || v.Colour.Transfer == nil {
-		return false
-	}
-	t := *v.Colour.Transfer
-	return t == wire.TransferPQ || t == wire.TransferHLG
+	// As the plan judges it (wire's HighDynamicRange): Dolby Vision too,
+	// whose profile 5 carries no transfer tag. Taken for SDR, its picture
+	// came out purple and green.
+	return v != nil && v.HighDynamicRange()
 }
 
 // ffmpegArgs are ffmpeg's arguments for a job, on hw: closed values only,
 // besides the output folder's path, which Overfin gives. The input is the
 // file Overfin opened (descriptor 3), read as its sniffed type only, with
 // the file protocol only: a file that is really a playlist or a concat
-// list can't make ffmpeg open anything else (rule 142).
+// list can't make ffmpeg open anything else (rule 142). A stacked film's
+// parts are read through a concat list Overfin writes (input).
 func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 	o := j.Order
 	if o.Video == nil && o.Audio == nil || j.Demuxer == "" {
@@ -185,7 +193,13 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 		// (subtitles.Keyframes reads no keyframes from the others).
 		a = append(a, "-fflags", "+genpts")
 	}
-	a = append(a, "-protocol_whitelist", "file", "-f", j.Demuxer, "-i", "file:/proc/self/fd/3", "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "0")
+	if j.Parts > 1 {
+		// A stacked film's parts, listed in descriptor 3 (input).
+		a = append(a, "-protocol_whitelist", "file", "-format_whitelist", "concat,"+j.Demuxer, "-f", "concat", "-safe", "0")
+	} else {
+		a = append(a, "-protocol_whitelist", "file", "-f", j.Demuxer)
+	}
+	a = append(a, "-i", "file:/proc/self/fd/3", "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "0")
 	if o.Video != nil {
 		a = append(a, "-map", "0:"+strconv.Itoa(j.VideoIndex))
 	}
@@ -237,7 +251,7 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 			if j.StartSeconds > 0 {
 				// The audio before the start, which the picture's keyframe
 				// brought in, is dropped.
-				a = append(a, "-bsf:a", fmt.Sprintf("noise=drop='lt(pts*tb\\,%.3f)'", j.StartSeconds))
+				a = append(a, "-bsf:a", fmt.Sprintf("noise=drop='lt(pts*tb\\,%.3f)'", j.StartSeconds+j.Offset))
 			}
 		} else {
 			aa, err := audioArgs(au, j.AudioChannels)
@@ -247,7 +261,7 @@ func ffmpegArgs(j job, hw Hardware) ([]string, error) {
 			if o.Video != nil && o.Video.Copy && j.StartSeconds > 0 {
 				// The audio before the start, which the picture's keyframe
 				// brought in, is dropped.
-				trim := fmt.Sprintf("atrim=start=%.3f", j.StartSeconds)
+				trim := fmt.Sprintf("atrim=start=%.3f", j.StartSeconds+j.Offset)
 				if i := slices.Index(aa, "-af"); i >= 0 {
 					aa[i+1] = trim + "," + aa[i+1]
 				} else {

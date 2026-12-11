@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync"
 
 	rtmdb "github.com/C0PT3R/reelid/tmdb"
 	"github.com/overfin/server/internal/catalog"
@@ -37,6 +38,10 @@ type Source struct {
 	Searcher func() Searcher // nil: no TMDB now
 	// OrderSource answers Orders and OrderSeasons; nil: none.
 	OrderSource OrderSource
+	// english is the seasons (series/season) whose English names TMDB was
+	// asked for since Overfin started: one it has none for isn't asked
+	// again at each index of the series.
+	english sync.Map
 }
 
 // OrderSource is TMDB asked for a series' other orders (episode groups).
@@ -128,11 +133,17 @@ func (s *Source) EnsureEnglish(ctx context.Context, series, season int) error {
 	if err != nil || !ok || len(eps) == 0 || eps[0].NameEn != "" || s.Searcher == nil {
 		return err
 	}
+	if _, asked := s.english.Load([2]int{series, season}); asked {
+		return nil
+	}
 	src := s.Searcher()
 	if src == nil {
 		return nil
 	}
 	names, err := src.EnglishNamesByID(ctx, series, season)
+	if err == nil {
+		s.english.Store([2]int{series, season}, true)
+	}
 	if err != nil || len(names) == 0 {
 		return err // none: the server's language is English, or TMDB has none
 	}

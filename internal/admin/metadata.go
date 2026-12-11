@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/overfin/server/internal/images"
+	"github.com/overfin/server/internal/imagesize"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/textclean"
 	"github.com/overfin/server/internal/tmdb"
@@ -384,7 +385,7 @@ func (p *Panel) artwork(w http.ResponseWriter, r *http.Request, _ *session) {
 		}
 		data, contentType = u.Data, u.ContentType
 		if p.Images != nil {
-			if data, err = p.Images.Resized(r.Context(), uploadImageID+upload, u.Data, u.ContentType, images.Smallest(u.Type)); err != nil {
+			if data, err = p.Images.Resized(r.Context(), uploadImageID+upload, u.Data, u.ContentType, imagesize.Smallest(u.Type)); err != nil {
 				p.fail(w, "making an uploaded image smaller", err)
 				return
 			}
@@ -396,7 +397,7 @@ func (p *Panel) artwork(w http.ResponseWriter, r *http.Request, _ *session) {
 			return
 		}
 		// The smallest: the panel shows thumbnails.
-		if data, contentType, err = p.Images.TMDB(r.Context(), ref, images.Smallest(ref.Type), func(context.Context) error { return nil }); err != nil {
+		if data, contentType, err = p.Images.TMDB(r.Context(), ref, imagesize.Smallest(ref.Type), func(context.Context) error { return nil }); err != nil {
 			notFound(w, "No such image")
 			return
 		}

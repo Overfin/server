@@ -2,10 +2,12 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -55,6 +57,25 @@ func (l *ProxyListener) Accept() (net.Conn, error) {
 		return c, nil
 	}
 	return &proxiedConn{Conn: c}, nil
+}
+
+type proxiedKey struct{}
+
+// ConnContext is http.Server's: it marks the requests on a connection from
+// a proxy in front (proxiedConn), for Proxied.
+func ConnContext(ctx context.Context, c net.Conn) context.Context {
+	if _, ok := c.(*proxiedConn); ok {
+		return context.WithValue(ctx, proxiedKey{}, true)
+	}
+	return ctx
+}
+
+// Proxied reports whether a request came through a proxy in front that
+// sends the PROXY protocol: the internet's way in, when the gateway is
+// beside its backend behind one.
+func Proxied(r *http.Request) bool {
+	v, _ := r.Context().Value(proxiedKey{}).(bool)
+	return v
 }
 
 // proxyHeaderWait is how long a proxy has to send its header.

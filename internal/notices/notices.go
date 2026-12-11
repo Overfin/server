@@ -114,7 +114,7 @@ func (n *Notifier) Joined(acct *store.Account) {
 		if err != nil || !set.Joined {
 			return
 		}
-		n.send(ctx, set, Event{Kind: "joined", Account: acct})
+		n.send(ctx, set, Event{Kind: "joined", Account: acct}, byEmail|byHook)
 	}()
 }
 
@@ -149,17 +149,22 @@ func (n *Notifier) Check(ctx context.Context, now time.Time) error {
 	}
 	ahead := now.AddDate(0, 0, max(set.Days, 1))
 	// Emails wait for email to be set up: a notice recorded as sent
-	// without it would never be sent.
+	// without it would never be sent. The admins' email and the webhook
+	// are recorded apart (migration 182), so one doesn't wait on the
+	// other.
 	mail := n.Managed && n.sender() != nil
-	toAdmins := (set.Admins && mail) || set.Webhook != ""
+	admins, hook := set.Admins && mail, set.Webhook != ""
 	for _, due := range []struct {
-		kind     string
-		on       bool
-		from, to time.Time
+		kind, event string
+		on          bool
+		from, to    time.Time
+		way         way
 	}{
-		{"expiring", set.Expiring && toAdmins, now, ahead},
-		{"warned", set.Person && mail, now, ahead},
-		{"expired", set.Expired && toAdmins, now.Add(-expiredFor), now},
+		{"expiring", "expiring", set.Expiring && admins, now, ahead, byEmail},
+		{"expiring-hook", "expiring", set.Expiring && hook, now, ahead, byHook},
+		{"warned", "warned", set.Person && mail, now, ahead, 0},
+		{"expired", "expired", set.Expired && admins, now.Add(-expiredFor), now, byEmail},
+		{"expired-hook", "expired", set.Expired && hook, now.Add(-expiredFor), now, byHook},
 	} {
 		if !due.on {
 			continue
@@ -169,13 +174,19 @@ func (n *Notifier) Check(ctx context.Context, now time.Time) error {
 			return err
 		}
 		for _, a := range accounts {
+			var started bool
 			if due.kind == "warned" {
-				n.warn(ctx, a)
+				started = n.warn(ctx, a)
 			} else {
-				n.send(ctx, set, Event{Kind: due.kind, Account: a})
+				started = n.send(ctx, set, Event{Kind: due.event, Account: a}, due.way)
 			}
-			// Recorded even when it failed, so a broken webhook doesn't
-			// send it again every hour; the log says it failed.
+			// Recorded even when sending failed, so a broken webhook
+			// doesn't send it again every hour (the log says it failed);
+			// not when it never started (its words couldn't be written):
+			// tried again at the next check.
+			if !started {
+				continue
+			}
 			if err := n.Store.NoticeSent(ctx, a.ID, due.kind, a.Expires, now); err != nil {
 				return err
 			}
@@ -184,12 +195,22 @@ func (n *Notifier) Check(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// send tells the admins (by email) and the webhook about an event.
-func (n *Notifier) send(ctx context.Context, set store.NoticeSettings, ev Event) {
+// way is where a notice goes: the admins' email, the webhook, or both.
+type way int
+
+const (
+	byEmail way = 1 << iota
+	byHook
+)
+
+// send tells the admins (by email) and the webhook about an event, as the
+// way and the settings say, and whether sending started: false when its
+// words couldn't be written.
+func (n *Notifier) send(ctx context.Context, set store.NoticeSettings, ev Event, w way) bool {
 	_, lang, _, err := n.Store.Languages(ctx)
 	if err != nil {
 		n.Logger.Error("notices: reading the default language failed", "err", err)
-		return
+		return false
 	}
 	v := emails.Vars{Name: n.name(ctx, ev.Account), Date: ev.Account.Expires}
 	// A new account's label can only be its invitation's name (nothing
@@ -202,16 +223,17 @@ func (n *Notifier) send(ctx context.Context, set store.NoticeSettings, ev Event)
 	msg, err := n.Emails.Write(ctx, ev.Kind, lang, v)
 	if err != nil {
 		n.Logger.Error("notices: writing a notice failed", "notice", ev.Kind, "err", err)
-		return
+		return false
 	}
-	if set.Admins {
+	if w&byEmail != 0 && set.Admins {
 		n.toAdmins(ctx, ev.Kind, msg)
 	}
-	if set.Webhook != "" {
+	if w&byHook != 0 && set.Webhook != "" {
 		if err := n.post(ctx, set.Webhook, ev, v, msg.Subject); err != nil {
 			n.Logger.Warn("notices: the webhook failed", "notice", ev.Kind, "err", err)
 		}
 	}
+	return true
 }
 
 // toAdmins emails the admins, each in the server's default language, and
@@ -238,27 +260,31 @@ func (n *Notifier) toAdmins(ctx context.Context, kind string, msg mail.Message) 
 	return sent
 }
 
-// warn emails a person whose access ends soon, in their language.
-func (n *Notifier) warn(ctx context.Context, a *store.Account) {
+// warn emails a person whose access ends soon, in their language, and
+// says whether sending started (or there's nobody to write to): false
+// when its words couldn't be written.
+func (n *Notifier) warn(ctx context.Context, a *store.Account) bool {
 	sender := n.sender()
 	if sender == nil {
-		return
+		return false
 	}
 	u, err := n.Store.UserBySubject(ctx, a.Subject)
 	if err != nil || u.Email == "" || u.Disabled {
-		return // nobody to write to
+		return true // nobody to write to
 	}
 	lang, err := n.Store.LanguageOf(ctx, a)
 	if err != nil || lang == "" {
 		_, lang, _, _ = n.Store.Languages(ctx)
 	}
 	msg, err := n.Emails.Write(ctx, "ending", lang, emails.Vars{Link: n.Site, Date: a.Expires})
-	if err == nil {
-		err = sender.SendMessage(ctx, u.Email, msg)
-	}
 	if err != nil {
+		n.Logger.Error("notices: writing a notice failed", "notice", "ending", "err", err)
+		return false
+	}
+	if err := sender.SendMessage(ctx, u.Email, msg); err != nil {
 		n.Logger.Warn("notices: emailing someone whose access ends failed", "err", err)
 	}
+	return true
 }
 
 func (n *Notifier) sender() Sender {
@@ -297,7 +323,8 @@ func (n *Notifier) person(ctx context.Context, a *store.Account) string {
 }
 
 // Payload is what the webhook receives. Content and Text carry the
-// notice in words, as Discord and Slack read them. AllowedMentions keeps
+// notice in words, as Discord and Slack read them, escaped so that a
+// name's markup shows as written. AllowedMentions keeps
 // Discord from pinging anyone a name in the words would mention: names
 // are chosen by the people they belong to ("@everyone", say).
 type Payload struct {
@@ -313,6 +340,26 @@ type Payload struct {
 	At        string `json:"at"`
 }
 
+// slackText is text as Slack shows it as written: its "<…>" are links
+// and mentions (<@U…> pings someone), and "&", "<", ">" are escaped.
+func slackText(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
+// discordText is text as Discord shows it as written: its markdown
+// (masked links "[…](…)", emphasis, code, spoilers, headings, quotes)
+// escaped with a backslash; mentions are off already (AllowedMentions).
+func discordText(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune("\\*_~`|[]()<>#", r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 // allowedMentions is Discord's: an empty list, no mentions at all.
 type allowedMentions struct {
 	Parse []string `json:"parse"`
@@ -321,7 +368,7 @@ type allowedMentions struct {
 // post sends an event to the webhook, signed when there's a key:
 // X-Overfin-Signature is "sha256=" and the HMAC-SHA256 of the body, in hex.
 func (n *Notifier) post(ctx context.Context, address string, ev Event, v emails.Vars, text string) error {
-	p := Payload{Event: "test", Content: text, Text: text, AllowedMentions: allowedMentions{Parse: []string{}},
+	p := Payload{Event: "test", Content: discordText(text), Text: slackText(text), AllowedMentions: allowedMentions{Parse: []string{}},
 		At: time.Now().UTC().Format(time.RFC3339)}
 	if ev.Account != nil {
 		p.Event = "account." + ev.Kind

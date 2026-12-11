@@ -55,10 +55,10 @@ func TestRestartOnlySiteAddressFromRedirect(t *testing.T) {
 	}
 }
 
-// With Pocket ID, Overfin pushes its OIDC client (ID, secret, callback)
-// and groups to Pocket ID once, at start (setUpPocketID): a reload
-// changing them makes Overfin use settings Pocket ID doesn't have.
-func TestRestartOnlyPocketIDClient(t *testing.T) {
+// With Pocket ID, what Overfin gave Pocket ID (its OIDC client's ID,
+// secret and callback, the required group) changed by a reload is given
+// again (pocketIDChanged), not refused.
+func TestPocketIDChanged(t *testing.T) {
 	base := func() *config.Config {
 		return &config.Config{Identity: config.Identity{Mode: "oidc"},
 			Connector: config.Connector{Kind: "pocketid", URL: "https://id.example.org"},
@@ -73,8 +73,14 @@ func TestRestartOnlyPocketIDClient(t *testing.T) {
 	} {
 		old, n := base(), base()
 		change(n)
-		if got := restartOnly(old, n); len(got) == 0 {
-			t.Errorf("%s changed with Pocket ID: reload takes it, Pocket ID keeps the old", name)
+		if got := restartOnly(old, n); len(got) != 0 {
+			t.Errorf("%s: restart only (%v)", name, got)
 		}
+		if !pocketIDChanged(old, n) {
+			t.Errorf("%s changed with Pocket ID: not given again", name)
+		}
+	}
+	if old := base(); pocketIDChanged(old, base()) {
+		t.Error("nothing changed, given again")
 	}
 }

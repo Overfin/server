@@ -120,7 +120,7 @@ func (l Library) sourcesOf(ctx context.Context, p *store.Profile, id, language s
 // alone.
 func speaks(audio []string, language string) bool {
 	for _, a := range audio {
-		if a == language || lang.Base(a) == lang.Base(language) {
+		if a == language || lang.Same(a, language) {
 			return true
 		}
 	}
@@ -240,11 +240,13 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 	// the player names, else, for a player that names none, this
 	// browser's of the title there (another audio track or a quality
 	// restarts a playback, and the browser's stop of the old one may come
-	// after this start). The engine names it to the paired server, which
-	// counts the two as one and ends the old one once this one is
-	// answered (one on another paired server, the engine stops first);
-	// here it counts as this one's, and ends once this one has started.
-	// When this one is refused, it goes on.
+	// after this start). Of the same paired server, the engine names it
+	// there, which counts the two as one and ends the old one once this
+	// one is answered; here it counts as this one's, and ends once this
+	// one has started. One on another paired server isn't named to the
+	// engine (which would stop it before asking): it ends, its stop
+	// sent, once this one has started. When this one is refused, it goes
+	// on.
 	old := rp.replaces
 	if old == nil {
 		for _, s := range pb.Tickets.Where(func(s *playback.Stream) bool {
@@ -255,7 +257,7 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 		}
 	}
 	replaces := ""
-	if old != nil && old.Remote != nil {
+	if old != nil && old.Remote != nil && old.Remote.PeerID == peer {
 		replaces = old.Remote.ID()
 	}
 	kbps := rp.req.BitrateCap(pb.MaxBitrateKbps, 0)
@@ -265,19 +267,12 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 		Replaces: replaces})
 	if err != nil {
 		pb.Logger.Info("a paired server didn't start a playback", "peer", peer, "err", err)
-		if replaces != "" && old.Remote.PeerID != peer {
-			// On another paired server: the engine stops it before it
-			// asks, but not when it refused first (an invalid request, a
-			// pairing unusable, no stream there). Ended here, its stop
-			// sent: one the engine stopped already is simply not found.
-			pb.end(old, "stopped", "")
-		}
 		sendRemoteError(w, err)
 		return nil, msfp.RemotePlayback{}, false
 	}
 	if replaces != "" {
-		// Ended there by the paired server (or stopped by the engine,
-		// on another): no stop to send when it ends here.
+		// Ended there by the paired server: no stop to send when it ends
+		// here.
 		old.Remote.Replaced.Store(true)
 	}
 	stop := func() {
@@ -338,7 +333,7 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 		return nil, msfp.RemotePlayback{}, false
 	}
 	if old != nil {
-		pb.replacedBy(old, s, false) // a paired server's streams aren't renewed
+		pb.replacedBy(ctx, old, s, false) // a paired server's streams aren't renewed
 	}
 	pb.Logger.Info("playback started on a paired server", "playback", s.ID, "peer", peer, "method", got.Method,
 		"delivery", rp.req.Delivery)

@@ -120,7 +120,7 @@ func TestAllowLoopback(t *testing.T) {
 		io.WriteString(w, "same machine")
 	}))
 	defer ts.Close()
-	client := &http.Client{Transport: Transport()}
+	client := &http.Client{Transport: &http.Transport{DialContext: DialContext}}
 	if res, err := client.Get(ts.URL); err == nil {
 		res.Body.Close()
 		t.Fatal("loopback reached by default")

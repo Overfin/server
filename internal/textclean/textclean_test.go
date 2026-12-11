@@ -53,3 +53,38 @@ func TestName(t *testing.T) {
 		}
 	}
 }
+
+// A cut keeps characters whole: a decomposed accent with its letter, a
+// joined emoji, a flag, a skin tone, England's flag.
+func TestPlainCutsWholeCharacters(t *testing.T) {
+	family := "\U0001F468\u200D\U0001F469\u200D\U0001F467"
+	england := "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"
+	for _, tt := range []struct {
+		in   string
+		max  int
+		want string
+	}{
+		{"cafe\u0301", 5, "caf"},           // e + its accent: both go
+		{"cafe\u0301", 6, "cafe\u0301"},    // fits
+		{"a" + family, 1 + 4 + 3 + 4, "a"}, // a family cut after its joiner: it goes whole
+		{"a" + family, 1 + 4, "a"},         // before its first joiner
+		{"a\U0001F1EB\U0001F1F7\U0001F1E8\U0001F1E6", 1 + 4 + 4 + 4, "a\U0001F1EB\U0001F1F7"}, // France, half of Canada
+		{"a\U0001F1EB\U0001F1F7", 1 + 4, "a"},                                                 // half of France
+		{"a\U0001F44D\U0001F3FD", 1 + 4, "a"},                                                 // a thumb without its tone
+		{"a" + england, 1 + 4 + 8, "a"},                                                       // England's flag cut in its tags
+		{"\u0928\u092E\u0938\u094D\u0924\u0947", 9 + 2, "\u0928\u092E"},                       // a letter cut from its virama goes with it
+	} {
+		got := Plain(tt.in, tt.max)
+		if got != tt.want {
+			t.Errorf("Plain(%q, %d) = %q, want %q", tt.in, tt.max, got, tt.want)
+		}
+	}
+}
+
+// A name typed decomposed is the same name, one character for each.
+func TestNameNFC(t *testing.T) {
+	name, ok := Name("Ame\u0301lie", 6)
+	if !ok || name != "Am\u00E9lie" {
+		t.Errorf("Name = %q %v", name, ok)
+	}
+}

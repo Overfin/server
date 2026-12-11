@@ -43,7 +43,8 @@
   children").
 - **Continue watching, a list and favorites (each with a page of its
   own), and watched marks** per profile, and **a history**: each film and
-  episode the profile watched, the latest first, with its date; and the
+  episode the profile played or marked watched, the latest first, with its
+  date (unmarking one marked by mistake takes it out again); and the
   right to download what's kept about them, or delete it.
 - **Their account's limits**, spelled out with their profiles: how many
   profiles, how many streams at once, and how profiles share them.
@@ -83,7 +84,8 @@
   ages up to, except other categories), each in the site's menu with its
   page, and on the home page if you like; the libraries can leave the
   menu. A template, or an account's owner, can keep profiles to some
-  categories.
+  categories. A category others leave out can't be deleted while they
+  do: they'd show its titles.
 - **A control panel**: what's playing now (and stopping it), people and
   their accounts, notices (an account made, access ending, by email or
   webhook), invitations, templates (how many streams and profiles an

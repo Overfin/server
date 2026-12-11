@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/netip"
 	"sync"
 	"sync/atomic"
@@ -47,21 +46,6 @@ func DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	return d(ctx, network, addr)
 }
 
-// Transport is an HTTP transport whose connections go through DialContext:
-// no proxy from the environment, TLS end to end with the other server.
-func Transport() *http.Transport {
-	return &http.Transport{
-		DialContext:         DialContext,
-		TLSHandshakeTimeout: 10 * time.Second,
-		MaxIdleConnsPerHost: 8,
-		IdleConnTimeout:     90 * time.Second,
-		ForceAttemptHTTP2:   true,
-		// Never asked compressed (MSFP core section 3, "Content codings:
-		// none"): the signature covers the bytes as sent.
-		DisableCompression: true,
-	}
-}
-
 // loopback is the operator's choice to reach paired servers on this
 // machine ([federation] allow_loopback): off by default.
 var loopback atomic.Bool
@@ -70,6 +54,9 @@ var loopback atomic.Bool
 // server on the same machine), or not, the default. Nothing else refused
 // is ever allowed.
 func AllowLoopback(on bool) { loopback.Store(on) }
+
+// LoopbackAllowed says whether AllowLoopback is on.
+func LoopbackAllowed() bool { return loopback.Load() }
 
 // ErrRefused is the error for an address Overfin never dials for a peer.
 var ErrRefused = errors.New("an address Overfin doesn't connect to for a paired server")

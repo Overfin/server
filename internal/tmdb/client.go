@@ -36,6 +36,13 @@ func ValidToken(token string) bool {
 // BaseURL is TMDB's API.
 const BaseURL = "https://api.themoviedb.org/3"
 
+// maxListed caps how many results one list answer keeps: TMDB's pages
+// hold 20, and a broken answer could hold ~100k in maxResponse.
+const maxListed = 20
+
+// listed is the first maxListed of results.
+func listed[T any](results []T) []T { return results[:min(len(results), maxListed)] }
+
 // maxResponse bounds every response read from TMDB.
 const maxResponse = 4 << 20
 
@@ -212,7 +219,8 @@ func (c *Client) listAgain(ctx context.Context, path string) refetch {
 		var raw struct {
 			Results []rawTitle `json:"results"`
 		}
-		return raw.Results, c.get(ctx, path, q, &raw) == nil
+		ok := c.get(ctx, path, q, &raw) == nil
+		return listed(raw.Results), ok
 	}
 }
 
@@ -597,6 +605,7 @@ func (c *Client) page(ctx context.Context, path, kind string, q url.Values) (*Pa
 	if err := c.get(ctx, path, q, &raw); err != nil {
 		return nil, err
 	}
+	raw.Results = listed(raw.Results)
 	var titles []*rawTitle
 	for i := range raw.Results {
 		titles = append(titles, &raw.Results[i])

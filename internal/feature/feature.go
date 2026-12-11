@@ -70,6 +70,9 @@ type Host interface {
 	// visitor may have an account (required group…), and that they have
 	// none yet.
 	HandleVisitor(pattern string, h VisitorHandler) error
+	// Handle and HandleVisitor are for Setup only: elsewhere (an offer, an
+	// export, a hook) they answer an error.
+	//
 	// HandleAdmin registers a control panel route, for the feature's tab.
 	// The pattern is "METHOD /path"; the core files it under
 	// /admin/api/modules/<name>/path, on the panel's private listener, where
@@ -83,15 +86,25 @@ type Host interface {
 	// SiteURL is the site's address, e.g. "https://example.org", for links
 	// to it; empty when the core doesn't know it.
 	SiteURL() string
+	// Demo says the server is a demo (site.demo): visitors share its
+	// accounts, and nothing they do may last (the core refuses what
+	// would; a feature offers nothing that would).
+	Demo() bool
 	// SignUpLink is the link where people make their account at the
-	// identity provider, for an invitation that has uses left until a time.
+	// identity provider, for an invitation that has uses left (0: no
+	// limit) until a time.
 	// previous is the ID it returned last time for that invitation (empty
 	// the first time): that link is given again while it works, and a new
-	// one is made only once it has expired, so no more people sign up than
-	// the invitation allows. The link is empty when the previous one is
-	// used up, or when the provider has no such links (people then sign up
-	// as it lets them).
+	// one is made only once it has expired, or is used up while the
+	// invitation allows more than it did, so no more people sign up than
+	// the invitation allows. The link is empty when the invitation's
+	// sign-ups are used up, or when the provider has no such links (people
+	// then sign up as it lets them).
 	SignUpLink(ctx context.Context, previous string, uses int, until time.Time) (link, id string, err error)
+	// DropSignUpLink deletes the link with that ID at the identity
+	// provider, its invitation deleted or used up: nobody signs up with it
+	// any more. Nothing to do without one.
+	DropSignUpLink(ctx context.Context, id string) error
 	// DB is the feature's own database: its tables, and nothing else. The
 	// core's data is reached through the host, never directly.
 	DB() *sql.DB
@@ -148,7 +161,9 @@ type Backend interface {
 // accounts: when the core deletes some, it tells every feature that has
 // them, and the feature deletes what it holds about
 // them (or, for what must stay counted, cuts the link). db is the feature's
-// own database. An error is logged; the deletion itself goes on.
+// own database. An error is logged and the feature told again by the
+// hourly housekeeping until it succeeds, so each must be safe to repeat;
+// the deletion itself goes on.
 type Forgetter interface {
 	ForgetProfiles(ctx context.Context, db *sql.DB, profileIDs []string) error
 	ForgetAccount(ctx context.Context, db *sql.DB, accountID string) error

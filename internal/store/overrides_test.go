@@ -132,3 +132,45 @@ func TestClearOverrideOverAMatch(t *testing.T) {
 		t.Errorf("after the next pass: %s", key)
 	}
 }
+
+// A hand fix undone on a film and a series Overfin had no TMDB title for:
+// what profiles did goes back with the files, to the keys they have again
+// (the film's own, the series' episodes' own).
+func TestClearOverrideWithoutAMatch(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	_, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	id := func(n int) string { return strings.Repeat("0", 31) + string(rune('a'+n)) }
+	one := 1
+	s.PutCatalog(ctx, []CatalogItem{
+		{ID: id(0), Kind: "movie", Name: "Home video", SortName: "h"},
+		{ID: id(1), Kind: "series", Name: "Home show", SortName: "s"},
+		{ID: id(2), Kind: "episode", Name: "E", SortName: "e", SeriesID: id(1), SeasonNumber: &one, EpisodeNumber: &one},
+	}, 1)
+	s.RefreshTitleKeys(ctx)
+	if err := s.SetOverride(ctx, id(0), "11", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetOverride(ctx, id(1), "22", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := s.TitleKeys(ctx, []string{id(0), id(2)})
+	if keys[id(0)] != "movie/tmdb/11" || !strings.HasPrefix(keys[id(2)], "series/tmdb/22/") {
+		t.Fatalf("fixed: %v", keys)
+	}
+	s.RecordPlay(ctx, prof.ID, keys[id(0)], id(0), 0, true, time.Now())
+	s.RecordPlay(ctx, prof.ID, keys[id(2)], id(2), 0, true, time.Now())
+	for _, item := range []string{id(0), id(1)} {
+		if err := s.ClearOverride(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys, _ = s.TitleKeys(ctx, []string{id(0), id(2)})
+	for _, item := range []string{id(0), id(2)} {
+		var n int
+		s.db.QueryRowContext(ctx, `SELECT count(*) FROM profile_titles WHERE title = ? AND played = 1`, keys[item]).Scan(&n)
+		if !strings.HasPrefix(keys[item], "item/") || n != 1 {
+			t.Errorf("%s undone: key %s, watched %d", item, keys[item], n)
+		}
+	}
+}

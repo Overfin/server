@@ -93,6 +93,11 @@ func (r *Registrar) HandleNavigation(pattern string, h http.Handler) error {
 	if method != http.MethodGet || strings.Contains(prefix, "{") || (strings.Contains(last, "{") && !coded) {
 		return fmt.Errorf("route %q: navigation routes must be GET with a fixed path, ending in a code at most", pattern)
 	}
+	// A code right under the API's root would let every one-word API
+	// route be reached from another site.
+	if coded && prefix == "/api/v1/" {
+		return fmt.Errorf("route %q: a navigation route's code comes after a fixed word", pattern)
+	}
 	if err := r.add(pattern, h, true); err != nil {
 		return err
 	}
@@ -116,9 +121,11 @@ func (r *Registrar) HandlePage(pattern string, h http.Handler) error {
 	if prev, ok := r.routes[pattern]; ok {
 		return fmt.Errorf("route %q already registered by %s", pattern, prev)
 	}
+	if err := handle(r.mux, pattern, h); err != nil {
+		return err
+	}
 	r.routes[pattern] = r.owner
 	r.public[pattern] = true
-	r.mux.Handle(pattern, h)
 	if prefix, coded := strings.CutSuffix(path, "/{code}"); coded {
 		r.codes[prefix+"/"] = true
 	} else {
@@ -207,9 +214,24 @@ func (r *Registrar) add(pattern string, h http.Handler, public bool) error {
 	if prev, ok := r.routes[pattern]; ok {
 		return fmt.Errorf("route %q already registered by %s", pattern, prev)
 	}
+	if err := handle(r.mux, pattern, r.timed(pattern, h)); err != nil {
+		return err
+	}
 	r.routes[pattern] = r.owner
 	r.public[pattern] = public
-	r.mux.Handle(pattern, r.timed(pattern, h))
+	return nil
+}
+
+// handle adds a route to mux, a pattern overlapping another's an error
+// (ServeMux panics on one): a part whose routes depend on a setting is
+// set up again on each change, never taking the server down.
+func handle(mux *http.ServeMux, pattern string, h http.Handler) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("route %q: %v", pattern, p)
+		}
+	}()
+	mux.Handle(pattern, h)
 	return nil
 }
 

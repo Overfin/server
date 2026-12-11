@@ -1,6 +1,7 @@
 package subtitles
 
 import (
+	"bytes"
 	"encoding/hex"
 	"testing"
 )
@@ -79,7 +80,10 @@ func TestH264SPS(t *testing.T) {
 	avcC := append([]byte{1, 0x4d, 0x40, 0x33, 0xff, 0xe1, 0, byte(len(sps))}, sps...)
 	lengths := append(append([]byte{0, 0, 0, 3, 0x09, 0x10, 0x00, 0, 0, 0, byte(len(sps))}, sps...), 0, 0, 0, 1, 0x65)
 	annexB := append(append([]byte{0, 0, 0, 1, 0x09, 0x10, 0, 0, 1}, sps...), 0, 0, 0, 1, 0x68, 0xee)
-	for name, b := range map[string][]byte{"annex B": annexB, "avcC": avcC, "lengths": lengths} {
+	// A first NAL unit of 300 bytes: its length reads as a start code.
+	sei := append([]byte{0, 0, 1, 44, 0x06}, bytes.Repeat([]byte{0x11}, 299)...)
+	long := append(append(sei, 0, 0, 0, byte(len(sps))), sps...)
+	for name, b := range map[string][]byte{"annex B": annexB, "avcC": avcC, "lengths": lengths, "a long first length": long} {
 		if got := h264SPS(b); string(got) != string(sps) {
 			t.Errorf("%s: %x", name, got)
 		}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/feature"
@@ -108,22 +109,28 @@ type forgetter struct {
 	logger *slog.Logger
 }
 
-func (f forgetter) ForgetProfiles(ctx context.Context, profileIDs []string) {
+func (f forgetter) ForgetProfiles(ctx context.Context, profileIDs []string, only []string) (failed []string) {
 	for _, m := range modules {
-		if mf, ok := m.(feature.Forgetter); ok {
-			if err := mf.ForgetProfiles(ctx, f.dbs[m.Info().Name], profileIDs); err != nil {
-				f.logger.Error("a module couldn't forget deleted profiles", "module", m.Info().Name, "err", err)
+		name := m.Info().Name
+		if mf, ok := m.(feature.Forgetter); ok && (only == nil || slices.Contains(only, name)) {
+			if err := mf.ForgetProfiles(ctx, f.dbs[name], profileIDs); err != nil {
+				f.logger.Error("a module couldn't forget deleted profiles, told again within the hour", "module", name, "err", err)
+				failed = append(failed, name)
 			}
 		}
 	}
+	return failed
 }
 
-func (f forgetter) ForgetAccount(ctx context.Context, accountID string) {
+func (f forgetter) ForgetAccount(ctx context.Context, accountID string, only []string) (failed []string) {
 	for _, m := range modules {
-		if mf, ok := m.(feature.Forgetter); ok {
-			if err := mf.ForgetAccount(ctx, f.dbs[m.Info().Name], accountID); err != nil {
-				f.logger.Error("a module couldn't forget a deleted account", "module", m.Info().Name, "err", err)
+		name := m.Info().Name
+		if mf, ok := m.(feature.Forgetter); ok && (only == nil || slices.Contains(only, name)) {
+			if err := mf.ForgetAccount(ctx, f.dbs[name], accountID); err != nil {
+				f.logger.Error("a module couldn't forget a deleted account, told again within the hour", "module", name, "err", err)
+				failed = append(failed, name)
 			}
 		}
 	}
+	return failed
 }

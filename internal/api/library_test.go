@@ -132,8 +132,8 @@ type options struct {
 	mailbox  *mailbox
 	signIn   **api.Managed
 	freshFor time.Duration
-	// signUp, when set, makes the identity provider's sign-up links.
-	signUp func(ctx context.Context, previous string, uses int, until time.Time) (string, string, error)
+	// signUps, when set, make the identity provider's sign-up links.
+	signUps api.SignUps
 	// playback, when set, receives the playback handler (the control
 	// panel's live view uses it).
 	playback *api.Playback
@@ -340,7 +340,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 	}
 	for _, m := range o.modules {
 		mounts = append(mounts, api.Mount{Module: m, Library: lib, DB: moduleDB(m), Logger: logger,
-			Settings: o.settings[m.Info().Name], Admin: o.admin, SignUp: o.signUp,
+			Settings: o.settings[m.Info().Name], Admin: o.admin, SignUps: o.signUps,
 			SiteURL: "https://media.example.org"})
 	}
 	st.SetForgetter(testForgetter{modules: all, dbs: dbs})
@@ -797,20 +797,22 @@ type testForgetter struct {
 	dbs     map[string]*sql.DB
 }
 
-func (f testForgetter) ForgetProfiles(ctx context.Context, ids []string) {
+func (f testForgetter) ForgetProfiles(ctx context.Context, ids []string, _ []string) []string {
 	for _, m := range f.modules {
 		if mf, ok := m.(feature.Forgetter); ok {
 			mf.ForgetProfiles(ctx, f.dbs[m.Info().Name], ids)
 		}
 	}
+	return nil
 }
 
-func (f testForgetter) ForgetAccount(ctx context.Context, id string) {
+func (f testForgetter) ForgetAccount(ctx context.Context, id string, _ []string) []string {
 	for _, m := range f.modules {
 		if mf, ok := m.(feature.Forgetter); ok {
 			mf.ForgetAccount(ctx, f.dbs[m.Info().Name], id)
 		}
 	}
+	return nil
 }
 
 // otherServer is the Jellyfin server a site replaces, for migration: its

@@ -166,6 +166,33 @@ func ownSeasons(ctx context.Context, src TitleSource, series int) (map[int]*tmdb
 	return src.Seasons(ctx, series, numbers)
 }
 
+// englishSpecials gives TMDB's own specials (season 0 of seasons) their
+// English names, when the server's language isn't English: files are named
+// in it (store's own_specials). Without them, the names in the server's
+// language still serve.
+func (a *Titles) englishSpecials(ctx context.Context, series int, seasons []store.Season) []store.Season {
+	for i, se := range seasons {
+		if se.Number != 0 || len(se.Episodes) == 0 {
+			continue
+		}
+		src, ok := a.Source().(interface {
+			EnglishNamesByID(ctx context.Context, seriesID, season int) (map[int]string, error)
+		})
+		if !ok {
+			return seasons
+		}
+		english, err := src.EnglishNamesByID(ctx, series, 0)
+		if err != nil {
+			a.Logger.Warn("catalog: specials' English names", "series", series, "err", err)
+			return seasons
+		}
+		for j, e := range se.Episodes {
+			seasons[i].Episodes[j].NameEn = english[e.ID]
+		}
+	}
+	return seasons
+}
+
 // storeEpisode is an episode as the store keeps it.
 func storeEpisode(e tmdb.Episode) store.Episode {
 	out := store.Episode{ID: e.ID, Number: e.Number, Name: e.Name, Overview: e.Overview, AirDate: e.AirDate, Runtime: e.Runtime,
@@ -246,7 +273,8 @@ func (a *Titles) ChooseOrder(ctx context.Context, series int, group string) erro
 			return err
 		}
 	}
-	if err := a.Store.ArrangeSeries(ctx, strconv.Itoa(series), group, name, storeSeasons(seasons), storeSeasons(own), a.clock()); err != nil {
+	if err := a.Store.ArrangeSeries(ctx, strconv.Itoa(series), group, name, storeSeasons(seasons),
+		a.englishSpecials(ctx, series, storeSeasons(own)), a.clock()); err != nil {
 		return err
 	}
 	a.Wake()

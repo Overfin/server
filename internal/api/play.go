@@ -220,7 +220,14 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	if old != nil {
 		// Started: the playback it replaces ends now (MSFP Media playing
 		// 2.3), its ticket kept by the new one when it continues it.
-		pb.replacedBy(old, s, ask.continues != "")
+		pb.replacedBy(ctx, old, s, ask.continues != "")
+	} else if ask.continues != "" {
+		// A renewal of a playback the server ended by time (paused too
+		// long, idle): one with it, from where the viewer was, not from
+		// where the buffer ends.
+		if lapsed := pb.Tickets.Lapsed(ask.req.Replaces, p.ID, time.Now()); lapsed != nil && lapsed.AccountID == p.AccountID {
+			pb.inherit(ctx, lapsed, s, true)
+		}
 	}
 	d := s.Delivery
 	out := playJSON{PlayAnswer: wire.PlayAnswer{ID: s.ID, Ticket: s.Ticket, Protocol: d.Protocol, Method: d.Method(),

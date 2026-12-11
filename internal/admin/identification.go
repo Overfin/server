@@ -14,6 +14,7 @@ import (
 
 	"github.com/overfin/server/internal/identify"
 	"github.com/overfin/server/internal/images"
+	"github.com/overfin/server/internal/imagesize"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/tmdb"
 )
@@ -200,7 +201,7 @@ func (p *Panel) poster(w http.ResponseWriter, r *http.Request, _ *session) {
 		notFound(w, "No such poster")
 		return
 	}
-	data, contentType, err := p.Images.TMDB(r.Context(), ref, images.Smallest("poster"), func(context.Context) error { return nil })
+	data, contentType, err := p.Images.TMDB(r.Context(), ref, imagesize.Smallest("poster"), func(context.Context) error { return nil })
 	if err != nil {
 		notFound(w, "No such poster")
 		return

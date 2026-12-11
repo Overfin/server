@@ -211,7 +211,10 @@ func trakKeyframes(trak []byte, movieScale uint32) ([]int64, error) {
 			return nil, err
 		}
 	}
-	shift := editShift(child(trak, "edts", "elst"), movieScale, scale)
+	shift, ok := editShift(child(trak, "edts", "elst"), movieScale, scale)
+	if !ok {
+		return nil, errNotRead
+	}
 
 	// Each sync sample's decode time (stts) and shown time (ctts), in
 	// sample order: the sync samples come sorted.
@@ -239,7 +242,13 @@ func trakKeyframes(trak []byte, movieScale uint32) ([]int64, error) {
 				left = uint64(binary.BigEndian.Uint32(runs.at(run)))
 			}
 			step := min(left, want-sample)
-			dts += step * uint64(binary.BigEndian.Uint32(runs.at(run)[4:]))
+			// A crafted file's times past int64's (in ms, they went
+			// negative): not read.
+			delta := uint64(binary.BigEndian.Uint32(runs.at(run)[4:]))
+			if delta > 0 && step > (math.MaxInt64-math.MaxInt32-dts)/delta {
+				return nil, errNotRead
+			}
+			dts += step * delta
 			left -= step
 			for n := step; n > 0 && offsets.b != nil; {
 				for offLeft == 0 {
@@ -265,6 +274,9 @@ func trakKeyframes(trak []byte, movieScale uint32) ([]int64, error) {
 			// Signed in version 1, and in practice in version 0 too
 			// (ffmpeg reads it so).
 			pts += int64(int32(binary.BigEndian.Uint32(offsets.at(off)[4:])))
+		}
+		if shift > 0 && pts > math.MaxInt64-shift {
+			return nil, errNotRead
 		}
 		pts += shift
 		if pts < 0 {
@@ -314,18 +326,19 @@ func table(b []byte, size int) (entries, error) {
 
 // editShift is what the edit list adds to the track's times, in its
 // timescale, as ffmpeg's mov demuxer applies it: empty edits first delay
-// the track, then the first edit's media time is where it starts.
-func editShift(elst []byte, movieScale, scale uint32) int64 {
+// the track, then the first edit's media time is where it starts. False
+// for a shift past int64's (a crafted file).
+func editShift(elst []byte, movieScale, scale uint32) (int64, bool) {
 	if len(elst) < 8 || movieScale == 0 {
-		return 0
+		return 0, true
 	}
 	version := elst[0]
 	if version > 1 {
-		return 0
+		return 0, true
 	}
 	entries, err := table(elst[4:], map[byte]int{0: 12, 1: 20}[version])
 	if err != nil {
-		return 0
+		return 0, true
 	}
 	var shift int64
 	for i := range entries.n {
@@ -338,10 +351,21 @@ func editShift(elst []byte, movieScale, scale uint32) int64 {
 			duration, media = uint64(binary.BigEndian.Uint32(e)), int64(int32(binary.BigEndian.Uint32(e[4:])))
 		}
 		if media == -1 {
+			// Each delay at most int32's in ms-sized steps: the sum stays far
+			// from int64's.
+			if duration > math.MaxInt32*uint64(movieScale)/max(uint64(scale), 1) {
+				return 0, false
+			}
 			shift += int64(duration) * int64(scale) / int64(movieScale)
+			if shift > math.MaxInt64/2 {
+				return 0, false
+			}
 			continue
 		}
-		return shift - media
+		if media < 0 {
+			return 0, false
+		}
+		return shift - media, true
 	}
-	return shift
+	return shift, true
 }

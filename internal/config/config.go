@@ -243,8 +243,9 @@ type Admin struct {
 	TLSKey  string `toml:"tls_key"`
 }
 
-// Connector reads people from the identity provider's own API, for the
-// control panel: their names, and later invitations. Off unless Kind is set.
+// Connector is the identity provider's own API: Pocket ID's login client,
+// groups and sign-up links, and the people -import-people reads. Off
+// unless Kind is set.
 type Connector struct {
 	// Kind is the provider: "authentik" or "pocketid".
 	Kind string `toml:"kind"`
@@ -474,6 +475,28 @@ func defaults() Config {
 // environment and validates everything. An empty path means no file: the
 // defaults alone. getenv is usually os.Getenv; tests pass their own.
 //
+// plainSiteURL is site.url with its host in lower case and without its
+// scheme's own port ("https://Media.example.org:443" is
+// "https://media.example.org"), as browsers name the site's origin. One
+// that isn't an address alone stays as written, for Check to refuse.
+func plainSiteURL(s string) string {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || !strings.HasPrefix(s, u.Scheme+"://") ||
+		u.User != nil || u.Hostname() == "" || strings.ContainsAny(s, "?#") {
+		return s
+	}
+	host, port := strings.ToLower(u.Hostname()), u.Port()
+	if (u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80") {
+		port = ""
+	}
+	if port != "" {
+		host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return u.Scheme + "://" + host + u.EscapedPath()
+}
+
 // One setting may also come from the environment, for a start without a
 // file: OVERFIN_DOMAIN, the domain the gateway serves HTTPS for (the
 // file's https.domain wins).
@@ -492,6 +515,7 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 	}
 	// The panel is always on, at ":8081" unless the file says.
 	cfg.Admin.Listen = cmp.Or(cfg.Admin.Listen, DefaultPanelListen)
+	cfg.Site.URL = plainSiteURL(cfg.Site.URL)
 	if cfg.HTTPS.Enabled() {
 		cfg.HTTPS.Domain = strings.ToLower(strings.TrimSuffix(cfg.HTTPS.Domain, "."))
 		if cfg.Site.URL == "" {

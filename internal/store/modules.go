@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -217,10 +218,12 @@ func sharedColumns(ctx context.Context, tx *sql.Tx, table string) ([]string, err
 }
 
 // Forgetter is told when profiles and accounts are deleted, so data kept
-// elsewhere (modules' own databases) goes with them.
+// elsewhere (modules' own databases) goes with them. Each tells the
+// modules named in only, or every one when only is nil, and returns those
+// that failed: they're told again later (RetryForgets).
 type Forgetter interface {
-	ForgetProfiles(ctx context.Context, profileIDs []string)
-	ForgetAccount(ctx context.Context, accountID string)
+	ForgetProfiles(ctx context.Context, profileIDs []string, only []string) (failed []string)
+	ForgetAccount(ctx context.Context, accountID string, only []string) (failed []string)
 }
 
 // SetForgetter sets who's told of deletions. Set it before serving.
@@ -228,7 +231,8 @@ func (s *Store) SetForgetter(f Forgetter) { s.forget = f }
 
 // forgotten tells the forgetter, if any, that profiles (and an account)
 // are gone. The core's deletion is committed: the request ending now (its
-// client gone) must not stop the modules' (rules 66, 89).
+// client gone) must not stop the modules' (rules 66, 89). A module that
+// fails is noted, to be told again.
 func (s *Store) forgotten(ctx context.Context, profileIDs []string, accountID string) {
 	if s.forget == nil {
 		return
@@ -236,9 +240,80 @@ func (s *Store) forgotten(ctx context.Context, profileIDs []string, accountID st
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	if len(profileIDs) > 0 {
-		s.forget.ForgetProfiles(ctx, profileIDs)
+		for _, m := range s.forget.ForgetProfiles(ctx, profileIDs, nil) {
+			s.forgetLater(ctx, m, "", profileIDs)
+		}
 	}
 	if accountID != "" {
-		s.forget.ForgetAccount(ctx, accountID)
+		for _, m := range s.forget.ForgetAccount(ctx, accountID, nil) {
+			s.forgetLater(ctx, m, accountID, nil)
+		}
 	}
+}
+
+// forgetLater notes that module is to be told again of profiles or an
+// account gone.
+func (s *Store) forgetLater(ctx context.Context, module, accountID string, profileIDs []string) {
+	if profileIDs == nil {
+		profileIDs = []string{}
+	}
+	ids, _ := json.Marshal(profileIDs)
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO forgets_pending (module, account_id, profile_ids, failed_at)
+		VALUES (?, ?, ?, ?)`, module, accountID, string(ids), s.now().Unix()); err != nil {
+		slog.Error("could not note a module's forgetting to try again", "module", module, "err", err)
+	}
+}
+
+// RetryForgets tells modules again of deletions they failed to forget,
+// and returns how many are still waiting.
+func (s *Store) RetryForgets(ctx context.Context) (int, error) {
+	if s.forget == nil {
+		return 0, nil
+	}
+	type pending struct {
+		row             int64
+		module, account string
+		profiles        []string
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT rowid, module, account_id, profile_ids FROM forgets_pending ORDER BY rowid`)
+	if err != nil {
+		return 0, err
+	}
+	var all []pending
+	for rows.Next() {
+		var p pending
+		var ids string
+		if err := rows.Scan(&p.row, &p.module, &p.account, &ids); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if err := json.Unmarshal([]byte(ids), &p.profiles); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		all = append(all, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	left := 0
+	for _, p := range all {
+		only := []string{p.module}
+		var failed []string
+		if len(p.profiles) > 0 {
+			failed = s.forget.ForgetProfiles(ctx, p.profiles, only)
+		}
+		if len(failed) == 0 && p.account != "" {
+			failed = s.forget.ForgetAccount(ctx, p.account, only)
+		}
+		if len(failed) > 0 {
+			left++
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM forgets_pending WHERE rowid = ?`, p.row); err != nil {
+			return 0, err
+		}
+	}
+	return left, nil
 }

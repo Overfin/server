@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 // Episodes go by TMDB's own IDs: series/tmdb/1399/e63056. A file is the
@@ -117,11 +118,59 @@ func (s *Store) PlaceTitle(ctx context.Context, r TitleRef) (TitleRef, error) {
 	return r, nil
 }
 
+// PlaceWatched is PlaceTitle for an episode a profile just watched: an
+// order can list an episode twice, and of its listings it's the one whose
+// episode before it the profile played last (watching in order, the one
+// it came to), else the first, as PlaceTitle has it; one the order
+// leaves out with no season to go in (left_out has none), at its file's
+// numbers (own_episodes), as the files' shown numbers fall back. Up next
+// goes on from there (decided 2026-12-10).
+func (s *Store) PlaceWatched(ctx context.Context, profileID string, r TitleRef) (TitleRef, error) {
+	if r.Kind != "episode" || r.TMDB() == "" || r.EpisodeID <= 0 {
+		return s.PlaceTitle(ctx, r)
+	}
+	var sn, en int
+	err := s.read.QueryRowContext(ctx, `WITH o AS (SELECT season, episode, tmdb_id,
+			lag(tmdb_id) OVER w AS prev_id, lag(season) OVER w AS prev_season, lag(episode) OVER w AS prev_episode
+			FROM catalog_episodes WHERE series = ?1 WINDOW w AS (ORDER BY season = 0, season, episode))
+		SELECT season, episode FROM o WHERE tmdb_id = ?2
+		ORDER BY coalesce((SELECT max(p.last_played_at) FROM profile_titles p WHERE p.profile_id = ?3 AND p.title IN (
+			'series/tmdb/' || ?1 || '/e' || o.prev_id, 'series/tmdb/' || ?1 || '/s' || o.prev_season || '/e' || o.prev_episode)), -1) DESC,
+			season = 0, season, episode LIMIT 1`, r.ID, r.EpisodeID, profileID).Scan(&sn, &en)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = s.read.QueryRowContext(ctx, `SELECT season, episode FROM own_episodes WHERE series = ? AND tmdb_id = ?
+			ORDER BY season = 0, season, episode LIMIT 1`, r.ID, r.EpisodeID).Scan(&sn, &en)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, nil
+	}
+	if err != nil {
+		return r, err
+	}
+	r.Season, r.Episode = sn, en
+	return r, nil
+}
+
 // keepOwnSeason keeps a season as TMDB's own order has it, and gives its files
-// and what profiles did with its episodes their keys by ID.
-func keepOwnSeason(ctx context.Context, tx *sql.Tx, series string, se Season) error {
+// and what profiles did with its episodes their keys by ID. Specials keep
+// their names too, fetched at (own_specials).
+func keepOwnSeason(ctx context.Context, tx *sql.Tx, series string, se Season, at time.Time) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM own_episodes WHERE series = ? AND season = ?`, series, se.Number); err != nil {
 		return err
+	}
+	if se.Number == 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM own_specials WHERE series = ?`, series); err != nil {
+			return err
+		}
+		for _, e := range se.Episodes {
+			if e.ID <= 0 {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO own_specials (series, episode, tmdb_id, name, name_en, fetched_at)
+				VALUES (?, ?, ?, ?, ?, ?)`, series, e.Number, e.ID, e.Name, nullString(e.NameEn), at.Unix()); err != nil {
+				return err
+			}
+		}
 	}
 	for _, e := range se.Episodes {
 		if e.ID <= 0 {
@@ -154,8 +203,25 @@ func filesToIDs(ctx context.Context, tx *sql.Tx, series string, season int) erro
 }
 
 // showFiles says where a series' chosen order puts its files: where their
-// episodes are in it; a series on TMDB's own, nothing: their numbers.
+// episodes are in it; a series on TMDB's own, nothing: their numbers. An
+// episode a file is that the chosen order leaves out is listed at the end
+// of the chosen season holding its own season's number (left_out), in
+// its own order's; none when the chosen order has no such season.
 func showFiles(ctx context.Context, tx *sql.Tx, series string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_episodes WHERE series = ? AND left_out = 1`, series); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_episodes (series, season, episode, name, overview, tmdb_id, left_out)
+		SELECT ?1, o.season, (SELECT coalesce(max(c.episode), 0) FROM catalog_episodes c WHERE c.series = ?1 AND c.season = o.season)
+				+ row_number() OVER (PARTITION BY o.season ORDER BY o.episode), '', '', o.tmdb_id, 1
+			FROM own_episodes o
+			WHERE o.series = ?1 AND EXISTS (SELECT 1 FROM series_orders WHERE series = ?1)
+				AND EXISTS (SELECT 1 FROM catalog_seasons cs WHERE cs.series = ?1 AND cs.season = o.season)
+				AND NOT EXISTS (SELECT 1 FROM catalog_episodes c WHERE c.series = ?1 AND c.tmdb_id = o.tmdb_id)
+				AND EXISTS (SELECT 1 FROM catalog_items i WHERE i.kind = 'episode' AND i.season_number = o.season AND i.episode_number = o.episode
+					AND i.series_id IN (SELECT id FROM catalog_items WHERE kind = 'series' AND tmdb = ?1))`, series); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `UPDATE catalog_items SET
 			shown_season = CASE WHEN EXISTS (SELECT 1 FROM series_orders WHERE series = ?1) THEN (SELECT e.season FROM own_episodes o
 				JOIN catalog_episodes e ON e.series = o.series AND e.tmdb_id = o.tmdb_id
@@ -193,8 +259,8 @@ func mergeMarks(ctx context.Context, tx *sql.Tx, from string, args ...any) error
 	}
 	for _, m := range moves {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms, played, play_count,
-				last_played_at, favorite, updated_at)
-			SELECT profile_id, ?, item_id, position_ms, played, play_count, last_played_at, favorite, updated_at
+				last_played_at, played_at, favorite, updated_at)
+			SELECT profile_id, ?, item_id, position_ms, played, play_count, last_played_at, played_at, favorite, updated_at
 			FROM profile_titles WHERE profile_id = ? AND title = ? AND true
 			ON CONFLICT (profile_id, title) DO UPDATE SET
 				item_id = coalesce(excluded.item_id, item_id),
@@ -202,6 +268,7 @@ func mergeMarks(ctx context.Context, tx *sql.Tx, from string, args ...any) error
 				played = max(played, excluded.played),
 				play_count = max(play_count, excluded.play_count),
 				last_played_at = nullif(max(coalesce(last_played_at, 0), coalesce(excluded.last_played_at, 0)), 0),
+				played_at = nullif(max(coalesce(played_at, 0), coalesce(excluded.played_at, 0)), 0),
 				favorite = max(favorite, excluded.favorite),
 				updated_at = max(updated_at, excluded.updated_at)`, m.new, m.profile, m.title); err != nil {
 			return err

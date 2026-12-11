@@ -43,7 +43,7 @@ func TestEventsAccess(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	time.Sleep(1500 * time.Millisecond) // the stream has noted where access stands
-	if err := db.SetProfileAccess(ctx, acct.ID, prof.ID, []string{"lib1"}, nil); err != nil {
+	if err := db.SetProfileLimits(ctx, acct.ID, prof.ID, store.ProfileLimits{SetLibraries: true, Libraries: []string{"lib1"}, SetTags: true, BlockedTags: nil}); err != nil {
 		t.Fatal(err)
 	}
 	sc := bufio.NewScanner(resp.Body)

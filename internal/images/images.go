@@ -52,6 +52,11 @@ type Pipeline struct {
 	// background is the one slot background work (Keep) decodes in: it
 	// never takes a visitor's.
 	background chan struct{}
+	// fetching are the TMDB originals being fetched, by type and path,
+	// under fetchMu; fetchSlots limits how many (fetchOriginal).
+	fetchMu    sync.Mutex
+	fetching   map[string]*fetch
+	fetchSlots chan struct{}
 	// refused are the TMDB images refused lately (fetchOriginal).
 	refused refusals
 	// keepFailed: the originals Keep failed on lately, and when: left
@@ -75,6 +80,8 @@ func New(cacheBytes int) *Pipeline {
 		cache:      newLRU(cacheBytes),
 		slots:      make(chan struct{}, DecodeSlots),
 		background: make(chan struct{}, 1),
+		fetching:   map[string]*fetch{},
+		fetchSlots: make(chan struct{}, FetchSlots),
 	}
 }
 

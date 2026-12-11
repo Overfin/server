@@ -784,8 +784,8 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 
 	// Each followed series' last watched episode.
 	type last struct {
-		ref TitleRef
-		at  int64
+		ref, id TitleRef // its place, and as watched (by ID, for PlaceWatched)
+		at      int64
 	}
 	lasts := map[string]last{}
 	var order []string
@@ -821,7 +821,14 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 		}
 		r, ok := places.Of(w.ref)
 		if !ok {
-			continue
+			// Left out of the order, with no season to go in: at its
+			// file's numbers (PlaceWatched).
+			if r, err = s.PlaceWatched(ctx, profileID, w.ref); err != nil {
+				return nil, err
+			}
+			if r.Season == 0 && r.Episode == 0 {
+				continue
+			}
 		}
 		at := w.at
 		sk := r.Series().Key()
@@ -830,11 +837,14 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 			order = append(order, sk)
 		}
 		if !seen || at > l.at || (at == l.at && (r.Season > l.ref.Season || (r.Season == l.ref.Season && r.Episode > l.ref.Episode))) {
-			lasts[sk] = last{r, at}
+			lasts[sk] = last{r, w.ref, at}
 		}
 	}
+	// The series come latest first: once limit next episodes are found,
+	// any after them comes later in the list, past the page.
+	nexts := 0
 	for i, sk := range order {
-		if i == 200 {
+		if i == 200 || nexts == limit {
 			break
 		}
 		l := lasts[sk]
@@ -842,12 +852,19 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 		if inProgress[sk] || (dismissed[sk] > 0 && dismissed[sk] >= l.at) {
 			continue
 		}
+		// Of an episode listed twice, after the listing it watched.
+		if l.id.EpisodeID > 0 {
+			if l.ref, err = s.PlaceWatched(ctx, profileID, l.id); err != nil {
+				return nil, err
+			}
+		}
 		next, err := s.nextEpisode(ctx, profileID, l.ref, today)
 		if err != nil {
 			return nil, err
 		}
 		if next != "" {
 			out = append(out, entry{next, l.at})
+			nexts++
 		}
 	}
 	slices.SortStableFunc(out, func(a, b entry) int { return cmp.Compare(b.at, a.at) })
@@ -862,19 +879,17 @@ func (s *Store) ContinueTitles(ctx context.Context, profileID, today string, lim
 }
 
 // NextEpisodeAfter is the key of the episode after key (an episode's) that
-// the profile hasn't watched, as Continue Watching picks it; "" when
-// there's none: what follows one the profile may not see.
+// the profile hasn't watched, as Continue Watching picks it, after the
+// listing it watched of one listed twice (PlaceWatched); "" when there's
+// none: what follows one the profile may not see.
 func (s *Store) NextEpisodeAfter(ctx context.Context, profileID, key, today string) (string, error) {
 	r, ok := ParseTitleKey(key)
 	if !ok || r.Kind != "episode" {
 		return "", nil
 	}
-	places := Places{}
-	if err := s.addPlaces(ctx, places, r); err != nil {
+	r, err := s.PlaceWatched(ctx, profileID, r)
+	if err != nil || (r.EpisodeID > 0 && r.Season == 0 && r.Episode == 0) {
 		return "", err
-	}
-	if r, ok = places.Of(r); !ok {
-		return "", nil
 	}
 	return s.nextEpisode(ctx, profileID, r, today)
 }

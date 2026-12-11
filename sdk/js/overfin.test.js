@@ -246,6 +246,34 @@ test('the player restarts a freed stream at the same place, quietly', async () =
   await player.close();
 });
 
+test('a renewal the server refuses is told once, never left an unhandled rejection', async () => {
+  let n = 0;
+  const state = { gone: null };
+  fakeServer({
+    'GET /api/v1/titles/title_movie_tmdb_1': () => [200, plainPage()],
+    'POST /api/v1/playback': (_, body) => (++n === 1 ? [201, answer(n, body)] : [503, { type: 'server-busy', title: 'Busy', status: 503 }]),
+    'POST /api/v1/playback/pb1/progress': () => state.gone || [204, null],
+    'POST /api/v1/playback/pb1/stop': () => [204, null],
+  });
+  const unhandled = [];
+  const onUnhandled = (err) => unhandled.push(err);
+  process.on('unhandledRejection', onUnhandled);
+  const video = fakeVideo();
+  const errors = [];
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', {
+    startMs: 0, env: chrome(), onError: (e) => errors.push(e),
+  });
+  state.gone = [410, { type: 'playback-expired', status: 410 }];
+  video.emit('seeked'); // finds the playback gone: a renewal, refused
+  await settle();
+  await settle();
+  process.off('unhandledRejection', onUnhandled);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].status, 503);
+  assert.deepEqual(unhandled, []);
+  await player.close();
+});
+
 test('after a night on pause, a playback the server forgot restarts too', async () => {
   const { calls, state } = playbackServer();
   const video = fakeVideo();
@@ -1279,6 +1307,12 @@ test('a picture the browser can\'t decode is converted; HDR kept on an HDR scree
   // No tone mapping and an SDR screen that decodes HEVC: played as it is.
   const noMap = await chooseDelivery([copy({ video: hevcHDR10, mediaType: 'video/mp4' })], androidApp({ app: [] }), { encoders: { ...encoders, toneMapping: false } });
   assert.equal(noMap.delivery, 'file');
+  // Beside an SDR copy, which needs converting: the SDR one, shown as it should be.
+  const hdrFile = { ...copy({ video: hevcHDR10, mediaType: 'video/mp4' }), id: 'v4k' };
+  const sdr = { ...copy({ video: { codec: 'mpeg4', codecs: 'mp4v.20.9', width: 1920, height: 1080, bitDepth: 8 } }), id: 'v1080' };
+  const both = await chooseDelivery([hdrFile, sdr], androidApp({ app: [] }), { encoders: { ...encoders, toneMapping: false } });
+  assert.equal(both.copy.id, 'v1080');
+  assert.equal(both.washedOut, undefined);
 });
 
 test('HDR shown by the screen: Overfin\'s app says it; elsewhere the media query, or the browser maps it', async () => {

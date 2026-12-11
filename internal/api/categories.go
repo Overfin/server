@@ -56,8 +56,7 @@ func (l Library) categories(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []categoryJSON{}
 	for _, c := range all {
-		if (p.Categories != nil && !slices.Contains(p.Categories, c.ID)) ||
-			(acct.Template.Categories != nil && !slices.Contains(acct.Template.Categories, c.ID)) {
+		if !seesCategory(p, acct, c.ID) {
 			continue
 		}
 		out = append(out, categoryJSON{ID: c.ID, Name: c.Name(lang), Home: c.Home})
@@ -65,8 +64,16 @@ func (l Library) categories(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, map[string]any{"items": out, "libraries": shown})
 }
 
+// seesCategory says whether a profile is shown a category: one kept to
+// some, by its own limits or its account's template, sees those alone.
+func seesCategory(p *store.Profile, acct *store.Account, id string) bool {
+	return (p.Categories == nil || slices.Contains(p.Categories, id)) &&
+		(acct.Template.Categories == nil || slices.Contains(acct.Template.Categories, id))
+}
+
 // categoryFilter reads the category a listing asks for ("" for none), or
-// writes the problem and returns false.
+// writes the problem and returns false. One the profile isn't shown is
+// answered as one that isn't there.
 func (l Library) categoryFilter(w http.ResponseWriter, r *http.Request) (*store.CategoryFilter, bool) {
 	id := r.URL.Query().Get("category")
 	if id == "" {
@@ -74,6 +81,14 @@ func (l Library) categoryFilter(w http.ResponseWriter, r *http.Request) (*store.
 	}
 	if !ids.Valid("cat", id) {
 		problem.Send(w, problem.InvalidRequest, "")
+		return nil, false
+	}
+	c := l.Sessions.Current(w, r)
+	if c == nil {
+		return nil, false
+	}
+	if !seesCategory(c.Profile, c.Account, id) {
+		problem.Send(w, problem.NotFound, "")
 		return nil, false
 	}
 	f, err := l.Provisioner.Store.CategoryFilterOf(r.Context(), id)

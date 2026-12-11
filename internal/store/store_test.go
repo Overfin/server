@@ -408,10 +408,14 @@ func TestMoveModuleTables(t *testing.T) {
 
 type recorder struct{ profiles, accounts []string }
 
-func (r *recorder) ForgetProfiles(_ context.Context, ids []string) {
+func (r *recorder) ForgetProfiles(_ context.Context, ids, _ []string) []string {
 	r.profiles = append(r.profiles, ids...)
+	return nil
 }
-func (r *recorder) ForgetAccount(_ context.Context, id string) { r.accounts = append(r.accounts, id) }
+func (r *recorder) ForgetAccount(_ context.Context, id string, _ []string) []string {
+	r.accounts = append(r.accounts, id)
+	return nil
+}
 
 // Deleting profiles and accounts tells the forgetter, which tells modules.
 func TestDeletionsAreForgotten(t *testing.T) {

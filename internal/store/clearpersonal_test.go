@@ -37,3 +37,20 @@ func TestClearPersonalAllOrNothing(t *testing.T) {
 		t.Errorf("not cleared: %v", got)
 	}
 }
+
+// The audio and subtitles a profile chose for each title go with its
+// history: they'd still show what it watched.
+func TestClearPersonalTracks(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	_, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	if err := s.SetTitleAudio(ctx, prof.ID, "movie/tmdb/2", "fr"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearPersonal(ctx, prof.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.AllTitleTracks(ctx, prof.ID); err != nil || len(got) != 0 {
+		t.Errorf("tracks kept: %v %v", got, err)
+	}
+}

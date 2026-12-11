@@ -85,14 +85,8 @@ func (p *Panel) readTemplate(w http.ResponseWriter, r *http.Request) (templateIn
 	case in.Categories != nil && len(*in.Categories) > 50:
 		invalid(w, "too many categories")
 	default:
-		if in.Categories != nil {
-			for _, id := range *in.Categories {
-				if _, err := p.Store.CategoryByID(r.Context(), id); err != nil {
-					invalid(w, "a category no longer exists")
-					return in, false
-				}
-			}
-		}
+		// A category deleted meanwhile (its form open) is left out, here
+		// and as the template is written: it allowed nothing anyway.
 		return in, true
 	}
 	return in, false

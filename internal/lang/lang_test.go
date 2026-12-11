@@ -57,3 +57,17 @@ func TestNames(t *testing.T) {
 		t.Errorf("%d languages", len(languages))
 	}
 }
+
+// Norwegian is one language however written: a profile in nb-NO hears a
+// file tagged "nor" and TMDB's "no"; Nynorsk stays apart.
+func TestNorwegian(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{{"nb-NO", "nor", true}, {"nb-NO", "no", true}, {"nob", "no-NO", true}, {"no", "nor", true},
+		{"nn", "nb", false}, {"nno", "nor", false}, {"nn-NO", "nno", true}} {
+		if got := Same(c.a, c.b); got != c.same {
+			t.Errorf("Same(%q, %q) = %v, want %v", c.a, c.b, got, c.same)
+		}
+	}
+}

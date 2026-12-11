@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"mime"
 	"net/http"
 	"slices"
@@ -26,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/msfp-io/msfp-go"
+
 	"github.com/overfin/server/internal/catalog"
 	"github.com/overfin/server/internal/config"
 	"github.com/overfin/server/internal/connector"
@@ -146,8 +148,7 @@ type Panel struct {
 	Store      *store.Store
 	// Provisioner is the one in effect now: the features change live.
 	Provisioner func() *provision.Provisioner
-	// Directory, when set, tells who the people behind accounts are. It
-	// keeps what it read briefly (connector.Cache).
+	// Directory, when set, tells who the people behind accounts are.
 	Directory connector.Directory
 	// Modules, when set, lists the switched-on modules for their tabs.
 	Modules Modules
@@ -191,6 +192,9 @@ type Panel struct {
 	appCalls appLimiter
 	stats    statsCache
 
+	// featuresMu: one change of the feature settings at a time, each
+	// over the last (setFeatures).
+	featuresMu sync.Mutex
 	mu         sync.Mutex
 	sessions   map[string]*session // by token hash
 	localTries localTries          // the panel's own login: its tries, failed or being checked
@@ -224,7 +228,7 @@ func (p *Panel) clock() time.Time {
 
 // Handler returns the panel's handler, with its guards, for its own
 // listener: private addresses only.
-func (p *Panel) Handler() http.Handler { return privateOnly(p.handler()) }
+func (p *Panel) Handler() http.Handler { return pagesOnly(p.handler()) }
 
 func (p *Panel) handler() http.Handler {
 	mux := http.NewServeMux()
@@ -414,6 +418,20 @@ func (p *Panel) handler() http.Handler {
 }
 
 // ---- Guards -----------------------------------------------------------------
+
+// pagesOnly is privateOnly for the panel and the setup page, which a
+// browser signs in to: nor do they answer a name a web page could have
+// pointed at them (ownHost). The apps' API, beside them, takes keys, not
+// a browser's cookies.
+func pagesOnly(next http.Handler) http.Handler {
+	return privateOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/apps/") && !ownHost(r) {
+			notOwnHost(w)
+			return
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
 
 // PrivateOnly is privateOnly, for a listener serving more than the panel.
 func PrivateOnly(next http.Handler) http.Handler { return privateOnly(next) }
@@ -641,13 +659,39 @@ func inWords(err error) string {
 	return strings.Join(out, " ")
 }
 
+// setFeatures changes the feature settings it's sent, over the current
+// ones: the limits or the wishes whole, a module's values one by one.
+// Each page sends its own part only, so two pages (Features &
+// limits, Registration) saved one after the other don't undo each other.
 func (p *Panel) setFeatures(w http.ResponseWriter, r *http.Request, s *session) {
-	var f config.Features
+	var req struct {
+		Limits  *config.Limits               `json:"limits"`
+		Wishes  *config.Wishes               `json:"wishes"`
+		Modules map[string]map[string]string `json:"modules"`
+	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f); err != nil {
+	if err := dec.Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": "not valid feature settings"})
 		return
+	}
+	p.featuresMu.Lock()
+	defer p.featuresMu.Unlock()
+	f := p.Features.Features()
+	if req.Limits != nil {
+		f.Limits = *req.Limits
+	}
+	if req.Wishes != nil {
+		f.Wishes = *req.Wishes
+	}
+	for name, values := range req.Modules {
+		if f.Modules == nil {
+			f.Modules = map[string]map[string]string{}
+		}
+		if f.Modules[name] == nil {
+			f.Modules[name] = map[string]string{}
+		}
+		maps.Copy(f.Modules[name], values)
 	}
 	if err := p.Features.SetFeatures(r.Context(), f); err != nil {
 		// Validation errors name the setting and why; they carry no

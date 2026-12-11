@@ -881,11 +881,13 @@ export async function chooseDelivery(copies, env, wishes = {}) {
   }
   // D11: own copies that play as they are, the best picture first; else a
   // paired server's that does; else own copies first, converted. Within
-  // each, the one with the audio wished for first.
+  // each, the one with the audio wished for first. An HDR picture shown
+  // washed out (no screen, browser or server to map it) comes after all
+  // of them.
   const tier = (p) => (p.asIs ? (p.peer ? 1 : 0) : (p.peer ? 3 : 2));
-  plans.sort((a, b) => tier(a) - tier(b) || Number(b.matched) - Number(a.matched)
+  plans.sort((a, b) => Number(a.washedOut) - Number(b.washedOut) || tier(a) - tier(b) || Number(b.matched) - Number(a.matched)
     || (a.asIs ? b.picture - a.picture : 0) || a.order - b.order);
-  const { matched, peer, order, picture, natural, ...decision } = plans[0];
+  const { matched, peer, order, picture, natural, washedOut, ...decision } = plans[0];
   return { ...decision, quirks: [...env.quirks] };
 }
 
@@ -945,9 +947,14 @@ async function planCopy(copy, audioId, env, wishes, from) {
   const kbps = copy.durationMs > 0 ? (copy.size * 8) / copy.durationMs : 0;
   const overCap = Number.isFinite(cap) && kbps > cap;
   // An HDR picture the device decodes but doesn't show, which the server
-  // can't make SDR (no tone mapping): played as it is all the same.
-  const washed = (v) => (!v.ok && v.reason === 'picture-range' && v.decodes && !encoders?.toneMapping
-    ? { ...v, ok: true, reason: '' } : v);
+  // can't make SDR (no tone mapping): played as it is all the same,
+  // noted (washedOut), so a copy shown as it should be comes first.
+  let washedOut = false;
+  const washed = (v) => {
+    if (v.ok || v.reason !== 'picture-range' || !v.decodes || encoders?.toneMapping) return v;
+    washedOut = true;
+    return { ...v, ok: true, reason: '' };
+  };
   const seg = washed(await videoPlays(copy, env, 'segments'));
   const fileVideo = washed(await videoPlays(copy, env, 'file'));
   const a = audioPlays(track, env);
@@ -995,7 +1002,7 @@ async function planCopy(copy, audioId, env, wishes, from) {
 
   const natural = candidates[0].level;
   const chosen = candidates.find((c) => c.level >= from) || candidates[candidates.length - 1];
-  return { ...chosen, natural };
+  return { ...chosen, natural, washedOut };
 }
 
 // rangeOf is a picture's dynamic range: sdr, hdr10 (PQ), hlg, or dv
@@ -1499,7 +1506,7 @@ export class Player {
       play: () => {
         const was = this.pausedAt;
         this.pausedAt = 0;
-        if (this.lapsed && this.lapsed === this.playback) this.renew();
+        if (this.lapsed && this.lapsed === this.playback) this.later(this.renew());
         else if (was) this.report();
       },
       timeupdate: () => { this.settled(); this.fillSubtitles(); this.watchTrial(); },
@@ -1563,7 +1570,7 @@ export class Player {
         if (unreachable(err)) {
           if (overtaken()) return null;
           this.dropReplaced();
-          this.options.onError?.(err);
+          this.tell(err);
           throw err;
         }
         page = {};
@@ -1577,7 +1584,7 @@ export class Player {
     this.page = null;
     this.dropReplaced();
     const err = new OverfinError(409, { type: 'not-playable', title: 'This item can\'t be played', status: 409 });
-    this.options.onError?.(err);
+    this.tell(err);
     throw err;
   }
 
@@ -1622,7 +1629,7 @@ export class Player {
         return this.start(at);
       }
       this.dropReplaced();
-      this.options.onError?.(err);
+      this.tell(err);
       throw err;
     }
     if (overtaken()) {
@@ -1800,8 +1807,23 @@ export class Player {
     this.trial = null;
     this.minLevel = Math.max(this.minLevel, d.level + 1);
     this.lastFallback = why;
-    this.restart(!this.video.paused || this.video.autoplay);
+    this.later(this.restart(!this.video.paused || this.video.autoplay));
     return true;
+  }
+
+  // tell gives onError a failure, noting it was told.
+  tell(err) {
+    if (err && typeof err === 'object') (this.told ||= new WeakSet()).add(err);
+    this.options.onError?.(err);
+  }
+
+  // later waits for a start begun by the player itself (a step down, a
+  // renewal, a restart after a failure), nobody awaiting it: a failure
+  // start didn't tell onError is told now, and none is left unhandled.
+  later(started) {
+    Promise.resolve(started).catch((err) => {
+      if (!this.told?.has(err)) this.tell(err);
+    });
   }
 
   /** The decision the playback plays by (chooseDelivery's), or null before it plays. */
@@ -2283,8 +2305,7 @@ export class Player {
       // A stream that failed (the network) is renewed, keeping what it
       // has; one whose media failed, or that stalls with media before
       // it, starts over.
-      if (data?.type === 'mediaError' || data?.details === 'stalled') this.restart();
-      else this.renew();
+      this.later(data?.type === 'mediaError' || data?.details === 'stalled' ? this.restart() : this.renew());
       return;
     }
     this.video.pause();
@@ -2332,7 +2353,7 @@ export class Player {
     this.waiting = false;
     if (shown) this.options.onReconnecting?.(false);
     if (this.closed || pb !== this.playback) return;
-    this.renew(playOn ? !this.video.paused : wasPlaying);
+    this.later(this.renew(playOn ? !this.video.paused : wasPlaying));
   }
 
   // gone handles a playback the server no longer has.
@@ -2349,7 +2370,7 @@ export class Player {
         this.lapsed = pb;
         return;
       }
-      this.renew();
+      this.later(this.renew());
       return;
     }
     if (err.status !== 410) return;

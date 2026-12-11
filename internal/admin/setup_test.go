@@ -232,4 +232,26 @@ func TestSetupPanelLogin(t *testing.T) {
 	if rec := post(h, "203.0.113.9:1", "panel", `{"username":"x","password":"Panel-pass-2026!"}`); rec.Code != http.StatusNotFound {
 		t.Errorf("from a public address: %d", rec.Code)
 	}
+	// Made once: a second save, a stranger's, changes nothing.
+	if rec := post(h, local, "panel", `{"username":"stranger","password":"Panel-pass-2026!"}`); rec.Code != http.StatusConflict || made[0] != "operator" {
+		t.Errorf("a second save: %d, login %q", rec.Code, made[0])
+	}
+}
+
+// A web page on the LAN rebinding its own name to the server's address
+// (DNS rebinding) is refused: its requests come from a private address,
+// same-origin, but name the page's host.
+func TestSetupRefusesRebinding(t *testing.T) {
+	made := ""
+	s := &Setup{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		PanelLogin: func(_ context.Context, user, hash string) error { made = user; return nil }}
+	req := httptest.NewRequest("POST", "/admin/api/setup/panel", strings.NewReader(`{"username":"attacker","password":"Panel-pass-2026!"}`))
+	req.RemoteAddr, req.Host = "192.168.1.20:50000", "attacker.example:8081"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusMisdirectedRequest || made != "" {
+		t.Errorf("a rebound name: %d, login %q", rec.Code, made)
+	}
 }

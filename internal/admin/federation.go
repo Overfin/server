@@ -12,6 +12,7 @@ import (
 
 	"github.com/msfp-io/msfp-go"
 	"github.com/msfp-io/msfp-go/wire"
+
 	ofmail "github.com/overfin/server/internal/mail"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/textclean"
@@ -190,6 +191,14 @@ func (l limitsJSON) limits() msfp.Limits {
 
 // limitsDetail says what the panel's limits may be.
 const limitsDetail = "Streams and transcodes go from 0 to 1,000, with no more transcodes than streams; the bitrate cap from 0 (none) to 1,000,000 kbps, the download speed cap from 0 (10,000 kbps when downloads are allowed) to 1,000,000 kbps; downloads at once from 0 (none) to 1,000, a day from 0 (no daily cap) to 10,000; scans a day from 0 (none) to 1,000,000."
+
+// poolOK is what the engine accepts as a group's pool (SetGroupPool):
+// checked before a group's code is spent.
+func poolOK(l msfp.Limits) bool {
+	return l.Streams >= 0 && l.Streams <= 50 && l.Transcodes >= 0 && l.Transcodes <= l.Streams && l.BitrateKbps >= 0
+}
+
+const poolDetail = "A group is lent 0 to 50 streams, with no more transcodes than streams, and a bitrate cap from 0 (none) up."
 
 // stamp is t for the panel, "" for the zero time (never).
 func stamp(t time.Time) string {
@@ -423,7 +432,10 @@ func (p *Panel) createPairingCode(w http.ResponseWriter, r *http.Request, s *ses
 		}
 		if err := p.CodeMail.SendPairingCode(r.Context(), email, text, group, c.Expires); err != nil {
 			// Said as the invitations' emails say it.
-			j.MailProblem = err.Error()
+			j.MailProblem = "It didn't go through: Overfin's log says why."
+			if plain := Problem(""); errors.As(err, &plain) {
+				j.MailProblem = string(plain)
+			}
 			p.Logger.Warn("a pairing code couldn't be emailed", "code", c.ID, "error", err)
 		} else {
 			j.MailedTo = email
@@ -527,20 +539,31 @@ func (p *Panel) usePairingCode(w http.ResponseWriter, r *http.Request, s *sessio
 	}
 	ctx := r.Context()
 	pv, _ := eng.ReadCode(ctx, req.Code)
+	// The limits lent a group are checked before the code is spent: refused,
+	// nothing is joined.
+	if pv.Group != "" && req.Limits != nil && !poolOK(req.Limits.limits()) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"type": "invalid-request", "detail": poolDetail})
+		return
+	}
 	peer, err := eng.RedeemCode(ctx, req.Code)
 	if err != nil {
 		p.pairingProblem(w, err)
 		return
 	}
 	if pv.Group != "" {
+		err := error(nil)
 		if req.Limits != nil {
-			l := req.Limits.limits()
-			if err := eng.SetGroupPool(ctx, pv.Group, l); err != nil {
-				p.Logger.Warn("federation: the limits for a group being joined couldn't be set", "group", pv.Group, "error", err)
-			}
+			err = eng.SetGroupPool(ctx, pv.Group, req.Limits.limits())
 		}
-		if err := eng.SetGroupOffers(ctx, pv.Group, req.Offer); err != nil {
-			p.Logger.Warn("federation: what is shared with a group being joined couldn't be set", "group", pv.Group, "error", err)
+		if err == nil {
+			err = eng.SetGroupOffers(ctx, pv.Group, req.Offer)
+		}
+		if err != nil {
+			// The code is spent and the join asked: said, not hidden.
+			p.Logger.Error("federation: what is shared with a group being joined couldn't be saved", "group", pv.Group, "error", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"type": "sharing-not-saved",
+				"detail": "The group was joined, but what this server shares with it and the limits it lends it couldn't be saved. Set them again in the group's Settings."})
+			return
 		}
 	}
 	p.Logger.Info("a pairing code was used in the control panel", "peer", peer.ID, "by", s.logID)
@@ -696,7 +719,12 @@ func (p *Panel) emailCode(w http.ResponseWriter, r *http.Request, s *session) {
 		}
 	}
 	if err := p.CodeMail.SendPairingCode(ctx, email, text, group, expires); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"type": "unreachable", "detail": err.Error()})
+		var plain Problem
+		if !errors.As(err, &plain) {
+			p.fail(w, "emailing an invite", err)
+			return
+		}
+		writeJSON(w, http.StatusBadGateway, map[string]string{"type": "unreachable", "detail": string(plain)})
 		return
 	}
 	p.Logger.Info("an invite was emailed from the control panel", "code", id, "by", s.logID)

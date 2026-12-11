@@ -104,7 +104,8 @@ func (s *Store) MatchSeasonOf(ctx context.Context, series string, season int) ([
 
 // SetSeasonEnglishNames keeps a season's episodes' names in English, by
 // TMDB's ID of each episode (for a server in another language, whose
-// files are named in English).
+// files are named in English); a specials season's, TMDB's own specials'
+// too (own_specials), as TMDB's season 0 is theirs.
 func (s *Store) SetSeasonEnglishNames(ctx context.Context, series string, season int, names map[int]string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -115,6 +116,12 @@ func (s *Store) SetSeasonEnglishNames(ctx context.Context, series string, season
 		if _, err := tx.ExecContext(ctx, `UPDATE catalog_episodes SET name_en = ? WHERE series = ? AND season = ? AND tmdb_id = ?`,
 			nullString(name), series, season, id); err != nil {
 			return err
+		}
+		if season == 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE own_specials SET name_en = ? WHERE series = ? AND tmdb_id = ?`,
+				nullString(name), series, id); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()
@@ -482,13 +489,15 @@ type TitleFiles struct {
 // refreshed (RefreshTitleKeys).
 func (s *Store) WriteIndex(ctx context.Context, w IndexWrite) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		if len(w.Items) > 0 {
-			if err := s.putCatalog(ctx, tx, w.Items, w.Pass); err != nil {
+		// The files first: their fingerprints find the hand fixes of the
+		// items written (fixesOf).
+		for _, t := range w.Titles {
+			if err := s.setTitleFiles(ctx, tx, w.Library, t.Title, t.Files); err != nil {
 				return err
 			}
 		}
-		for _, t := range w.Titles {
-			if err := s.setTitleFiles(ctx, tx, w.Library, t.Title, t.Files); err != nil {
+		if len(w.Items) > 0 {
+			if err := s.putCatalog(ctx, tx, w.Items, w.Pass); err != nil {
 				return err
 			}
 		}

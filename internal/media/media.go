@@ -43,8 +43,10 @@ type VideoFile struct {
 	// Subtitles are the subtitle files beside it.
 	Subtitles []Stream
 	// Parts are a stacked film's files (CD1, CD2): its first is Path; 1
-	// for one file.
-	Parts int
+	// for one file. PartPaths are their paths in order, when more than
+	// one; like Path, never logged or kept.
+	Parts     int
+	PartPaths []string
 	// SubtitleFiles are the paths of the subtitle files beside it, by
 	// their index in Subtitles. Like Path, never logged or kept.
 	SubtitleFiles map[int]string

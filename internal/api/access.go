@@ -30,32 +30,33 @@ func (l Library) access(ctx context.Context, p *store.Profile) (*store.Access, e
 	if a == nil {
 		a = &store.Access{}
 	}
-	// The categories' rules, as listings apply them; one deleted meanwhile
-	// counts for nothing.
-	filters := func(ids []string) ([]*store.CategoryFilter, error) {
-		out := []*store.CategoryFilter{}
-		for _, id := range ids {
-			f, err := st.CategoryFilterOf(ctx, id)
-			if errors.Is(err, store.ErrNotFound) {
-				continue
-			} else if err != nil {
-				return nil, err
-			}
-			out = append(out, f)
-		}
-		return out, nil
-	}
 	if p.Categories != nil {
-		if a.Categories, err = filters(p.Categories); err != nil {
+		if a.Categories, err = categoryFilters(ctx, st, p.Categories); err != nil {
 			return nil, err
 		}
 	}
 	if acct.Template.Categories != nil {
-		if a.TemplateCategories, err = filters(acct.Template.Categories); err != nil {
+		if a.TemplateCategories, err = categoryFilters(ctx, st, acct.Template.Categories); err != nil {
 			return nil, err
 		}
 	}
 	return a, nil
+}
+
+// categoryFilters are the rules of the categories ids, as listings apply
+// them; one deleted meanwhile counts for nothing. Never nil.
+func categoryFilters(ctx context.Context, st *store.Store, ids []string) ([]*store.CategoryFilter, error) {
+	out := []*store.CategoryFilter{}
+	for _, id := range ids {
+		f, err := st.CategoryFilterOf(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, nil
 }
 
 // ceiling is the age a kids profile is held to; nil for others.

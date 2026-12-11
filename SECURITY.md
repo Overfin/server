@@ -574,11 +574,14 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     username and password, reads what they watched, where they stopped and
     their favorites, keeps a copy, and signs out; it changes nothing there.
     The password and that server's token are used for that one sign-in,
-    never stored or logged. Failed tries are limited per person, and wrong
-    usernames and wrong passwords get the same answer. An account there
-    can be copied into one Overfin account only, once (an admin can allow
-    another copy), never into a kids profile. Nothing is matched by name
-    or email.
+    never stored or logged. Failed tries are limited per person and per
+    username there, and wrong usernames and wrong passwords get the same
+    answer. A plain `http://` address is used only on this machine or the
+    local network (the password would cross the internet in clear). An
+    account there can be copied into one Overfin account only, once (an
+    admin can allow another copy), never into a kids profile; deleting
+    that Overfin account doesn't free it (a hash of its key is kept).
+    Nothing is matched by name or email.
 
 ### Features
 
@@ -710,7 +713,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      each per 15 minutes. A browser that signed in with that email before
      keeps a device cookie (a random ID signed with the email, a year; it
      names no one and signs no one in): its wrong passwords count by
-     themselves, 10 per 15 minutes, outside the 100.
+     themselves, 10 per 15 minutes, outside the 100. So do a signed-in
+     person's, confirming it's them, by their login; a login made through
+     a screen code counts within the 100 too (a stolen login cookie could
+     make many).
      - Exception: guessing from many addresses blocks the email for new
        browsers for 15 minutes.
 104. The links Overfin emails carry 256 random bits and work once:
@@ -801,12 +807,17 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
        front, answers only private addresses (as rule 129). With one, its
        plain-http site for the LAN has a port of its own, answering only
        private addresses, without HSTS; its cookies are plain-http ones
-       (rule 26), apart from the domain's.
+       (rule 26), apart from the domain's. Behind a TCP proxy sending the
+       PROXY protocol, the requests through it are the internet's: HTTPS
+       cookies and HSTS when `site.url` is https (the gateway says so in
+       `Overfin-Proxied`, which it drops from visitors).
 120. The backend and the gateway pair once, with a one-time code the
      backend makes (160 random bits): each side proves it knows the code,
      bound to both sides' keys, then keeps the other's key and accepts no
-     other. A code pairs once. A backend has one remote gateway at most:
-     pairing another replaces it, and `-unpair` forgets it. The gateway
+     other. A code pairs once (the backend it paired may use it again,
+     having lost the answer). A backend has one remote gateway at most:
+     pairing another replaces it, and `-unpair` forgets it, the connection
+     to it ending within seconds. The gateway
      beside the backend doesn't pair: the socket's volume is its trust.
 121. The link is TLS 1.3, each side's Ed25519 key checked against the
      pinned one on every connection, with no certificate authority; over
@@ -862,7 +873,11 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 129. The backend's own listener serves the control panel, the setup page,
      and the apps' API; it answers only private addresses (loopback, link-local, private
      ranges, 100.64.0.0/10, unique-local IPv6) and refuses anything else,
-     saying so in its log. Plain http: the LAN or a VPN carries it.
+     saying so in its log. Plain http: the LAN or a VPN carries it. Over
+     plain http, the panel and the setup page answer only when named by an
+     IP address, localhost or the machine's own name: a web page on the
+     LAN can't reach them by pointing its own name at the server (DNS
+     rebinding).
 130. The control panel has its own login: one account, a username and a
      password made on the setup page (or with `-set-panel-password`),
      hashed at the backend, nothing in common with the site's accounts.
@@ -874,7 +889,8 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      connects only to an address the backend asked for in the last minute
      and passes the bytes; TLS runs end to end between the backend and the
      other server. The gateway never dials, for its backend, an address
-     rule 136 refuses. Paired servers then see that gateway only. Without
+     rule 136 refuses, nor, unless loopback is allowed there, one of its
+     own machine's addresses. Paired servers then see that gateway only. Without
      one, they leave from the backend's machine, where the gateway beside
      it is, under the same checks (rule 136).
      The federation key stays at the backend.
@@ -1051,7 +1067,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      in files the copy index probed and found a video in, while they're
      still the file probed (its fingerprint), each opened through rule 78's checks
      and handed to reelmark's ffmpeg and ffprobe as the file Overfin holds
-     open, one run at a time, stopped while anything is being converted;
+     open, read as the type its first bytes say (none known: refused; a
+     concat list or playlist posing as a video is never followed), the
+     file protocol only, at the lowest priority, one run at a time,
+     stopped while anything is being converted;
      what reelmark reads is kept by fingerprint beside the database, never
      a path. What it finds is kept as times and closed kinds only.
 
@@ -1073,7 +1092,13 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      copy's file, opened through rule 78's checks, checked to be the
      copy's (its fingerprint) and held open for the delivery's life:
      ffmpeg gets it as a descriptor, read as the type its first bytes
-     sniff to (rule 141) with the file protocol only, never a path. It writes the media playlist itself, complete, from the
+     sniff to (rule 141) with the file protocol only, never a path. A
+     stacked film's parts (CD1, CD2) are each opened and checked so (each
+     sniffing to the first's type, none starting with an ID3 tag) and read
+     as one through a list Overfin writes in memory, naming them by their
+     descriptors with their lengths; ffmpeg may use only the concat
+     demuxer and the parts' own type then. Such a film is converted only,
+     never served as a file or copied. It writes the media playlist itself, complete, from the
      copy's length or its keyframes (rule 10). What was
      made is checked against what was asked:
      a stream copied or converted otherwise, another codec, a picture

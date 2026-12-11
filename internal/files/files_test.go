@@ -164,8 +164,10 @@ func TestFingerprint(t *testing.T) {
 	fp("small.mkv")
 }
 
-// The cache keeps a version's fingerprint while its size and time stay,
-// and takes it again when either changes.
+// The cache keeps a version's fingerprint while its size, time, inode and
+// change time stay, and takes it again when one changes: a file replaced
+// by another of the same size and time too. A row from before migration
+// 181 is trusted once and given the inode.
 func TestCache(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -177,7 +179,19 @@ func TestCache(t *testing.T) {
 	defer db.Close()
 	media := filepath.Join(dir, "media")
 	path := filepath.Join(media, "a.mkv")
-	write(t, path, []byte("first"))
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	put := func(data string) {
+		t.Helper()
+		tmp := filepath.Join(media, "new.part")
+		write(t, tmp, []byte(data))
+		if err := os.Chtimes(tmp, old, old); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("first")
 	libs := NewLibraries([]string{media})
 	c := Cache{DB: db}
 	get := func() string {
@@ -194,18 +208,28 @@ func TestCache(t *testing.T) {
 		return fp
 	}
 	first := get()
-	// Same size and time, other bytes: the kept one (not read again).
-	write(t, path, []byte("other"))
-	old := time.Now().Add(-time.Hour)
-	os.Chtimes(path, old, old)
-	second := get()
-	write(t, path, []byte("other"))
-	os.Chtimes(path, old, old)
-	if third := get(); third != second {
-		t.Error("taken again with the same size and time")
+	// Unchanged: the kept one, not read again.
+	kept, _, _ := db.PreviewFileOf(ctx, "item", "source")
+	kept.Fingerprint = "kept"
+	db.SetPreviewFile(ctx, kept, time.Now())
+	if got := get(); got != "kept" {
+		t.Errorf("an unchanged file read again: %q", got)
 	}
-	if first == second {
-		t.Error("not taken again after a change of time")
+	// Replaced by one of the same size and time: taken again.
+	put("other")
+	second := get()
+	if second == "kept" || second == first {
+		t.Errorf("a replaced file kept the old fingerprint: %q", second)
+	}
+	// A row from before 181: trusted on size and time, then given the inode.
+	kept, _, _ = db.PreviewFileOf(ctx, "item", "source")
+	kept.Inode, kept.Changed, kept.Fingerprint = 0, 0, "before"
+	db.SetPreviewFile(ctx, kept, time.Now())
+	if got := get(); got != "before" {
+		t.Errorf("a row from before 181 not trusted: %q", got)
+	}
+	if now, _, _ := db.PreviewFileOf(ctx, "item", "source"); now.Inode == 0 || now.Changed == 0 {
+		t.Error("a row from before 181 not given the inode and change time")
 	}
 }
 
@@ -243,5 +267,30 @@ func TestHolds(t *testing.T) {
 		if Holds(path) != want {
 			t.Errorf("%s: %v", path, !want)
 		}
+	}
+}
+
+// An own folder named otherwise than its files' real paths say (a
+// filesystem folding case or normalising Unicode; here a link) is still
+// Overfin's own: compared by device and inode, not only by name.
+func TestOwnFolderByInode(t *testing.T) {
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	write(t, filepath.Join(data, "sub", "a.mkv"), []byte("x"))
+	os.Symlink(data, filepath.Join(root, "DATA"))
+	saved := Own
+	Own = []string{filepath.Join(root, "DATA")}
+	defer func() { Own = saved }()
+	if !Owned(filepath.Join(data, "sub")) {
+		t.Error("a folder under the own folder, named otherwise, not owned")
+	}
+	if Owned(root) {
+		t.Error("the folder holding it owned")
+	}
+	if !Holds(root) || !Holds(filepath.Join(data, "sub")) {
+		t.Error("holds")
+	}
+	if _, err := NewLibraries([]string{root}).Open(filepath.Join(data, "sub", "a.mkv")); !errors.Is(err, ErrOutside) {
+		t.Errorf("a file under the own folder, named otherwise: %v", err)
 	}
 }

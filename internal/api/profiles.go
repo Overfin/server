@@ -11,7 +11,6 @@ import (
 
 	"github.com/overfin/server/internal/cookie"
 	"github.com/overfin/server/internal/ids"
-	"github.com/overfin/server/internal/images"
 	"github.com/overfin/server/internal/lang"
 	"github.com/overfin/server/internal/library"
 	"github.com/overfin/server/internal/media"
@@ -37,9 +36,6 @@ type Profiles struct {
 	Provisioner *provision.Provisioner
 	Store       *store.Store
 	PINs        *pin.Checker
-	// Images, when set, forgets a profile's image access when its limits
-	// change.
-	Images *images.Pipeline
 	// EndPlaybacks, when set, stops the playbacks match keeps: a session's
 	// when it ends, a profile's when its access changes.
 	EndPlaybacks func(match func(*playback.Stream) bool)
@@ -120,9 +116,6 @@ func (p Profiles) get(w http.ResponseWriter, r *http.Request) {
 type profileRequest struct {
 	Name *string `json:"name"`
 	Kind *string `json:"kind"`
-	// Theme is the profile's look: "light", "dark", or "" to follow the
-	// device. Each profile may change its own.
-	Theme *string `json:"theme"`
 	// MaxAge is a kids profile's age (0 to 21): it sees titles for that
 	// age at most, films and series alike.
 	MaxAge *int `json:"maxAge"`
@@ -304,7 +297,17 @@ func (p Profiles) tags(w http.ResponseWriter, r *http.Request) {
 		problem.Send(w, problem.OwnerOnly, "")
 		return
 	}
-	tags, err := p.Store.CatalogTags(r.Context())
+	// Of the titles the account's template lets it see (its categories).
+	var in []*store.CategoryFilter
+	var err error
+	if cats := c.Account.Template.Categories; cats != nil {
+		if in, err = categoryFilters(r.Context(), p.Store, cats); err != nil {
+			p.Logger.Error("listing tags failed", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
+	}
+	tags, err := p.Store.CatalogTags(r.Context(), in)
 	if err != nil {
 		p.Logger.Error("listing tags failed", "err", err)
 		problem.Send(w, problem.Internal, "")
@@ -321,8 +324,7 @@ func (p Profiles) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req profileRequest
-	if !decode(r, &req) || req.Name == nil || !tidyName(req.Name) || req.PIN != "" ||
-		(req.Theme != nil && *req.Theme != "" && *req.Theme != "light" && *req.Theme != "dark") {
+	if !decode(r, &req) || req.Name == nil || !tidyName(req.Name) || req.PIN != "" {
 		problem.Send(w, problem.InvalidRequest, "")
 		return
 	}
@@ -378,14 +380,6 @@ func (p Profiles) create(w http.ResponseWriter, r *http.Request) {
 		p.Logger.Error("creating a profile failed", "err", err)
 		problem.Send(w, problem.Internal, "")
 	default:
-		// Its look, if one was chosen: kept like a change made later.
-		if req.Theme != nil && *req.Theme != "" {
-			if err := p.Store.SetProfileTheme(r.Context(), c.Account.ID, prof.ID, *req.Theme); err != nil {
-				p.Logger.Error("setting a new profile's look failed", "err", err)
-			} else {
-				prof.Theme = *req.Theme
-			}
-		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		writeOK(w, toProfileJSON(prof))
@@ -395,12 +389,11 @@ func (p Profiles) create(w http.ResponseWriter, r *http.Request) {
 func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 	var req profileRequest
 	if !decode(r, &req) ||
-		(req.Name == nil && req.Theme == nil && req.Kind == nil && req.MaxAge == nil &&
+		(req.Name == nil && req.Kind == nil && req.MaxAge == nil &&
 			!req.Libraries.Set && !req.BlockedTags.Set && !req.Categories.Set && !req.KidsTitles.Set &&
 			req.AudioLanguage == nil && req.SubtitleLanguage == nil) || !validAge(req.MaxAge) ||
 		(req.AudioLanguage != nil && *req.AudioLanguage != "" && *req.AudioLanguage != "original" && lang.Tag(*req.AudioLanguage) == "") ||
 		(req.SubtitleLanguage != nil && *req.SubtitleLanguage != "" && lang.Tag(*req.SubtitleLanguage) == "") ||
-		(req.Theme != nil && *req.Theme != "" && *req.Theme != "light" && *req.Theme != "dark") ||
 		!tidyName(req.Name) ||
 		(req.Kind != nil && *req.Kind != "standard" && *req.Kind != "kids") {
 		problem.Send(w, problem.InvalidRequest, "")
@@ -419,7 +412,7 @@ func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 	}
 	// A profile's own look and languages are its own business; the rest
 	// is the owner's.
-	ownLook := (req.Theme != nil || req.KidsTitles.Set || req.AudioLanguage != nil || req.SubtitleLanguage != nil) && req.Name == nil && req.Kind == nil &&
+	ownLook := (req.KidsTitles.Set || req.AudioLanguage != nil || req.SubtitleLanguage != nil) && req.Name == nil && req.Kind == nil &&
 		req.MaxAge == nil && !req.Libraries.Set && !req.BlockedTags.Set && !req.Categories.Set &&
 		c.Profile != nil && c.Profile.ID == pr.ID
 	// In demo mode, only that.
@@ -454,12 +447,6 @@ func (p Profiles) update(w http.ResponseWriter, r *http.Request) {
 			problem.Send(w, problem.NameTaken, "")
 			return
 		} else if err != nil {
-			p.changeFailed(w, err)
-			return
-		}
-	}
-	if req.Theme != nil {
-		if err := p.Store.SetProfileTheme(ctx, c.Account.ID, id, *req.Theme); err != nil {
 			p.changeFailed(w, err)
 			return
 		}
@@ -554,16 +541,14 @@ func (p Profiles) changeLimits(w http.ResponseWriter, r *http.Request, c *Caller
 	if !p.checkPIN(w, ctx, c.Account.ID, c.Owner.ID, req.PIN) {
 		return false
 	}
-	if err := p.Store.SetProfileCategories(ctx, c.Account.ID, pr.ID, cats); err != nil {
-		problem.Send(w, problem.NotFound, "")
-		return false
-	}
-	if err := p.Store.SetKind(ctx, c.Account.ID, pr.ID, kind, age); err != nil {
-		problem.Send(w, problem.NotFound, "")
-		return false
-	}
-	if err := p.Store.SetProfileAccess(ctx, c.Account.ID, pr.ID, libs, tags); err != nil {
-		problem.Send(w, problem.NotFound, "")
+	// Only what the request names: another change of this profile at
+	// the same moment keeps its own.
+	err = p.Store.SetProfileLimits(ctx, c.Account.ID, pr.ID, store.ProfileLimits{
+		SetKind: req.Kind != nil || req.MaxAge != nil, Kind: kind, MaxAge: age,
+		SetLibraries: req.Libraries.Set, Libraries: libs, SetTags: req.BlockedTags.Set, BlockedTags: tags,
+		SetCategories: req.Categories.Set, Categories: cats})
+	if err != nil {
+		p.changeFailed(w, err)
 		return false
 	}
 	p.endPlaybacks(func(s *playback.Stream) bool { return s.AccountID == c.Account.ID && s.ProfileID == pr.ID })
@@ -762,16 +747,39 @@ func (p Profiles) activate(w http.ResponseWriter, r *http.Request) {
 	}
 	// A kids profile leaves for a standard one only through a fresh login
 	// to the account, then the profile's PIN if it has one (decided
-	// 2026-12-04). Kids to kids stays free.
-	if c.Profile != nil && c.Profile.Kind == "kids" && pr.Kind != "kids" && !p.Sessions.RequireFresh(w, c) {
+	// 2026-12-04). Kids to kids stays free. The login keeps kids mode, so
+	// a new session of it, or one whose kids profile was deleted, is still
+	// in it (rule 31).
+	if c.Session.LoginID == "" {
+		p.Sessions.noteLogin(r, c.Session) // a session older than its login's note
+	}
+	inKids := c.Session.LoginKids || c.Profile != nil && c.Profile.Kind == "kids"
+	if inKids && pr.Kind != "kids" && !p.Sessions.RequireFresh(w, c) {
 		return
 	}
 	if (c.Profile == nil || id != c.Profile.ID) && !p.checkPIN(w, ctx, c.Account.ID, id, req.PIN) {
 		return
 	}
+	// Kids mode goes on the login before the switch: should the switch
+	// then fail, the browser is in kids mode on its old profile, never on
+	// a kids profile out of it.
+	if pr.Kind == "kids" && c.Session.LoginID != "" {
+		if err := p.Store.SetLoginKids(ctx, c.Session.LoginID, pr.ID); err != nil {
+			p.Logger.Error("could not keep a login's kids mode", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
+	}
 	if err := p.Store.SetActiveProfile(ctx, c.Session.ID, c.Account.ID, id); err != nil {
 		problem.Send(w, problem.NotFound, "")
 		return
+	}
+	if pr.Kind != "kids" && c.Session.LoginKids {
+		if err := p.Store.ClearLoginKids(ctx, c.Session.LoginID); err != nil {
+			p.Logger.Error("could not end a login's kids mode", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
 	}
 	writeOK(w, toProfileJSON(pr))
 }

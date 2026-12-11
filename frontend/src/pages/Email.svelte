@@ -1,31 +1,31 @@
 <!-- Email: the server Overfin sends its emails through, and the emails
-     themselves. A change to the server reloads the whole page. -->
+     themselves. A load makes again only the card whose settings changed;
+     the emails follow the server as it is now. -->
 <script lang="ts">
   import { PageHead, Loading } from '@overfin/ui';
-  import { api } from '../lib/api';
   import type { Mail, MailTemplates } from '../lib/types-server';
   import MailCard from '../parts/server/MailCard.svelte';
   import EmailsCard from '../parts/server/EmailsCard.svelte';
   import InFile from '../parts/server/InFile.svelte';
+  import UnreadCard from '../parts/server/Unread.svelte';
+  import { read, Unread } from '../lib/unread';
 
+  // null: no email here.
   interface Data {
-    mail: Mail | null;
-    templates: MailTemplates | null;
+    mail: Mail | Unread | null;
+    templates: MailTemplates | Unread | null;
   }
 
   let data = $state<Data | null>(null);
-  // Each load makes the cards again, from what the server says now.
-  let version = $state(0);
-
-  const get = <T,>(path: string) => api<T>('GET', path).catch(() => null);
+  const k = (v: unknown) => JSON.stringify(v);
+  const server = $derived(data?.mail instanceof Unread ? null : (data?.mail ?? null));
 
   async function load() {
     const [mail, templates] = await Promise.all([
-      get<Mail>('/admin/api/mail'),
-      get<MailTemplates>('/admin/api/mail/templates'),
+      read<Mail>('/admin/api/mail'),
+      read<MailTemplates>('/admin/api/mail/templates'),
     ]);
     data = { mail, templates };
-    version++;
   }
 
   const reload = () => void load();
@@ -38,16 +38,22 @@
 {#if !data}
   <Loading />
 {:else}
-  {#key version}
-    <div class="cards">
-      {#if data.mail}
+  <div class="cards">
+    {#if data.mail instanceof Unread}
+      <UnreadCard title="Email" error={data.mail.error} />
+    {:else if data.mail}
+      {#key k(data.mail)}
         {#if data.mail.inFile}
           <InFile title="Email" text={`${data.mail.host}:${data.mail.port}, from ${data.mail.from}`} />
         {:else}
           <MailCard m={data.mail} {reload} />
         {/if}
-      {/if}
-      {#if data.templates}<EmailsCard t={data.templates} m={data.mail} />{/if}
-    </div>
-  {/key}
+      {/key}
+    {/if}
+    {#if data.templates instanceof Unread}
+      <UnreadCard title="Emails" error={data.templates.error} />
+    {:else if data.templates}
+      {#key k(data.templates)}<EmailsCard t={data.templates} m={server} />{/key}
+    {/if}
+  </div>
 {/if}
