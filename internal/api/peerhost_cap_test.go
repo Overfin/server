@@ -44,3 +44,35 @@ func TestPeerHostCurrentBitrateCap(t *testing.T) {
 		t.Errorf("the same file with no cap: %v", err)
 	}
 }
+
+// fileSink takes a served file's bytes.
+type fileSink struct {
+	status int
+	n      int
+}
+
+func (f *fileSink) Start(status int, _ string, _ int64, _ string) { f.status = status }
+func (f *fileSink) Write(b []byte) (int, error)                   { f.n += len(b); return len(b), nil }
+
+// A playback's media is served only to the paired server it is for:
+// another's request for its handle finds nothing.
+func TestPeerHostServesItsPeerOnly(t *testing.T) {
+	ctx := context.Background()
+	x := pairForPlay(t)
+	films := fmt.Sprintf("%032x", 0xf1)
+	peer := msfp.PeerRef{ID: x.aOnB.ID, Name: "A", Libraries: []string{films}}
+	host := api.PeerHost{Current: func() (api.Playback, bool) { return x.pbB, true }}
+	started, err := host.Start(ctx, msfp.StartRequest{Peer: peer, Copy: heatCopy,
+		Title: "movie/tmdb/949", Purpose: wire.PurposePlay, Delivery: wire.DeliveryFile, MediaType: "video/matroska"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := msfp.PeerRef{ID: "another-peer", Name: "C", Libraries: []string{films}}
+	if err := host.Serve(ctx, other, started.Handle, msfp.MediaPath{Kind: msfp.MediaFile}, nil, &fileSink{}); !errors.Is(err, msfp.ErrNotFound) {
+		t.Errorf("another peer served: %v", err)
+	}
+	var sink fileSink
+	if err := host.Serve(ctx, peer, started.Handle, msfp.MediaPath{Kind: msfp.MediaFile}, nil, &sink); err != nil || sink.n == 0 {
+		t.Errorf("its peer: %v, %d bytes", err, sink.n)
+	}
+}

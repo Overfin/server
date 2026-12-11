@@ -277,8 +277,10 @@ func (h PeerHost) Serve(ctx context.Context, peer msfp.PeerRef, handle string, p
 	if path.OfCopy {
 		return pb.serveCopySheet(ctx, peer, handle, path, out)
 	}
+	// The playback must be that peer's: the engine ties handles to their
+	// pairing, and this checks it again.
 	s, ok := pb.peerStream(handle)
-	if !ok || path.Entry != 0 {
+	if !ok || s.SessionID != playback.PeerPrefix+peer.ID || path.Entry != 0 {
 		return msfp.ErrNotFound
 	}
 	switch path.Kind {
