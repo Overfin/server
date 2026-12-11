@@ -71,6 +71,9 @@ var loopback atomic.Bool
 // is ever allowed.
 func AllowLoopback(on bool) { loopback.Store(on) }
 
+// LoopbackAllowed says whether AllowLoopback is on.
+func LoopbackAllowed() bool { return loopback.Load() }
+
 // ErrRefused is the error for an address Overfin never dials for a peer.
 var ErrRefused = errors.New("an address Overfin doesn't connect to for a paired server")
 

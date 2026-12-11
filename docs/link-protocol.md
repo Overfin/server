@@ -116,7 +116,9 @@ don't matter; it must decode to 20 bytes.
 **Made by** `overfin-backend -pair <host:port> [-server-name <name>]`: the
 backend keeps the address, the server name (the host by default) and the
 code in `pairing.json`, prints the code, and keeps its former gateway pinned
-until the new pairing succeeds; `overfin-backend -unpair` forgets it. The
+until the new pairing succeeds; `overfin-backend -unpair` forgets it, and a
+backend connected to it then ends the connection within seconds (it reads
+`pairing.json` again every 2 s while connected). The
 link is for a remote gateway only: the gateway beside the backend reaches
 it through a unix socket instead (`OVERFIN_LOCAL_SOCKET`), with no
 pairing. (Setups made before that paired the two on one machine through a
@@ -140,6 +142,9 @@ Both keys are bound: a proof made for another pair of keys is worthless.
 3. refuses a code it already used (`NO code-used`): it keeps the SHA-256 of
    every code used, one a line, in `used-code` (these two refusals, like
    strangers', are logged the first time, then once a minute at most);
+   except from the backend it paired, whose key it holds: one that lost
+   the answer on the way tries again with the code, and is answered as the
+   first time, nothing more kept;
 4. compares the proof in constant time: `NO wrong-code` (no lockout: a
    160-bit code can't be guessed; each counted, the first logged, then one
    line a minute at most with the count, so tries can't flood the log);
@@ -358,8 +363,10 @@ servers see only the gateway (rule 132):
    them), unspecified, multicast, and IPv4's "this network" (0.0.0.0/8),
    reserved block (240.0.0.0/4) and broadcast. Private ranges stay, since
    paired servers may be on a LAN (section 16 says what that allows).
-   Loopback is allowed only with the gateway's `federation.allow_loopback`.
-   This is the same check the backend makes on its own connections
+   Loopback is allowed only with the gateway's `federation.allow_loopback`;
+   without it, the gateway's own addresses (its LAN or public one, a
+   container bridge's) are refused too, as they reach its machine as
+   loopback does. Otherwise this is the same check the backend makes on its own connections
    to peers (`internal/outbound`, SECURITY.md rule 136). It
    dials the address it checked (5 s), never looking it up again, and
    answers `OK`. All of it within the handshake's 15 s.
@@ -423,6 +430,9 @@ Each line is a property a test can check. **Tested** names the test today;
 | PROXY v1 `UNKNOWN`, v2 `LOCAL` and other families keep the proxy's address | `TestProxyHeadersWithoutVisitor` |
 | A pairing proof binds both keys; a wrong code is refused | `TestPairAndReconnect`, `TestRefusals` |
 | A code pairs once, every code used remembered | `TestCodeUsedOnce` |
+| A pairing whose answer the backend lost: its retry with the spent code pairs it | `TestPairingAnswerLost` |
+| `-unpair` beside a connected backend ends the connection | `TestUnpairCutsTheLink` |
+| Egress never reaches the gateway's own addresses (without `allow_loopback`) | `TestEgressRefusesOwnAddresses` |
 | Eight backends pairing at once with one code: one pairs | `TestCodeUsedOnceAtOnce` |
 | A code that can't be marked used pairs nothing, no key kept | `TestCodeSpentFirst` |
 | A gateway whose key changed is refused | `TestGatewayKeyChanged` |

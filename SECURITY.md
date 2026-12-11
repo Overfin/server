@@ -811,8 +811,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 120. The backend and the gateway pair once, with a one-time code the
      backend makes (160 random bits): each side proves it knows the code,
      bound to both sides' keys, then keeps the other's key and accepts no
-     other. A code pairs once. A backend has one remote gateway at most:
-     pairing another replaces it, and `-unpair` forgets it. The gateway
+     other. A code pairs once (the backend it paired may use it again,
+     having lost the answer). A backend has one remote gateway at most:
+     pairing another replaces it, and `-unpair` forgets it, the connection
+     to it ending within seconds. The gateway
      beside the backend doesn't pair: the socket's volume is its trust.
 121. The link is TLS 1.3, each side's Ed25519 key checked against the
      pinned one on every connection, with no certificate authority; over
@@ -884,7 +886,8 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
      connects only to an address the backend asked for in the last minute
      and passes the bytes; TLS runs end to end between the backend and the
      other server. The gateway never dials, for its backend, an address
-     rule 136 refuses. Paired servers then see that gateway only. Without
+     rule 136 refuses, nor, unless loopback is allowed there, one of its
+     own machine's addresses. Paired servers then see that gateway only. Without
      one, they leave from the backend's machine, where the gateway beside
      it is, under the same checks (rule 136).
      The federation key stays at the backend.

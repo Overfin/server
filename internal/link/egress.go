@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"sync"
 	"time"
@@ -218,9 +219,11 @@ var egressDrain = 10 * time.Second
 // false for one the gateway never reaches for its backend, by Overfin's
 // one policy for peers' addresses (outbound.Resolve): loopback (its own
 // machine), link-local (a cloud's metadata service among them),
-// unspecified, multicast, IPv4's "this network", reserved and broadcast.
-// Private ranges stay: paired servers may be on a LAN. The address dialed
-// is the one checked, never looked up again.
+// unspecified, multicast, IPv4's "this network", reserved and broadcast;
+// and the gateway's own addresses (its public or LAN address, a container
+// bridge's), which reach its own machine as loopback does, unless the
+// operator allows loopback. Private ranges stay: paired servers may be on
+// a LAN. The address dialed is the one checked, never looked up again.
 func egressTarget(addr string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -228,7 +231,38 @@ func egressTarget(addr string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
+	if !outbound.LoopbackAllowed() {
+		own, err := ownAddresses()
+		if err != nil {
+			return "", false
+		}
+		for _, t := range targets {
+			host, _, _ := net.SplitHostPort(t)
+			if ip, err := netip.ParseAddr(host); err != nil || own[ip.Unmap()] {
+				return "", false
+			}
+		}
+	}
 	return targets[0], true
+}
+
+// interfaceAddrs is the machine's addresses (a variable: tests give their
+// own).
+var interfaceAddrs = net.InterfaceAddrs
+
+// ownAddresses is the gateway's machine's addresses, as it sees them.
+func ownAddresses() (map[netip.Addr]bool, error) {
+	addrs, err := interfaceAddrs()
+	if err != nil {
+		return nil, err
+	}
+	own := map[netip.Addr]bool{}
+	for _, a := range addrs {
+		if p, err := netip.ParsePrefix(a.String()); err == nil {
+			own[p.Addr().Unmap().WithZone("")] = true
+		}
+	}
+	return own, nil
 }
 
 // allowEgress asks the backend, over the link, whether it means to reach
