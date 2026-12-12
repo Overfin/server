@@ -15,7 +15,9 @@ shared until both of you say so.
 [MSFP](https://github.com/msfp-io/msfp-spec), the Media Server Federation
 Protocol: an open protocol of its own, with a public specification, test
 vectors and a conformance suite. Any media server that implements it
-can pair with yours. Today that's other Overfin servers; MSFP is built
+can pair with yours. Today that's other Overfin servers, and Jellyfin
+servers with the
+[MSFP plugin](https://github.com/C0PT3R/jellyfin-plugin-msfp); MSFP is built
 so that other servers can join, and Overfin's own implementation is an
 engine others can use ([below](#building-a-server-that-pairs)). Choosing
 Overfin doesn't tie your friends to Overfin.
