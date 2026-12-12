@@ -49,9 +49,8 @@ func TestPairingAnswerLost(t *testing.T) {
 // -unpair, run beside a backend connected to its gateway, ends the
 // connection there and then, not when it next drops.
 func TestUnpairCutsTheLink(t *testing.T) {
-	was := pairingCheckEvery
-	pairingCheckEvery = 50 * time.Millisecond
-	t.Cleanup(func() { pairingCheckEvery = was })
+	pairingCheckEvery.Store(int64(50 * time.Millisecond))
+	t.Cleanup(func() { pairingCheckEvery.Store(0) })
 	code := ""
 	g, addr := gatewayOn(t, t.TempDir(), "1.0", &code)
 	bdir := t.TempDir()

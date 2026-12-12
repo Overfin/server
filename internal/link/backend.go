@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -300,7 +301,14 @@ func (b *Backend) connect(ctx context.Context, p pairing) error {
 // pairingCheckEvery is how often a connected backend reads its pairing
 // again: unpaired (-unpair, run beside it) or paired elsewhere, the link
 // ends then, not when it next drops (rule 120).
-var pairingCheckEvery = 2 * time.Second
+var pairingCheckEvery atomic.Int64 // nanoseconds; 0 for 2 s (tests set it)
+
+func pairingCheck() time.Duration {
+	if d := pairingCheckEvery.Load(); d > 0 {
+		return time.Duration(d)
+	}
+	return 2 * time.Second
+}
 
 // watchPairing ends the connection (cancel) once the pairing saved is no
 // longer this gateway at this address, until ctx ends.
@@ -309,7 +317,7 @@ func (b *Backend) watchPairing(ctx context.Context, cancel context.CancelFunc, a
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(pairingCheckEvery):
+		case <-time.After(pairingCheck()):
 		}
 		p, err := b.load()
 		if err == nil && (p.Address != address || p.Gateway != gateway) {
