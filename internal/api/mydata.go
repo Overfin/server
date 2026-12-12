@@ -30,10 +30,6 @@ func (a Account) deleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err := a.Provisioner.DeleteAccount(r.Context(), c.Account.ID)
-	if errors.Is(err, store.ErrLastAdmin) {
-		problem.Send(w, problem.InvalidRequest, "this is the server's last admin: another admin is needed first")
-		return
-	}
 	if err != nil {
 		a.Logger.Error("deleting an account failed", "err", err)
 		problem.Send(w, problem.Internal, "")
