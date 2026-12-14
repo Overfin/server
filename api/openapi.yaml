@@ -901,7 +901,8 @@ paths:
         what Overfin keeps about each of its titles (`titles`), where it
         stopped, whether it watched it, how many times and when last, its
         favorites; its downloads' playbacks (`downloads`), kept 30 days
-        after each play for what it watches offline.
+        after each play for what it watches offline (each with its `item`
+        here, or the `pairedServer` it came from).
       tags: [account]
       requestBody:
         content:
@@ -3314,8 +3315,16 @@ paths:
         Media playing 6), is a play with `purpose: download` and
         `delivery` `file` (the copy as it is) or `transcode` with
         `maxHeight`, `maxBitrateKbps` or both; any other delivery, none,
-        or `continues`, is `invalid-request`. Only this server's own
-        copies: a paired server's is `delivery-refused`. It is served from
+        or `continues`, is `invalid-request`. A paired server's copy is
+        downloaded too: this server asks that server for it (MSFP's play
+        with `purpose: download`) and relays the bytes, the `etag` being
+        that server's. Both sides' limits apply, this server's first: a
+        refusal this server makes carries no `detail`; one the paired
+        server makes, or its silence, carries the `detail` `peer`
+        (`stream-limit-reached` for its pairing's downloads, none unless
+        its operator allows some; `server-busy` when it's busy or doesn't
+        answer in time; `delivery-refused`, `target-refused`,
+        `not-playable`, `gone` or `not-found` as for any play). It is served from
         its beginning (`startPositionMs` ignored), without seek-bar
         previews, and counts against the account template's downloads
         (`limits.maxDownloads` at once and `limits.downloadsPerDay` in any
@@ -3333,7 +3342,8 @@ paths:
         template's speed cap, never refused for their speed. Not complete
         in 24 hours: a new play of the same copy (the same `etag`). The
         playback is kept 30 days after its play for what the profile
-        watches of the copy (`progress` and `stop` with `at`).
+        watches of the copy (`progress` and `stop` with `at`); of a paired
+        server's copy, the reports are passed on to that server too.
       tags: [playback]
       requestBody:
         required: true
@@ -3379,7 +3389,8 @@ paths:
             another delivery or the baseline; or the account is at its stream limit and the operator
             refuses new streams (`stream-limit-reached`; for a download, its
             template allows none, or its downloads at once or of the day are
-            all used), or the item can't be
+            all used; with the `detail` `peer`, a paired server's pairing
+            allows none, or all are used), or the item can't be
             played (`not-playable`). With a stream reserved for each profile
             (`limits.reservedStreams` in GET /me), a profile whose own stream
             is taken and the shared ones too replaces its own oldest playback,
@@ -3407,7 +3418,8 @@ paths:
             (a remux, or the audio alone converted, takes none)
             (`server-busy`), or the media can't be reached now: the media
             server, or a paired server's, doesn't answer (`unreachable`, or
-            `server-busy`). Try again later.
+            `server-busy`; for a download of a paired server's copy, with the
+            `detail` `peer`). Try again later.
           content:
             application/problem+json:
               schema:
@@ -3556,6 +3568,15 @@ paths:
         one changes nothing. A report older than the title's last play (on
         any device) leaves where the profile is, and when it last played
         it, as they are.
+
+        Of a paired server's copy, the reports are kept here as above and
+        passed on to that server: with `at`, as late reports, accepted
+        there for 30 days after its own play; a live one without `at` as
+        watching's. When that server is busy or doesn't answer in time,
+        the report is kept here and the answer is `503 server-busy` with
+        the `detail` `peer`: the app sends it again later (here, the same
+        report changes nothing more). Once the pairing ended, or past
+        that server's 30 days, it's kept here only (`204`).
       tags: [playback]
       requestBody:
         required: true
@@ -3570,6 +3591,15 @@ paths:
           $ref: "#/components/responses/NotFound"
         "410":
           $ref: "#/components/responses/PlaybackEnded"
+        "503":
+          description: >-
+            Of a paired server's copy's download, a report kept here that
+            the paired server couldn't be told yet (`server-busy`, the
+            `detail` `peer`): send it again later.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 
   /playback/{playbackId}/tracks:
     parameters:
@@ -3634,7 +3664,8 @@ paths:
         taken for 30 days after the play, even once the download ended,
         the latest `at` winning; past the credits, the title counts as
         watched once for that `at`, however often the stop is sent again.
-        Without `at` once the download ended, it changes nothing.
+        Without `at` once the download ended, it changes nothing. Of a
+        paired server's copy, a stop is passed on as a progress is.
       tags: [playback]
       requestBody:
         required: true
@@ -3649,6 +3680,15 @@ paths:
           description: |
             Not a playback ID, or the body isn't a progress report
             (`invalid-request`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: >-
+            Of a paired server's copy's download, a report kept here that
+            the paired server couldn't be told yet (`server-busy`, the
+            `detail` `peer`): send it again later.
           content:
             application/problem+json:
               schema:

@@ -92,7 +92,8 @@
   account gets, whether each profile keeps a stream of its own, the
   categories its profiles see, and downloads for watching offline in an
   app: how many at once and a day, and their speed, none until you allow
-  some), limits, the server's country and its
+  some; a paired server's titles are downloaded too, when that server
+  allows downloads to yours), limits, the server's country and its
   languages (each country's official languages, from Unicode CLDR, in
   a language TMDB has: Canada offers English and French, Switzerland
   German, French and Italian;

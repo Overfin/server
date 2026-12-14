@@ -327,7 +327,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     Downloads are limited per account template apart from streams (at
     once, a day, and each one's speed, its reads paced at it): none by
     default, the operator allows some; a download that converts the video
-    counts among the transcodes.
+    counts among the transcodes. A download of a paired server's copy
+    counts here as any download, checked before that server is asked,
+    and there within the pairing's downloads (rule 46); a refusal of
+    that server's says it is that server's.
     A remux, or a delivery converting only the audio, counts as a stream,
     not a transcode. What a delivery makes is checked when it starts
     (rule 142), so one counted as a stream never turns out to re-encode.
@@ -349,8 +352,8 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
       checked as if it had ended, and it ends once the new one has
       started; when the new one is refused, it goes on. Only a live
       playback of the same profile (of the same paired server, for
-      theirs) is replaced: any other named is ignored, and counts as
-      itself.
+      theirs) is replaced, never a download: any other named is ignored,
+      and counts as itself.
 50. A transcode stops as soon as its playback stops, its ticket ends or its
     reports go silent; a download's, which reports nothing while its app
     reads at will, when its playback stops or its ticket ends (rule 45).
@@ -413,8 +416,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
       it said it's not interested in), its watchlist, its
       wishes in its order and which came, PIN failure times, and its
       downloads' playbacks (the title, the copy and its etag, how it was
-      served, when it was played, the time of its latest report), 30 days
-      after each play, so what it watched offline still counts;
+      served, when it was played, the time of its latest report; for a
+      paired server's copy, the pairing and the MSFP engine's ID of the
+      playback there, its reports passed on to it), 30 days after each
+      play, so what it watched offline still counts;
     - per account: what it said it likes (when the operator asks), and,
       with Overfin's own sign-in, the email, a hash of the password
       (PBKDF2-SHA256, 600,000 rounds), keyed hashes of the links sent or
@@ -693,7 +698,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
       server's (a keyed MAC of the pairing, the title and the version).
     - A paired server's file is relayed by byte ranges; a read cut there
       goes on under a new playback of the same copy, only while its etag
-      is the same. Its seek-bar previews are fetched only for a copy
+      is the same. A download of a paired server's copy is relayed the
+      same way, under a download ticket of this server's (rule 45), paced
+      here at the account template's speed cap and there at the
+      pairing's. Its seek-bar previews are fetched only for a copy
       someone opened (during its play, or under a previews ticket of this
       server's, rule 45), never ahead for a library, and re-encoded.
     - What a paired server learns of a viewer is what the play asks: the
