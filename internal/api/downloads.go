@@ -22,6 +22,8 @@ import (
 // late ones: kept with at for 30 days after the play, the playback still
 // ended; without at, as for any ended playback (progress 410, stop
 // unchanged). Per playback, the latest at wins: an older one is ignored.
+// A paired server's copy's download records its reports here too, and
+// passes them on to that server (peerdownload.go).
 // What a report keeps of the title is recorded by its time
 // (store.RecordPlay): one older than the title's last play leaves where
 // the profile is as it is, and a finished viewing counts once per at.
@@ -102,11 +104,24 @@ func (pb Playback) downloadReport(w http.ResponseWriter, r *http.Request, c *Cal
 		}
 		return true
 	}
+	recorded := out.Effect == wire.EffectRecorded || out.Effect == wire.EffectRecordedAndEnded
+	if recorded && out.HasPosition {
+		pb.recordDownload(ctx, d, out.PositionMs, out.At, call == wire.CallStop)
+	}
+	// A paired server's copy: the report goes on to it (passReport),
+	// before the download ends here (which stops it there).
+	reached := true
+	if d.Peer != "" && recorded {
+		reached = pb.passReport(ctx, d, live, call, out, rep.AtSaid)
+	}
 	if live != nil && (out.Effect == wire.EffectRecordedAndEnded || out.Effect == wire.EffectEnded) {
 		pb.end(live, "stopped", "")
 	}
-	if (out.Effect == wire.EffectRecorded || out.Effect == wire.EffectRecordedAndEnded) && out.HasPosition {
-		pb.recordDownload(ctx, d, out.PositionMs, out.At, call == wire.CallStop)
+	if !reached {
+		// Kept here; the paired server is to be told still: the app sends
+		// it again (here, the same report changes nothing more).
+		problem.Send(w, problem.ServerBusy, "peer")
+		return true
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return true
@@ -135,6 +150,13 @@ func (pb Playback) recordDownload(ctx context.Context, d *store.DownloadPlay, po
 	case finished && !count:
 		return // that viewing counted already
 	case !finished && (positionMs >= watched || float64(positionMs)/float64(d.DurationMs) < resumeFrom):
+		return
+	}
+	if d.Peer != "" {
+		// A paired server's copy: the title, without a copy here.
+		if err := pb.recordPeer(ctx, d.ProfileID, d.Peer, d.Title, positionMs, finished, at); err != nil {
+			pb.Logger.Error("recording where a profile is in a title failed", "playback", d.ID, "err", err)
+		}
 		return
 	}
 	title := d.Title

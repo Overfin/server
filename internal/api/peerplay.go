@@ -246,11 +246,11 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 	// one has started. One on another paired server isn't named to the
 	// engine (which would stop it before asking): it ends, its stop
 	// sent, once this one has started. When this one is refused, it goes
-	// on.
+	// on. A download is never the one replaced (rule 49).
 	old := rp.replaces
 	if old == nil {
 		for _, s := range pb.Tickets.Where(func(s *playback.Stream) bool {
-			return s.Remote != nil && s.Remote.PeerID == peer && s.Remote.Key == rp.key &&
+			return s.Remote != nil && s.Remote.PeerID == peer && s.Remote.Key == rp.key && !s.Download() &&
 				s.SessionID == caller.Session.ID && s.ProfileID == p.ID
 		}) {
 			old = s

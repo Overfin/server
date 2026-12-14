@@ -169,7 +169,8 @@ func (s *Stream) converting() bool {
 func (s *Stream) Download() bool { return s.Purpose == wire.PurposeDownload }
 
 // ownDownload says whether it is a download of this server's own
-// accounts: a paired server's are the MSFP engine's to count and end.
+// accounts (of its own copy, or of a paired server's: counted here too):
+// a paired server's viewers' are the MSFP engine's to count and end.
 func (s *Stream) ownDownload() bool {
 	return s.Download() && !strings.HasPrefix(s.SessionID, PeerPrefix)
 }

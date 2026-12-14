@@ -533,7 +533,9 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 	// straight is often one long download, with no progress between.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	sw := &startedWriter{ResponseWriter: s.Playback.keepInUse(ctx, cancel, st, w)}
+	// A download's reads are paced at its template's speed cap here too
+	// (the paired server paces them at its pairing's).
+	sw := &startedWriter{ResponseWriter: paced(ctx, st, s.Playback.keepInUse(ctx, cancel, st, w))}
 	id := st.Remote.ID()
 	err := eng.Fetch(ctx, id, path, r.Header.Get("Range"), msfp.NewHTTPSink(ctx, sw))
 	if err != nil && !sw.started && ctx.Err() == nil && path.Kind == msfp.MediaFile && path.Entry == 0 &&
@@ -549,6 +551,12 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 			kept := st.Remote.Restarted(id, again)
 			if kept {
 				s.Playback.Logger.Info("a paired server's file read on under a new playback", "playback", st.ID)
+				if st.Download() {
+					// Its late reports go to the new one there.
+					if err := s.Playback.Library.Provisioner.Store.SetDownloadRemote(context.WithoutCancel(ctx), st.ID, again.ID); err != nil {
+						s.Playback.Logger.Warn("could not note a download's new playback on its paired server", "playback", st.ID, "err", err)
+					}
+				}
 			}
 			select {
 			case <-st.Over():

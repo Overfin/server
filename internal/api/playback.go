@@ -189,14 +189,17 @@ func (pb Playback) stopped(s *playback.Stream, reason string) {
 		// Where the profile is, kept here; the playback ends there (the
 		// engine sends stop, again when it doesn't answer), unless it is
 		// over there already, or a play there replaced it (Replaced: the
-		// paired server ended it, or the engine stopped it first).
+		// paired server ended it, or the engine stopped it first). A
+		// download records nothing as it ends (downloads.go).
 		eng := pb.engine()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			s.Recording.Lock()
-			pb.record(ctx, s, snap.PositionTicks/10_000, true)
-			s.Recording.Unlock()
+			if !s.Download() {
+				s.Recording.Lock()
+				pb.record(ctx, s, snap.PositionTicks/10_000, true)
+				s.Recording.Unlock()
+			}
 			if eng != nil && !rm.Replaced.Load() {
 				eng.Stop(ctx, rm.ID(), snap.PositionTicks/10_000)
 			}

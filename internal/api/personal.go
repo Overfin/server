@@ -59,20 +59,7 @@ func (pb Playback) record(ctx context.Context, s *playback.Stream, positionMs in
 	st := pb.Library.Provisioner.Store
 	var err error
 	if s.Remote != nil {
-		// A paired server's copy: the title, without a copy here.
-		err = st.RecordPlay(ctx, s.ProfileID, s.Remote.Key, "", positionMs, finished, time.Now())
-		// A copy holding several episodes, as that server said (MSFP
-		// video, section 4.2: with): watched to the end, all of them are.
-		if err == nil && finished {
-			var with []string
-			if with, err = st.PeerWith(ctx, s.Remote.PeerID, s.Remote.Key); err == nil {
-				for _, key := range with {
-					if err = st.RecordPlay(ctx, s.ProfileID, key, "", 0, true, time.Now()); err != nil {
-						break
-					}
-				}
-			}
-		}
+		err = pb.recordPeer(ctx, s.ProfileID, s.Remote.PeerID, s.Remote.Key, positionMs, finished, time.Now())
 	} else {
 		var keys map[string]string
 		keys, err = st.TitleKeys(ctx, []string{s.ItemID})
@@ -83,6 +70,27 @@ func (pb Playback) record(ctx context.Context, s *playback.Stream, positionMs in
 	if err != nil {
 		pb.Logger.Error("recording where a profile is in a title failed", "playback", s.ID, "err", err)
 	}
+}
+
+// recordPeer records where a profile is in a title played from a paired
+// server's copy, at a time: the title, without a copy here. A copy
+// holding several episodes, as that server said (MSFP video, section 4.2:
+// with): watched to the end, all of them are.
+func (pb Playback) recordPeer(ctx context.Context, profileID, peer, title string, positionMs int64, finished bool, at time.Time) error {
+	st := pb.Library.Provisioner.Store
+	if err := st.RecordPlay(ctx, profileID, title, "", positionMs, finished, at); err != nil || !finished {
+		return err
+	}
+	with, err := st.PeerWith(ctx, peer, title)
+	if err != nil {
+		return err
+	}
+	for _, key := range with {
+		if err := st.RecordPlay(ctx, profileID, key, "", 0, true, at); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // recordItem records where a profile is in the title of one of this

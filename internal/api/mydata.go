@@ -132,13 +132,14 @@ type exportProfileJSON struct {
 }
 
 // exportDownloadJSON is a download's playback as kept: the title, the
-// copy (its version ID and etag), how it was served (direct: the file;
-// transcode: a conversion), when it was played, and the latest report
-// kept for it.
+// copy (its item here, or the paired server it came from; its version ID
+// and etag), how it was served (direct: the file; transcode: a
+// conversion), when it was played, and the latest report kept for it.
 type exportDownloadJSON struct {
 	ID           string `json:"id"`
 	Title        string `json:"title"`
-	Item         string `json:"item"`
+	Item         string `json:"item,omitempty"`
+	PairedServer string `json:"pairedServer,omitempty"`
 	VersionID    string `json:"versionId"`
 	ETag         string `json:"etag"`
 	Method       string `json:"method"`
@@ -328,8 +329,18 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 		}
 		var downloads []exportDownloadJSON
 		for _, d := range downloaded {
-			dj := exportDownloadJSON{ID: d.ID, Title: d.Title, Item: "item_" + d.ItemID, VersionID: d.CopyID, ETag: d.ETag,
+			dj := exportDownloadJSON{ID: d.ID, Title: d.Title, VersionID: d.CopyID, ETag: d.ETag,
 				Method: d.Method, PlayedAt: d.PlayedAt.Format(time.RFC3339)}
+			if d.ItemID != "" {
+				dj.Item = "item_" + d.ItemID
+			}
+			if d.Peer != "" {
+				// Its name, as paired now; a pairing since ended, as such.
+				dj.PairedServer = "Paired server"
+				if name, err := a.Sessions.Store.PeerName(ctx, d.Peer); err == nil && name != "" {
+					dj.PairedServer = name
+				}
+			}
 			if !d.LastAt.IsZero() {
 				dj.LastReportAt = d.LastAt.Format(time.RFC3339)
 			}

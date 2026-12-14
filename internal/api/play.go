@@ -35,8 +35,9 @@ import (
 // from what it has buffered, at the same address.
 //
 // A play with purpose download (MSFP Media playing 6) is a download for
-// the app to keep, of this server's own copy, the file or a conversion to
-// a size: within the account's template's downloads (at once, a day),
+// the app to keep, the file or a conversion to a size, of this server's
+// own copy or of a paired server's (asked of it, peerdownload.go): within
+// the account's template's downloads (at once, a day),
 // never its streams; a conversion still takes a transcode. Its ticket
 // lives 24 hours without the idle limit, in its session for whatever
 // profile (rule 45); its reads are paced at the template's speed cap. Its
@@ -201,11 +202,9 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	// found, for the player to read the title again.
 	i := slices.IndexFunc(copies, func(c store.IndexedCopy) bool { return c.CopyID == ask.req.VersionID })
 	if len(copies) == 0 || ask.req.VersionID != "" && i < 0 {
-		// A paired server's copy, or none. Downloads are of this server's
-		// own copies only: a paired server's is refused as a delivery
-		// not made, none as any copy not found.
+		// A paired server's copy, or none.
 		if download {
-			pb.refusePeerDownload(w, ctx, p, t, ask.req.VersionID)
+			pb.downloadPeerCopy(w, r, caller, t, ask)
 			return
 		}
 		pb.playPeerCopy(w, r, caller, t, ask)
@@ -296,22 +295,6 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	writeOK(w, out)
 }
 
-// refusePeerDownload answers a download of a copy this server hasn't: a
-// paired server's (409 delivery-refused: a download isn't offered of
-// it), or none (404, for the app to read the title again).
-func (pb Playback) refusePeerDownload(w http.ResponseWriter, ctx context.Context, p *store.Profile, t *store.TitleInfo, versionID string) {
-	theirs, err := pb.Library.peerCopies(ctx, p, t)
-	if err != nil {
-		pb.Library.storeError(w, err)
-		return
-	}
-	if slices.ContainsFunc(theirs, func(pc peerCopy) bool { return pc.ID == versionID }) || versionID == "" && len(theirs) > 0 {
-		problem.Send(w, problem.DeliveryRefused, "")
-		return
-	}
-	problem.Send(w, problem.NotFound, "")
-}
-
 // playPeerCopy plays a paired server's copy of t: the one the request
 // names, else the first (when this server has none). Not found when the
 // title has no such copy (any more): the player reads it again.
@@ -360,15 +343,16 @@ func (pb Playback) playPeerCopy(w http.ResponseWriter, r *http.Request, caller *
 }
 
 // replaced is the caller's live playback a play's replaces names (MSFP
-// Media playing 2.3): its profile's, this server's own players'; nil for
-// none, and for an ID that names no such playback (ignored, as if
-// absent: nothing is told of others' playbacks).
+// Media playing 2.3): its profile's, this server's own players', never a
+// download; nil for none, and for an ID that names no such playback
+// (ignored, as if absent: nothing is told of others' playbacks).
 func (pb Playback) replaced(caller *Caller, id string) *playback.Stream {
 	if id == "" || !playIDRe.MatchString(id) {
 		return nil
 	}
 	s, ended, ok := pb.Tickets.ByID(id, caller.Profile.ID, time.Now())
-	if !ok || ended != nil || s.AccountID != caller.Profile.AccountID {
+	if !ok || ended != nil || s.AccountID != caller.Profile.AccountID || s.Download() {
+		// A download is never replaced (rule 49): named, it's ignored.
 		return nil
 	}
 	return s

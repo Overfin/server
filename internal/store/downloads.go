@@ -26,6 +26,12 @@ type DownloadPlay struct {
 	CopyID string
 	ETag   string
 	Method string
+	// Peer, for a paired server's copy, is the pairing it came from
+	// (ItemID then ""), Remote the MSFP engine's ID of its playback there,
+	// which its late reports are passed on to; both "" for this server's
+	// own copies.
+	Peer   string
+	Remote string
 	// DurationMs is the copy's length, CreditsMs where its final credits
 	// start (0: unknown): where a report finishes it.
 	DurationMs int64
@@ -45,15 +51,33 @@ type DownloadPlay struct {
 func (s *Store) AddDownloadPlay(ctx context.Context, d DownloadPlay, perDay int) (bool, error) {
 	at := d.PlayedAt.Unix()
 	res, err := s.db.ExecContext(ctx, `INSERT INTO download_plays (id, account_id, profile_id, title, item_id, copy_id, etag,
-			method, duration_ms, credits_ms, played_at)
-		SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
+			method, duration_ms, credits_ms, played_at, peer, remote)
+		SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?13, ?14
 		WHERE ?12 = 0 OR (SELECT count(*) FROM download_plays WHERE account_id = ?2 AND played_at > ?11 - 86400) < ?12`,
-		d.ID, d.AccountID, d.ProfileID, d.Title, d.ItemID, d.CopyID, d.ETag, d.Method, d.DurationMs, d.CreditsMs, at, perDay)
+		d.ID, d.AccountID, d.ProfileID, d.Title, d.ItemID, d.CopyID, d.ETag, d.Method, d.DurationMs, d.CreditsMs, at, perDay,
+		d.Peer, d.Remote)
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
 	return n == 1, err
+}
+
+// DownloadsSince counts an account's downloads played after since (its
+// day's, for a paired server's copy asked before that server is).
+func (s *Store) DownloadsSince(ctx context.Context, accountID string, since time.Time) (int, error) {
+	var n int
+	err := s.read.QueryRowContext(ctx, `SELECT count(*) FROM download_plays WHERE account_id = ? AND played_at > ?`,
+		accountID, since.Unix()).Scan(&n)
+	return n, err
+}
+
+// SetDownloadRemote notes that a paired server's copy's download goes on
+// under another playback there (a file's read cut, read on under a new
+// one): its late reports go to that one.
+func (s *Store) SetDownloadRemote(ctx context.Context, id, remote string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE download_plays SET remote = ? WHERE id = ?`, remote, id)
+	return err
 }
 
 // DeleteDownloadPlay forgets a download's playback that never started:
@@ -64,14 +88,14 @@ func (s *Store) DeleteDownloadPlay(ctx context.Context, id string) error {
 }
 
 const downloadPlaySelect = `SELECT id, account_id, profile_id, title, item_id, copy_id, etag, method, duration_ms, credits_ms,
-	played_at, last_at, finished_at FROM download_plays`
+	played_at, last_at, finished_at, peer, remote FROM download_plays`
 
 func scanDownloadPlay(sc scanner) (*DownloadPlay, error) {
 	var d DownloadPlay
 	var played int64
 	var last, finished sql.NullInt64
 	err := sc.Scan(&d.ID, &d.AccountID, &d.ProfileID, &d.Title, &d.ItemID, &d.CopyID, &d.ETag, &d.Method, &d.DurationMs, &d.CreditsMs,
-		&played, &last, &finished)
+		&played, &last, &finished, &d.Peer, &d.Remote)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
