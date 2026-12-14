@@ -86,11 +86,13 @@
   menu. A template, or an account's owner, can keep profiles to some
   categories. A category others leave out can't be deleted while they
   do: they'd show its titles.
-- **A control panel**: what's playing now (and stopping it), people and
-  their accounts, notices (an account made, access ending, by email or
-  webhook), invitations, templates (how many streams and profiles an
-  account gets, whether each profile keeps a stream of its own, and the
-  categories its profiles see), limits, the server's country and its
+- **A control panel**: what's playing now and what's downloading (and
+  stopping it), people and their accounts, notices (an account made,
+  access ending, by email or webhook), invitations, templates (how many streams and profiles an
+  account gets, whether each profile keeps a stream of its own, the
+  categories its profiles see, and downloads for watching offline in an
+  app: how many at once and a day, and their speed, none until you allow
+  some), limits, the server's country and its
   languages (each country's official languages, from Unicode CLDR, in
   a language TMDB has: Canada offers English and French, Switzerland
   German, French and Italian;

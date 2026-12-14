@@ -249,6 +249,11 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 36. Every lookup checks that what's asked for belongs to the caller: to
     their account, or for playbacks and tickets to their profile and
     session; invitations and app keys only to admins.
+    - Exception: a download's ticket is its session's, whatever profile
+      the session is on (rule 45); a download's reports are its account's,
+      from any of its sessions, and are kept for the profile that
+      downloaded, never the session's (in kids mode, only that profile's
+      own).
 37. Whatever the caller may not see answers 404, never 403. A 403 only
     means the caller may not do this (an owner-only action, a missing
     step-up or PIN, an account that ended, a cross-site request…).
@@ -287,6 +292,14 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     progress nor stream requests, or after 24 hours, and is never renewed. It works only in the
     session, and for the profile, that started it, and is refused when a
     browser says another site asked.
+    - A download's ticket (`purpose: download`, MSFP Media's downloads,
+      for an app to keep a copy) lasts 24 hours from its play, without
+      the idle limit or the pause limit, ends at its stop, an
+      administrator's or the end of its session or access, and is never
+      renewed. It works only in the session that started it, whatever
+      profile that session is on since, or none chosen, except in kids
+      mode (that profile only), and is refused when a browser says
+      another site asked.
     - A previews ticket (`POST /previews`) opens one copy's seek-bar
       previews only, those Overfin made of its file, never a
       stream: given after the profile's access to the copy is checked, it
@@ -311,6 +324,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
 
 47. Streams are limited per account (its account template), and
     playbacks that re-encode video in total (`limits.max_transcodes_total`).
+    Downloads are limited per account template apart from streams (at
+    once, a day, and each one's speed, its reads paced at it): none by
+    default, the operator allows some; a download that converts the video
+    counts among the transcodes.
     A remux, or a delivery converting only the audio, counts as a stream,
     not a transcode. What a delivery makes is checked when it starts
     (rule 142), so one counted as a stream never turns out to re-encode.
@@ -324,7 +341,9 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     stream instead. With a stream reserved for each profile (a template's
     setting), only the profile's own oldest stream stops. A new playback
     never stops another account's stream: with every transcode taken, one
-    that needs a transcode is refused.
+    that needs a transcode is refused. A download is no stream: it is
+    never stopped to make room for one, nor stops one; over the account's
+    downloads, a new one is refused.
     - A play that names the playback it replaces (`replaces`: another
       track, copy, delivery or quality) counts as it: the limits are
       checked as if it had ended, and it ends once the new one has
@@ -333,7 +352,9 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
       theirs) is replaced: any other named is ignored, and counts as
       itself.
 50. A transcode stops as soon as its playback stops, its ticket ends or its
-    reports go silent. Overfin keeps a delivery alive while its playback
+    reports go silent; a download's, which reports nothing while its app
+    reads at will, when its playback stops or its ticket ends (rule 45).
+    Overfin keeps a delivery alive while its playback
     lives (a ping every 30 seconds) and stops it after two minutes with
     neither a segment read nor a ping. Its ffmpeg is paused while far
     ahead of the player. Overfin stops every one left when it starts,
@@ -390,7 +411,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
       and how often and when it watched it, its favorites, its track
       choices, series it took out of Continue Watching, films and series
       it said it's not interested in), its watchlist, its
-      wishes in its order and which came, PIN failure times;
+      wishes in its order and which came, PIN failure times, and its
+      downloads' playbacks (the title, the copy and its etag, how it was
+      served, when it was played, the time of its latest report), 30 days
+      after each play, so what it watched offline still counts;
     - per account: what it said it likes (when the operator asks), and,
       with Overfin's own sign-in, the email, a hash of the password
       (PBKDF2-SHA256, 600,000 rounds), keyed hashes of the links sent or
@@ -412,7 +436,8 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     profile, the owner, rule 73), it's in its data download (rule 75), and
     it's deleted with it. No control-panel page and no admin route shows
     it.
-60. The admin side sees activity only live (Now playing): kept in memory,
+60. The admin side sees activity only live (Now playing, the downloads
+    under way listed apart): kept in memory,
     for a few minutes, within a size limit, never on disk. Names and emails
     from an identity provider are shown live through its connector, never
     stored or passed on.
