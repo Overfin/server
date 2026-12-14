@@ -12,7 +12,9 @@ import (
 )
 
 // Now playing: the live view. Who's watching what, how it's served, and a
-// way to stop it. Read from memory when the page asks, never kept (rule 60).
+// way to stop it; the downloads under way apart (MSFP Media playing 6:
+// this server's own accounts' and paired servers'). Read from memory when
+// the page asks, never kept (rule 60).
 
 // Playing gives the playbacks running now, and stops one.
 type Playing interface {
@@ -64,7 +66,7 @@ func (p *Panel) playing(w http.ResponseWriter, r *http.Request, _ *session) {
 	}
 	names := map[string]string{}    // account names, by ID
 	profiles := map[string]string{} // profile names, by ID
-	out := []playingJSON{}
+	out, downloads := []playingJSON{}, []playingJSON{}
 	transcodes := 0
 	for _, l := range live {
 		s := l.Stream
@@ -129,9 +131,16 @@ func (p *Panel) playing(w http.ResponseWriter, r *http.Request, _ *session) {
 		if l.Transcodes {
 			transcodes++
 		}
+		if l.Download {
+			// Nothing plays: no position, no pause.
+			pj.PositionMs, pj.Paused = 0, false
+			downloads = append(downloads, pj)
+			continue
+		}
 		out = append(out, pj)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out, "transcodes": transcodes, "maxTranscodes": maxTranscodes})
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "downloads": downloads, "transcodes": transcodes,
+		"maxTranscodes": maxTranscodes})
 }
 
 // accountName is what the panel calls an account: the person's name at the
