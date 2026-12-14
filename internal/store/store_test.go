@@ -454,18 +454,18 @@ func TestAccountTemplates(t *testing.T) {
 		t.Fatalf("new account's template: %+v", got.Template)
 	}
 
-	family, err := s.CreateTemplate(ctx, "Family", 3, 5, false, nil)
+	family, err := s.CreateTemplate(ctx, Template{Name: "Family", MaxStreams: 3, MaxProfiles: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateTemplate(ctx, "Family", 1, 1, false, nil); !errors.Is(err, ErrTemplateNameTaken) {
+	if _, err := s.CreateTemplate(ctx, Template{Name: "Family", MaxStreams: 1, MaxProfiles: 1}); !errors.Is(err, ErrTemplateNameTaken) {
 		t.Errorf("same name twice: %v", err)
 	}
 	if err := s.SetAccountTemplate(ctx, a.ID, family.ID); err != nil {
 		t.Fatal(err)
 	}
 	// Accounts follow their template live.
-	_ = s.UpdateTemplate(ctx, family.ID, "Family", 4, 5, false, nil)
+	_ = s.UpdateTemplate(ctx, family.ID, Template{Name: "Family", MaxStreams: 4, MaxProfiles: 5})
 	if got, _ := s.AccountByID(ctx, a.ID); got.Template.MaxStreams != 4 {
 		t.Errorf("after editing the template: %+v", got.Template)
 	}

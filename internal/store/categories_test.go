@@ -112,7 +112,7 @@ func TestCategories(t *testing.T) {
 	// Deleted, a category leaves profiles' and templates' limits.
 	acct, _, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
 	kid, _ := s.AddProfile(ctx, acct.ID, NewProfile{Name: "Kid", Kind: "standard", Categories: []string{anime.ID, kids.ID}}, 0)
-	if err := s.UpdateTemplate(ctx, DefaultTemplate, "Default", 1, 5, false, []string{anime.ID}); err != nil {
+	if err := s.UpdateTemplate(ctx, DefaultTemplate, Template{Name: "Default", MaxStreams: 1, MaxProfiles: 5, Categories: []string{anime.ID}}); err != nil {
 		t.Fatal(err)
 	}
 

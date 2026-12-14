@@ -174,7 +174,7 @@ func TestUndoAfterTheVisitorLeft(t *testing.T) {
 func TestAccountMadeWhole(t *testing.T) {
 	ctx := context.Background()
 	p := setup(t, "")
-	tpl, err := p.Store.CreateTemplate(ctx, "Guests", 1, 1, false, nil)
+	tpl, err := p.Store.CreateTemplate(ctx, store.Template{Name: "Guests", MaxStreams: 1, MaxProfiles: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

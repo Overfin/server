@@ -17,7 +17,7 @@ func TestTemplateWrittenWhole(t *testing.T) {
 	if err := s.SaveCategory(ctx, cat); err != nil {
 		t.Fatal(err)
 	}
-	kids, err := s.CreateTemplate(ctx, "Kids", 2, 3, false, []string{cat.ID})
+	kids, err := s.CreateTemplate(ctx, Template{Name: "Kids", MaxStreams: 2, MaxProfiles: 3, Categories: []string{cat.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestTemplateWrittenWhole(t *testing.T) {
 			t.Errorf("created: %+v", tm)
 		}
 	}
-	if err := s.UpdateTemplate(ctx, kids.ID, "Kids", 2, 3, false, nil); err != nil {
+	if err := s.UpdateTemplate(ctx, kids.ID, Template{Name: "Kids", MaxStreams: 2, MaxProfiles: 3}); err != nil {
 		t.Fatal(err)
 	}
 	all, _ = s.Templates(ctx)
@@ -36,10 +36,10 @@ func TestTemplateWrittenWhole(t *testing.T) {
 			t.Errorf("limit taken off: %+v", tm)
 		}
 	}
-	if err := s.UpdateTemplate(ctx, "tmpl_nope", "Other", 1, 1, false, nil); !errors.Is(err, ErrNotFound) {
+	if err := s.UpdateTemplate(ctx, "tmpl_nope", Template{Name: "Other", MaxStreams: 1, MaxProfiles: 1}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an unknown template: %v", err)
 	}
-	if err := s.UpdateTemplate(ctx, kids.ID, "Default", 1, 1, false, nil); !errors.Is(err, ErrTemplateNameTaken) {
+	if err := s.UpdateTemplate(ctx, kids.ID, Template{Name: "Default", MaxStreams: 1, MaxProfiles: 1}); !errors.Is(err, ErrTemplateNameTaken) {
 		t.Errorf("another's name: %v", err)
 	}
 	var wg sync.WaitGroup
@@ -48,7 +48,7 @@ func TestTemplateWrittenWhole(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, errs[i] = s.CreateTemplate(ctx, "Same", 1, 1, false, nil)
+			_, errs[i] = s.CreateTemplate(ctx, Template{Name: "Same", MaxStreams: 1, MaxProfiles: 1})
 		}()
 	}
 	wg.Wait()

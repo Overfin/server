@@ -37,6 +37,11 @@ export interface Template {
   maxProfiles: number;
   reserveStreams: boolean;
   categories?: string[] | null;
+  // Downloads to watch offline in an app: at once (0: none), a day (0: no
+  // daily cap), each one's speed cap (0: 10,000 kbps).
+  maxDownloads: number;
+  downloadsPerDay: number;
+  downloadKbps: number;
   accounts: number;
   default?: boolean;
 }
