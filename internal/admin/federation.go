@@ -14,6 +14,7 @@ import (
 	"github.com/msfp-io/msfp-go/wire"
 
 	ofmail "github.com/overfin/server/internal/mail"
+	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/textclean"
 )
@@ -154,7 +155,7 @@ type refusedJSON struct {
 // per pool, never for the whole server (D13): streams at once,
 // transcodes among them, the bitrate cap; downloads at once (0: none,
 // the default), downloads a day (0: no daily cap besides that), each
-// download's speed cap (0 with downloads allowed: defaultDownloadKbps);
+// download's speed cap (0 with downloads allowed: playback.DefaultDownloadKbps);
 // scans a day (0: no scan access, the default).
 type limitsJSON struct {
 	Streams         int `json:"streams"`
@@ -171,19 +172,12 @@ func limitsOf(l msfp.Limits) limitsJSON {
 		Downloads: l.Downloads, DownloadsPerDay: l.DownloadsPerDay, DownloadKbps: l.DownloadKbps, ScansPerDay: l.ScansPerDay}
 }
 
-// defaultDownloadKbps is each download's speed when downloads are
-// allowed and no speed is given: transfers are always paced (the engine
-// paces only a speed set), 10 Mbit/s, which leaves a home connection's
-// upload room for streams and still saves an 8 GB film in under two
-// hours.
-const defaultDownloadKbps = 10_000
-
 // limits are the panel's numbers as the engine's limits; downloads
-// allowed with no speed get defaultDownloadKbps.
+// allowed with no speed get playback.DefaultDownloadKbps.
 func (l limitsJSON) limits() msfp.Limits {
 	speed := l.DownloadKbps
 	if l.Downloads > 0 && speed == 0 {
-		speed = defaultDownloadKbps
+		speed = playback.DefaultDownloadKbps
 	}
 	return msfp.Limits{Streams: l.Streams, Transcodes: l.Transcodes, BitrateKbps: l.BitrateKbps,
 		Downloads: l.Downloads, DownloadsPerDay: l.DownloadsPerDay, DownloadKbps: speed, ScansPerDay: l.ScansPerDay}

@@ -217,13 +217,16 @@ func (pb Playback) stopped(s *playback.Stream, reason string) {
 	}
 	if s.Delivery != nil {
 		// The executor's: its delivery is stopped at its Maker (a file
-		// has nothing to stop).
+		// has nothing to stop). A download records nothing as it ends:
+		// what the profile watched comes in its reports (downloads.go).
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
-			s.Recording.Lock()
-			pb.record(ctx, s, snap.PositionTicks/10_000, true)
-			s.Recording.Unlock()
+			if !s.Download() {
+				s.Recording.Lock()
+				pb.record(ctx, s, snap.PositionTicks/10_000, true)
+				s.Recording.Unlock()
+			}
 			if pb.Delivery != nil {
 				if err := pb.Delivery.Stop(ctx, s.Delivery); err != nil {
 					pb.Logger.Warn("could not stop a playback's delivery", "playback", s.ID, "err", err)
@@ -295,11 +298,6 @@ func describe(t *library.TitleSummary) string {
 
 // ---- Progress, stop, restore ---------------------------------------------------
 
-type progressRequest struct {
-	PositionMs int64 `json:"positionMs"`
-	Paused     bool  `json:"paused"`
-}
-
 var playIDRe = regexp.MustCompile(`^play_[a-z2-7]{26}$`)
 
 // find returns the caller's playback, or writes the right answer: 404, or
@@ -314,6 +312,11 @@ func (pb Playback) find(w http.ResponseWriter, r *http.Request) *playback.Stream
 	if p == nil {
 		return nil
 	}
+	return pb.findOf(w, p, id)
+}
+
+// findOf is find for profile p's playback id, of a playback ID's form.
+func (pb Playback) findOf(w http.ResponseWriter, p *store.Profile, id string) *playback.Stream {
 	s, ended, ok := pb.Tickets.ByID(id, p.ID, time.Now())
 	switch {
 	case !ok:
@@ -341,31 +344,56 @@ func sendEnded(w http.ResponseWriter, e *playback.Ended) {
 	}
 }
 
+// reporter is who sends a report on playback id: the account's session,
+// on a profile or none (a download's reports need none); nil once
+// answered (404 for an ID not of a playback's form).
+func (pb Playback) reporter(w http.ResponseWriter, r *http.Request) *Caller {
+	if !playIDRe.MatchString(r.PathValue("id")) {
+		problem.Send(w, problem.NotFound, "")
+		return nil
+	}
+	return pb.Library.Sessions.CurrentAccount(w, r)
+}
+
+// progress keeps where a playback is, and whether it's paused. A
+// download's reports (downloads.go) come first; at, on any other
+// playback, is read and bounded, the report counting as now: it is live.
 func (pb Playback) progress(w http.ResponseWriter, r *http.Request) {
-	var req progressRequest
-	if !decode(r, &req) || req.PositionMs < 0 || req.PositionMs > maxPositionMs {
+	now := time.Now()
+	req, ok := readReport(r, now)
+	if !ok {
 		problem.Send(w, problem.InvalidRequest, "")
 		return
 	}
-	s := pb.find(w, r)
+	c := pb.reporter(w, r)
+	if c == nil || pb.downloadReport(w, r, c, wire.CallProgress, req, now) {
+		return
+	}
+	if c.Profile == nil {
+		problem.Send(w, problem.ProfileRequired, "")
+		return
+	}
+	id := r.PathValue("id")
+	s := pb.findOf(w, c.Profile, id)
 	if s == nil {
 		return
 	}
-	if !pb.Tickets.Progress(s, req.PositionMs*10_000, req.Paused, time.Now()) {
+	positionMs := req.position()
+	if !pb.Tickets.Progress(s, positionMs*10_000, req.Paused, time.Now()) {
 		// Stopped since it was found: answered as ended, its place kept
 		// as the stop left it.
-		if pb.find(w, r) != nil {
+		if pb.findOf(w, c.Profile, id) != nil {
 			w.WriteHeader(http.StatusNoContent)
 		}
 		return
 	}
-	pb.progressed(r.Context(), s, req.PositionMs)
+	pb.progressed(r.Context(), s, positionMs)
 	if rm := s.Remote; rm != nil {
 		// Played on a paired server: its stream's use keeps it alive
 		// there; the engine tells it where the viewer is, now and then,
 		// and pauses at once.
 		if eng := pb.engine(); eng != nil {
-			eng.Progress(rm.ID(), req.PositionMs, req.Paused)
+			eng.Progress(rm.ID(), positionMs, req.Paused)
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -386,21 +414,26 @@ func (pb Playback) progressed(ctx context.Context, s *playback.Stream, positionM
 }
 
 // stop is safe to call more than once: a playback already ended, or unknown,
-// is simply already stopped.
+// is simply already stopped. A download's (downloads.go) comes first.
 func (pb Playback) stop(w http.ResponseWriter, r *http.Request) {
-	var req progressRequest
-	if !decode(r, &req) || req.PositionMs < 0 || req.PositionMs > maxPositionMs || !playIDRe.MatchString(r.PathValue("id")) {
+	now := time.Now()
+	req, ok := readReport(r, now)
+	if !ok || !playIDRe.MatchString(r.PathValue("id")) {
 		problem.Send(w, problem.InvalidRequest, "")
 		return
 	}
-	p := pb.Library.active(w, r)
-	if p == nil {
+	c := pb.reporter(w, r)
+	if c == nil || pb.downloadReport(w, r, c, wire.CallStop, req, now) {
 		return
 	}
-	if s, ended, ok := pb.Tickets.ByID(r.PathValue("id"), p.ID, time.Now()); ok && ended == nil {
+	if c.Profile == nil {
+		problem.Send(w, problem.ProfileRequired, "")
+		return
+	}
+	if s, ended, ok := pb.Tickets.ByID(r.PathValue("id"), c.Profile.ID, time.Now()); ok && ended == nil {
 		// Watched by where it stopped alone: past the copy's credits, or
 		// most of it (D9).
-		if pb.Tickets.StopAt(s, req.PositionMs*10_000, "stopped", "", time.Now()) {
+		if pb.Tickets.StopAt(s, req.position()*10_000, "stopped", "", time.Now()) {
 			pb.stopped(s, "stopped")
 		}
 	}

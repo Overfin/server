@@ -164,16 +164,28 @@ func (s Stream) find(w http.ResponseWriter, r *http.Request) (*playback.Stream, 
 		return nil, nil
 	}
 	l := s.Playback.Library
-	c := l.Sessions.Current(w, r)
+	c := l.Sessions.CurrentAccount(w, r)
 	if c == nil {
 		return nil, nil
 	}
-	p := c.Profile
+	profileID := ""
+	if c.Profile != nil {
+		profileID = c.Profile.ID
+	}
 	// The ticket works only in the session that started the playback
 	// (rule 45): a copied stream URL is useless anywhere else, and doesn't
-	// keep the playback alive either (rule 50).
-	st, ok := s.Playback.Tickets.ByTicket(ticket, c.Session.ID, p.ID, time.Now())
-	if !ok {
+	// keep the playback alive either (rule 50). A download's works in its
+	// session whatever profile it is on, or none (an app on its profile
+	// picker), but in kids mode for that profile only.
+	st, ok := s.Playback.Tickets.ByTicket(ticket, c.Session.ID, profileID, time.Now())
+	if ok && c.Session.LoginKids && st.ProfileID != profileID {
+		ok = false
+	}
+	switch {
+	case !ok && c.Profile == nil:
+		problem.Send(w, problem.ProfileRequired, "")
+		return nil, nil
+	case !ok:
 		// A 404 as any other; its type names it (MSFP Media base 4).
 		problem.Send(w, problem.TicketRefused, "")
 		return nil, nil

@@ -43,6 +43,10 @@ func TestExportMyData(t *testing.T) {
 	st.SetTitleAudio(ctx, owner, "series/tmdb/1399", "fr")
 	st.SetTitleSubtitles(ctx, owner, "series/tmdb/1399", "")
 	st.DismissContinue(ctx, owner, store.TitleRef{Kind: "series", Source: "tmdb", ID: "70523"}, at)
+	// A download's playback, kept for its late reports.
+	acct, _ := st.AccountBySubject(ctx, subject)
+	st.AddDownloadPlay(ctx, store.DownloadPlay{ID: "play_" + strings.Repeat("a", 26), AccountID: acct.ID, ProfileID: owner,
+		Title: "movie/tmdb/949", ItemID: "i1", CopyID: "v1", ETag: "e1", Method: "direct", DurationMs: 1000, PlayedAt: at}, 0)
 
 	req, _ := http.NewRequest("POST", srv.URL+"/api/v1/me/export", strings.NewReader("{}"))
 	req.Header.Set("Remote-User", subject)
@@ -60,7 +64,9 @@ func TestExportMyData(t *testing.T) {
 	for _, want := range []string{`"account":{"id":"acct_`, `"owner":true`, `"titles":[`, `"sessions":[{`,
 		`"kidsTitles":true`, `"wishesArrived":{"movie/tmdb/949":"`,
 		`"title":"movie/tmdb/14160","positionMs":1800000`, `"title":"movie/tmdb/680"`, `"favorite":true`, `"played":true`,
-		`"series/tmdb/1399":{"audio":"fr","subtitles":""}`, `"series/tmdb/70523":"2026-11-20T20:00:00Z"`} {
+		`"series/tmdb/1399":{"audio":"fr","subtitles":""}`, `"series/tmdb/70523":"2026-11-20T20:00:00Z"`,
+		`"downloads":[{"id":"play_aaaaaaaaaaaaaaaaaaaaaaaaaa","title":"movie/tmdb/949","item":"item_i1","versionId":"v1","etag":"e1","method":"direct","playedAt":"2026-11-20T20:00:00Z"}]`,
+		`"maxDownloads":0,"downloadsPerDay":0,"downloadKbps":0`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("export lacks %s: %s", want, body)
 		}

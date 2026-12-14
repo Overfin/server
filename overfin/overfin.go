@@ -1065,6 +1065,11 @@ func purgeExpired(ctx context.Context, db *store.Store, logger *slog.Logger) {
 		if err := db.TrimTitleChanges(ctx, time.Now().Add(-30*24*time.Hour)); err != nil && ctx.Err() == nil {
 			logger.Error("trimming the catalog's changes failed", "err", err)
 		}
+		// Downloads' playbacks past their 30 days of late reports (MSFP
+		// Media playing 6).
+		if err := db.TrimDownloadPlays(ctx, time.Now().Add(-wire.LateReports)); err != nil && ctx.Err() == nil {
+			logger.Error("purging downloads past their late reports failed", "err", err)
+		}
 		// Arrived wishes past a year weigh nothing; frames of episodes gone
 		// from the libraries serve nothing.
 		if err := db.ForgetArrivals(ctx, time.Now().AddDate(-1, 0, 0)); err != nil && ctx.Err() == nil {

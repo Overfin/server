@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,15 @@ import (
 // its player continues (continues: its ticket, a renewal) is served under
 // that ticket when Tickets.Continue allows it, so the player loads on
 // from what it has buffered, at the same address.
+//
+// A play with purpose download (MSFP Media playing 6) is a download for
+// the app to keep, of this server's own copy, the file or a conversion to
+// a size: within the account's template's downloads (at once, a day),
+// never its streams; a conversion still takes a transcode. Its ticket
+// lives 24 hours without the idle limit, in its session for whatever
+// profile (rule 45); its reads are paced at the template's speed cap. Its
+// playback is kept 30 days (store.DownloadPlay), for the late reports of
+// what the profile watches offline (downloads.go).
 
 // maxPlayBody bounds a play request's body.
 const maxPlayBody = 16 << 10
@@ -44,7 +54,7 @@ var olderPlay = []string{"capabilities", "itemId", "audioLanguage", "subtitleTra
 // playMembers are the members of the play request this server's players
 // send: MSFP's (Overfin's titleId standing for its title) and Overfin's
 // own. Any other is refused.
-var playMembers = map[string]bool{"titleId": true, "versionId": true, "audioTrack": true, "delivery": true,
+var playMembers = map[string]bool{"titleId": true, "purpose": true, "versionId": true, "audioTrack": true, "delivery": true,
 	"mediaType": true, "transcode": true, "audioRenditions": true, "startPositionMs": true, "maxBitrateKbps": true,
 	"replaces": true, "continues": true, "device": true, "reason": true}
 
@@ -132,8 +142,10 @@ func readPlay(members map[string]json.RawMessage) (playAsk, bool) {
 	if err != nil {
 		return a, false
 	}
-	req, err := wire.ReadPlay(body, func(string) bool { return true })
-	if err != nil || !req.TrackIDsOK() {
+	// A play or a download; a scan is paired servers' only.
+	reader := wire.PlayReader{Playable: func(string) bool { return true }, Purposes: []string{wire.PurposePlay, wire.PurposeDownload}}
+	req, err := reader.Read(body)
+	if err != nil || !req.TrackIDsOK() || req.Purpose == wire.PurposeDownload && a.continues != "" {
 		return a, false
 	}
 	req.Title = ""
@@ -160,6 +172,17 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	}
 	p := caller.Profile
 	ctx := r.Context()
+	download := ask.req.Purpose == wire.PurposeDownload
+	if download {
+		// No downloads on its template (the default): refused before
+		// anything else (MSFP Media playing 2.2, step 2). A download is
+		// served from its beginning (section 6).
+		if caller.Account.Template.MaxDownloads == 0 {
+			problem.Send(w, problem.StreamLimitReached, "")
+			return
+		}
+		ask.req.StartPositionMs = 0
+	}
 	if !playable(ref) {
 		problem.Send(w, problem.NotFound, "")
 		return
@@ -178,7 +201,13 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	// found, for the player to read the title again.
 	i := slices.IndexFunc(copies, func(c store.IndexedCopy) bool { return c.CopyID == ask.req.VersionID })
 	if len(copies) == 0 || ask.req.VersionID != "" && i < 0 {
-		// A paired server's copy, or none.
+		// A paired server's copy, or none. Downloads are of this server's
+		// own copies only: a paired server's is refused as a delivery
+		// not made, none as any copy not found.
+		if download {
+			pb.refusePeerDownload(w, ctx, p, t, ask.req.VersionID)
+			return
+		}
 		pb.playPeerCopy(w, r, caller, t, ask)
 		return
 	}
@@ -205,10 +234,24 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	kbps := ask.req.BitrateCap(pb.MaxBitrateKbps, 0)
 	a := deliveryArgs{lim: lim, device: device, accountID: p.AccountID, profileID: p.ID, sessionID: caller.Session.ID,
 		reason: ask.reason, replaces: old}
-	// Seek-bar previews (a bonus), under the playback's
-	// ticket; the final credits, for when it's watched.
-	a.trickplay, a.previews = pb.previewsOf(ctx, c)
+	// Seek-bar previews (a bonus), under the playback's ticket, not for a
+	// download (none are kept with it); the final credits, for when it's
+	// watched.
+	if !download {
+		a.trickplay, a.previews = pb.previewsOf(ctx, c)
+	}
 	a.creditsMs = pb.credits(ctx, c)
+	if download {
+		tmpl := caller.Account.Template
+		a.lim.MaxDownloads = tmpl.MaxDownloads
+		a.download = &downloadArgs{perDay: tmpl.DownloadsPerDay, kbps: cmp.Or(tmpl.DownloadKbps, playback.DefaultDownloadKbps)}
+		keys, err := l.Provisioner.Store.TitleKeys(ctx, []string{c.ItemID})
+		if err != nil {
+			l.storeError(w, err)
+			return
+		}
+		a.download.title = keys[c.ItemID]
+	}
 	s, ok := pb.openDelivery(w, r, c, delivery.Request{Play: ask.req, CapKbps: kbps, Own: true}, a)
 	if !ok {
 		return
@@ -251,6 +294,22 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	writeOK(w, out)
+}
+
+// refusePeerDownload answers a download of a copy this server hasn't: a
+// paired server's (409 delivery-refused: a download isn't offered of
+// it), or none (404, for the app to read the title again).
+func (pb Playback) refusePeerDownload(w http.ResponseWriter, ctx context.Context, p *store.Profile, t *store.TitleInfo, versionID string) {
+	theirs, err := pb.Library.peerCopies(ctx, p, t)
+	if err != nil {
+		pb.Library.storeError(w, err)
+		return
+	}
+	if slices.ContainsFunc(theirs, func(pc peerCopy) bool { return pc.ID == versionID }) || versionID == "" && len(theirs) > 0 {
+		problem.Send(w, problem.DeliveryRefused, "")
+		return
+	}
+	problem.Send(w, problem.NotFound, "")
 }
 
 // playPeerCopy plays a paired server's copy of t: the one the request

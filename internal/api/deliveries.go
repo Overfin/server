@@ -42,6 +42,17 @@ type deliveryArgs struct {
 	// kept as it was when this one fails; ending it once this one has
 	// started is the caller's.
 	replaces *playback.Stream
+	// download, for a download of this server's own accounts (MSFP Media
+	// playing 6), is what it is kept and paced by; nil for any other.
+	download *downloadArgs
+}
+
+// downloadArgs are a download's: the account's downloads a day (0: no
+// daily cap), its speed cap (kbit/s), the title key of the copy's item.
+type downloadArgs struct {
+	perDay int
+	kbps   int
+	title  string
 }
 
 // openDelivery plays a copy through the executor: plans it (refusals
@@ -54,7 +65,7 @@ func (pb Playback) openDelivery(w http.ResponseWriter, r *http.Request, c store.
 	switch {
 	case err == nil:
 		return s, true
-	case errors.Is(err, playback.ErrStreamLimit):
+	case errors.Is(err, playback.ErrStreamLimit), errors.Is(err, playback.ErrDownloadLimit):
 		problem.Send(w, problem.StreamLimitReached, "")
 	case errors.Is(err, playback.ErrServerBusy):
 		problem.Send(w, problem.ServerBusy, "")
@@ -91,7 +102,7 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 		return nil, err
 	}
 	s := &playback.Stream{AccountID: a.accountID, ProfileID: a.profileID, SessionID: a.sessionID, Device: a.device,
-		ItemID: c.ItemID, SourceID: c.SourceID,
+		ItemID: c.ItemID, SourceID: c.SourceID, Purpose: req.Play.Purpose,
 		Reason: a.reason, Trickplay: a.trickplay, Previews: a.previews, CreditsMs: a.creditsMs,
 		// Counted by what it will make, before anything starts.
 		Delivery: &delivery.Started{Plan: plan}}
@@ -118,9 +129,33 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 	for _, old := range ended {
 		pb.stopped(old, "taken-over")
 	}
+	// A download is kept from now on, within the account's downloads of
+	// the day (in the same write), before anything is made; one that
+	// doesn't start after all is forgotten: it counts in no day.
+	forget := func() {}
+	if d := a.download; d != nil {
+		s.Pace = playback.NewPacer(d.kbps)
+		ok, err := pb.Library.Provisioner.Store.AddDownloadPlay(ctx, store.DownloadPlay{ID: s.ID, AccountID: a.accountID,
+			ProfileID: a.profileID, Title: d.title, ItemID: c.ItemID, CopyID: c.CopyID, ETag: c.ETag, Method: plan.Method(),
+			DurationMs: c.Facts.DurationMs, CreditsMs: a.creditsMs, PlayedAt: time.Now()}, d.perDay)
+		if err != nil || !ok {
+			release()
+			pb.Tickets.Remove(s, "stopped", "", time.Now())
+			if err != nil {
+				return nil, err
+			}
+			return nil, playback.ErrDownloadLimit
+		}
+		forget = func() {
+			if err := pb.Library.Provisioner.Store.DeleteDownloadPlay(context.WithoutCancel(ctx), s.ID); err != nil {
+				pb.Logger.Warn("could not forget a download that didn't start", "playback", s.ID, "err", err)
+			}
+		}
+	}
 	started, err := pb.Delivery.Start(ctx, plan)
 	if err != nil {
 		release()
+		forget()
 		pb.Tickets.Remove(s, "stopped", "", time.Now())
 		return nil, err
 	}
@@ -141,6 +176,7 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 		if err != nil {
 			pb.Logger.Warn("refused a delivery's media playlist", "playback", s.ID, "err", err)
 			stopMade()
+			forget()
 			pb.Tickets.Remove(s, "stopped", "", time.Now())
 			return nil, errNotPlayable
 		}
@@ -154,12 +190,13 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 		// knows of it now (rule 50).
 		pb.Logger.Info("a playback ended while it started", "playback", s.ID, "reason", gone.Reason)
 		stopMade()
+		forget()
 		return nil, endedError{gone}
 	}
 	for _, old := range taken {
 		pb.stopped(old, "taken-over")
 	}
-	pb.Logger.Info("playback started", "playback", s.ID, "delivery", plan.Kind, "method", plan.Method(),
+	pb.Logger.Info("playback started", "playback", s.ID, "purpose", s.Purpose, "delivery", plan.Kind, "method", plan.Method(),
 		"videoConverted", plan.VideoConverted, "audioConverted", plan.AudioConverted)
 	return s, nil
 }
@@ -215,7 +252,7 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 		// is often one long download.
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		delivery.ServeFile(pb.keepInUse(ctx, cancel, st, w), r, d, f, st.Over())
+		delivery.ServeFile(paced(ctx, st, pb.keepInUse(ctx, cancel, st, w)), r, d, f, st.Over())
 	case d.Protocol != "hls":
 		problem.Send(w, problem.NotFound, "")
 	case name == "master.m3u8":
@@ -253,7 +290,7 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 		defer f.Close()
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		w = pb.keepInUse(ctx, cancel, st, w)
+		w = paced(ctx, st, pb.keepInUse(ctx, cancel, st, w))
 		w.Header().Set("Content-Type", contentType)
 		// A range of a segment only for a paired server (MSFP); this
 		// server's own players get them whole.
@@ -271,3 +308,49 @@ func writePlaylist(w http.ResponseWriter, body []byte) {
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	_, _ = w.Write(body)
 }
+
+// paced is w paced at a download's speed cap (st.Pace, MSFP Media
+// fetching 4.3), all its reads together; w itself for any other
+// playback. The body slows, never fails for its speed; it ends with ctx
+// (the request, or the playback, ending).
+func paced(ctx context.Context, st *playback.Stream, w http.ResponseWriter) http.ResponseWriter {
+	if st.Pace == nil {
+		return w
+	}
+	return &pacedWriter{ResponseWriter: w, ctx: ctx, pace: st.Pace}
+}
+
+// paceChunk is how many bytes of a download go at a time.
+const paceChunk = 16 << 10
+
+type pacedWriter struct {
+	http.ResponseWriter
+	ctx  context.Context
+	pace *playback.Pacer
+}
+
+func (w *pacedWriter) Write(b []byte) (int, error) {
+	sent := 0
+	for len(b) > 0 {
+		n := min(len(b), paceChunk)
+		if err := w.pace.Take(w.ctx, n); err != nil {
+			return sent, err
+		}
+		m, err := w.ResponseWriter.Write(b[:n])
+		sent += m
+		if err != nil {
+			return sent, err
+		}
+		b = b[n:]
+	}
+	return sent, nil
+}
+
+func (w *pacedWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap gives http.ResponseController the writer underneath.
+func (w *pacedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
