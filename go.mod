@@ -8,9 +8,9 @@ require (
 	github.com/C0PT3R/reelmark v0.2.0
 	github.com/msfp-io/msfp-go v0.14.2
 	github.com/overfin/web v0.99.78
-	golang.org/x/crypto v0.60.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.44.0
+	golang.org/x/crypto v0.61.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.62.0
 )
 
