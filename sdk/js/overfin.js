@@ -2176,6 +2176,7 @@ export class Player {
         now.audioTrack = id;
         now.forcedTrack = forcedFor(now.copy, id, (now.subtitleTracks || []).map((t) => ({ id: t.id })))?.id;
         this.showSubtitles();
+        this.keepChoice({ audioTrack: id });
         this.options.onStart?.(now);
       }
       return now;
@@ -2232,11 +2233,12 @@ export class Player {
   sendChoices() {
     const pb = this.playback;
     if (!pb || this.closed || this.attachedRun !== this.starts || !Object.keys(this.unsent).length) return;
-    // No playback on the server to tell (a stored copy's).
-    if (this.options.stored) { this.unsent = {}; return; }
+    // A stored copy's are told on its download's playback (the app's
+    // playbackId), as a stream's are on its own; none without it.
+    const id = this.options.stored ? this.options.stored.copy.playbackId : pb.id;
     const choice = this.unsent;
     this.unsent = {};
-    this.client.chooseTracks(pb.id, choice).catch(() => {});
+    if (id) this.client.chooseTracks(id, choice).catch(() => {});
   }
 
   /** The subtitle track chosen, or null (forced subtitles aside). */

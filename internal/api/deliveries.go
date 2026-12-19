@@ -281,6 +281,7 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 			return
 		case err == nil:
 		case delivery.AsRefusal(err) != nil:
+			pb.Logger.Info("a segment refused: the server is busy", "why", delivery.AsRefusal(err).Why)
 			problem.Send(w, problem.ServerBusy, "")
 			return
 		default:

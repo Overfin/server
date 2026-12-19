@@ -635,6 +635,11 @@ func (pb Playback) chooseTracks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A download's (downloads.go) comes first.
+	c := pb.reporter(w, r)
+	if c == nil || pb.downloadTracks(w, r, c, req.AudioTrack, req.SubtitleTrack) {
+		return
+	}
 	s := pb.find(w, r)
 	if s == nil {
 		return
@@ -656,7 +661,7 @@ func (pb Playback) chooseTracks(w http.ResponseWriter, r *http.Request) {
 	}
 	if d := s.Delivery; d != nil {
 		// The copy's tracks, by their IDs.
-		if err := pb.keepDeliveryTracks(ctx, s, d, key, req.AudioTrack, req.SubtitleTrack); err != nil {
+		if err := pb.keepCopyTracks(ctx, s.ProfileID, key, d.Plan.Copy.Facts, req.AudioTrack, req.SubtitleTrack); err != nil {
 			l.storeError(w, err)
 			return
 		}
@@ -664,15 +669,15 @@ func (pb Playback) chooseTracks(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// keepDeliveryTracks keeps, for a delivery's playback, the language of
-// the audio (the film's own sound only) or of the subtitles chosen (none
-// for ""; a forced track changes nothing), by the copy's track IDs.
-func (pb Playback) keepDeliveryTracks(ctx context.Context, s *playback.Stream, d *delivery.Started, key string, audio, subtitle *string) error {
+// keepCopyTracks keeps, for profile's title key, the language of the
+// audio (the film's own sound only) or of the subtitles chosen (none for
+// ""; a forced track changes nothing), by the copy's track IDs.
+func (pb Playback) keepCopyTracks(ctx context.Context, profile, key string, copy wire.Copy, audio, subtitle *string) error {
 	st := pb.Library.Provisioner.Store
 	if audio != nil {
-		for _, t := range d.Plan.Copy.Facts.AudioTracks {
+		for _, t := range copy.AudioTracks {
 			if t.ID == *audio && t.Language != "" && t.Role == "" {
-				if err := st.SetTitleAudio(ctx, s.ProfileID, key, t.Language); err != nil {
+				if err := st.SetTitleAudio(ctx, profile, key, t.Language); err != nil {
 					return err
 				}
 			}
@@ -681,10 +686,12 @@ func (pb Playback) keepDeliveryTracks(ctx context.Context, s *playback.Stream, d
 	switch {
 	case subtitle == nil:
 	case *subtitle == "":
-		return st.SetTitleSubtitles(ctx, s.ProfileID, key, "")
+		return st.SetTitleSubtitles(ctx, profile, key, "")
 	default:
-		if t, ok := d.Subtitle(*subtitle); ok && t.Language != "" && !t.Forced {
-			return st.SetTitleSubtitles(ctx, s.ProfileID, key, t.Language)
+		for _, t := range copy.SubtitleTracks {
+			if t.ID == *subtitle && t.Language != "" && !t.Forced {
+				return st.SetTitleSubtitles(ctx, profile, key, t.Language)
+			}
 		}
 	}
 	return nil

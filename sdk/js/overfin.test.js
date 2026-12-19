@@ -2290,6 +2290,35 @@ test('a stored copy plays from the device: no play to the server, its tracks, su
   assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
 });
 
+test("a stored copy's tracks chosen are kept for the title on its download's playback", async () => {
+  const { film, held, bridge, calls, video } = storedSetup();
+  video.audioTracks = [{ enabled: true }, { enabled: false }];
+  // No subtitles chosen: the forced ones (pictures) shown, on the canvas given.
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
+  const pictureCanvas = { style: {}, width: 0, height: 0, getContext: () => ({ clearRect() {} }) };
+  const player = await new Overfin().play(video, film.id, { stored: { copy: { ...held, playbackId: 'play_dl' }, downloads: bridge, profileId: 'p1' }, pictureCanvas });
+  await settle();
+  await player.setSubtitleTrack(null);
+  await player.setAudioTrack('a2');
+  assert.equal(video.audioTracks[1].enabled, true);
+  await settle();
+  const puts = calls.filter((c) => c.method === 'PUT');
+  assert.deepEqual(puts.map((c) => [c.url.split('?')[0], c.body]), [
+    ['/api/v1/playback/play_dl/tracks', { subtitleTrack: '' }],
+    ['/api/v1/playback/play_dl/tracks', { audioTrack: 'a2' }],
+  ]);
+  await player.close();
+  // An app that gives no playback: nothing told.
+  const other = storedSetup();
+  const quiet = await new Overfin().play(other.video, other.film.id, { stored: { copy: other.held, downloads: other.bridge, profileId: 'p1' }, pictureCanvas });
+  await settle();
+  await quiet.setSubtitleTrack(null);
+  await settle();
+  assert.equal(other.calls.filter((c) => c.method === 'PUT').length, 0);
+  await quiet.close();
+});
+
 test('a stored conversion holds its one audio track; its picture subtitles come from the app, stretch by stretch', async () => {
   const { film, held, bridge, app, video } = storedSetup({ delivery: 'transcode' });
   const player = await new Overfin().play(video, film.id, { stored: { copy: held, downloads: bridge, profileId: 'p1' }, startMs: 0 });

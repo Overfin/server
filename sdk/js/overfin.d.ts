@@ -713,6 +713,8 @@ export interface StoredCopy {
   durationMs: number;
   /** Where the profile last stopped it on the device. */
   positionMs: number;
+  /** The profile's download playback: the tracks chosen while it plays are kept for the title on it. */
+  playbackId?: string;
   audioTracks: CopyAudio[];
   subtitles: { id: string; form: 'text' | 'picture'; parts: number; track: CopySubtitle }[];
 }

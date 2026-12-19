@@ -127,6 +127,56 @@ func (pb Playback) downloadReport(w http.ResponseWriter, r *http.Request, c *Cal
 	return true
 }
 
+// downloadTracks keeps the audio or the subtitles chosen while watching a
+// download's copy from the device (chooseTracks), on the download's
+// playback: taken as its reports are, from any session of the account,
+// on whatever profile or none (in kids mode, only for its own profile),
+// for 30 days after its play, and kept for the profile that downloaded,
+// by the languages of the copy downloaded. A paired server's copy keeps
+// nothing (its tracks are known there only). false, having answered
+// nothing, when the ID names none of the account's downloads that this
+// session may tell.
+func (pb Playback) downloadTracks(w http.ResponseWriter, r *http.Request, c *Caller, audio, subtitle *string) bool {
+	ctx := r.Context()
+	st := pb.Library.Provisioner.Store
+	d, err := st.DownloadPlay(ctx, r.PathValue("id"), c.Account.ID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return false
+	case err != nil:
+		pb.Library.storeError(w, err)
+		return true
+	}
+	if c.Session.LoginKids && (c.Profile == nil || c.Profile.ID != d.ProfileID) {
+		return false // kids mode: another profile's is as unknown
+	}
+	if time.Now().After(d.PlayedAt.Add(wire.LateReports)) {
+		problem.Send(w, problem.PlaybackStopped, "")
+		return true
+	}
+	ref, ok := store.ParseTitleKey(d.Title)
+	if d.Peer != "" || d.ItemID == "" || !ok {
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	copies, err := st.ItemCopies(ctx, d.ItemID)
+	if err != nil {
+		pb.Library.storeError(w, err)
+		return true
+	}
+	for _, cp := range copies {
+		if cp.CopyID == d.CopyID {
+			if err := pb.keepCopyTracks(ctx, d.ProfileID, tracksKey(ref), cp.Facts, audio, subtitle); err != nil {
+				pb.Library.storeError(w, err)
+				return true
+			}
+			break
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return true
+}
+
 // recordDownload keeps where a download's report says its profile is in
 // the title, at its time: the latest at of the playback only
 // (store.DownloadReport), and by the same marks as a live playback's

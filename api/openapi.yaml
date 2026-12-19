@@ -3638,6 +3638,14 @@ paths:
         the client's (audio: start again with `audioTrack`; subtitles:
         show them). A track without a known language, a commentary or an
         audio description, changes nothing kept.
+
+        A download's playback (`purpose: download`) takes them as it takes
+        its reports: chosen while watching the copy from the device, from
+        any session of the account, on whatever profile or none (in kids
+        mode, only for its own profile), its play ended or not, for 30
+        days after its play (then `playback-stopped`); kept for the
+        profile that downloaded, by the languages of the copy downloaded.
+        A paired server's copy keeps nothing (`204`).
       tags: [playback]
       requestBody:
         required: true

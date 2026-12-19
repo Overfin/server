@@ -49,7 +49,9 @@ carries the behavior every client needs, so your site only handles screens:
   `play()` with `stored` (the bridge's `stored` answer) plays a downloaded
   copy from the device: no play to the server, the tracks the copy holds,
   its subtitles from the app, no previews, and its progress and stop sent
-  through the app, on the download's own playback.
+  through the app, on the download's own playback; the audio or
+  subtitles chosen are kept for the title on that playback too
+  (`playbackId`), as a stream's are.
 - **Picture subtitles (PGS):** `decodePGS()` reads a track Overfin serves,
   and `PictureSubtitles` draws it on a canvas over the video, so the video
   is never converted for them.
