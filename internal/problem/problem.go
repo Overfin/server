@@ -97,6 +97,10 @@ const (
 	// ProfileRequired: this session has no profile chosen yet; the site
 	// shows the profile list ("Who's watching?").
 	ProfileRequired Type = "profile-required"
+	// KidsMode: a kids profile, or a session in kids mode, asked for
+	// something of another profile (a download for it): only once that
+	// profile is on, after the fresh login leaving kids mode asks.
+	KidsMode Type = "kids-mode"
 	// StepUpRequired: the action needs a fresh login with the identity
 	// provider.
 	StepUpRequired Type = "step-up-required"
@@ -140,6 +144,7 @@ var registry = map[Type]info{
 	PINLocked:            {http.StatusForbidden, "Too many wrong PINs; try again later"},
 	StepUpRequired:       {http.StatusForbidden, "Please log in again to do this"},
 	ProfileRequired:      {http.StatusForbidden, "Choose a profile first"},
+	KidsMode:             {http.StatusForbidden, "Not for another profile in kids mode"},
 }
 
 // Problem is one error response, with the extra fields some types carry.

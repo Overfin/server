@@ -404,7 +404,7 @@ func TestDownloadLateReports(t *testing.T) {
 // downloads only): that profile's in what it may see, its ticket and its
 // reports, under the account's downloads; never one switching to it
 // would ask a PIN for, nor, from a kids profile or a session in kids mode,
-// another profile's. A kids-mode session's reports on its own profile's
+// another profile's (kids-mode, for the app to try again later). A kids-mode session's reports on its own profile's
 // download are taken, live and late; on another's, unknown.
 func TestDownloadForProfile(t *testing.T) {
 	var tmpl, dbPath string
@@ -560,8 +560,11 @@ func TestDownloadForProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	kids := kidsSession(t, p, acct.ID, kid.ID)
-	if code, a, raw := playAs(kids, ask(heat, partner.ID, "")); code != 404 || a.Type != "not-found" {
+	if code, a, raw := playAs(kids, ask(heat, partner.ID, "")); code != 403 || a.Type != "kids-mode" {
 		t.Errorf("Partner's, in kids mode: %d %s", code, raw)
+	}
+	if code, a, raw := playAs(kids, ask(heat, "prof_"+strings.Repeat("a", 26), "")); code != 404 || a.Type != "not-found" {
+		t.Errorf("no such profile, in kids mode: %d %s", code, raw)
 	}
 	if code, _, raw := playAs(kids, ask(up, kid.ID, "")); code != 404 {
 		t.Errorf("a title Kid may not see: %d %s", code, raw)
@@ -611,7 +614,7 @@ func TestDownloadForProfile(t *testing.T) {
 	if code, body := post(t, p.srv, "/api/v1/profiles/"+kid.ID+"/activate", `{}`); code != 200 {
 		t.Fatalf("to Kid: %d %s", code, body)
 	}
-	if code, _, raw := playAs(mine, ask(heat, partner.ID, "")); code != 404 {
+	if code, a, raw := playAs(mine, ask(heat, partner.ID, "")); code != 403 || a.Type != "kids-mode" {
 		t.Errorf("Partner's, from a kids profile: %d %s", code, raw)
 	}
 }

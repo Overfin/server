@@ -3351,10 +3351,11 @@ paths:
         download is then that profile's (what it may see, its records,
         its title's language), under the account's downloads. Never one
         switching to which would ask more: from a kids profile or a
-        session in kids mode, only its own profile (another is
-        `not-found`); a profile with a PIN, only when it's the session's
-        own (`pin-required` otherwise: the app tries again once that
-        profile is on). A play to watch is the session's profile's only
+        session in kids mode, only its own profile (another of the
+        account is `kids-mode`); a profile with a PIN, only when it's the
+        session's own (`pin-required` otherwise). For both, the app tries
+        again once that profile is on; a profile not of the account is
+        `not-found`. A play to watch is the session's profile's only
         (`profileId` with it is `invalid-request`).
       tags: [playback]
       requestBody:
@@ -3389,7 +3390,8 @@ paths:
           description: >-
             No profile chosen and none named (`profile-required`), or a
             download for a profile with a PIN that isn't the session's own
-            (`pin-required`).
+            (`pin-required`) or, from a kids profile or a session in kids
+            mode, for another profile (`kids-mode`).
           content:
             application/problem+json:
               schema:

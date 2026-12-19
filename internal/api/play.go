@@ -323,9 +323,10 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 // its records, its title's language; the template's downloads are the
 // account's. What switching to it would ask is not skipped: a kids
 // profile, or a session in kids mode, names only its own profile (rule
-// 31; another answers 404, as a title it can't see); a profile with a PIN
-// other than the session's own answers pin-required (rule 32), for the
-// app to try again once that profile is on. nil once answered.
+// 31; another of the account answers kids-mode); a profile with a PIN
+// other than the session's own answers pin-required (rule 32): both for
+// the app to try again once that profile is on. A profile not of the
+// account is not found. nil once answered.
 func (pb Playback) downloadCaller(w http.ResponseWriter, r *http.Request, id string) *Caller {
 	l := pb.Library
 	c := l.Sessions.CurrentAccount(w, r)
@@ -334,10 +335,6 @@ func (pb Playback) downloadCaller(w http.ResponseWriter, r *http.Request, id str
 	}
 	ctx := r.Context()
 	if c.Profile == nil || c.Profile.ID != id {
-		if c.Session.LoginKids || c.Profile != nil && c.Profile.Kind == "kids" {
-			problem.Send(w, problem.NotFound, "")
-			return nil
-		}
 		var pr *store.Profile
 		if id == c.Owner.ID {
 			pr = c.Owner
@@ -352,6 +349,10 @@ func (pb Playback) downloadCaller(w http.ResponseWriter, r *http.Request, id str
 				l.storeError(w, err)
 				return nil
 			}
+		}
+		if c.Session.LoginKids || c.Profile != nil && c.Profile.Kind == "kids" {
+			problem.Send(w, problem.KidsMode, "")
+			return nil
 		}
 		if pr.HasPIN {
 			problem.Send(w, problem.PINRequired, "")
