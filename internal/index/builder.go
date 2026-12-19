@@ -545,13 +545,26 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 	if err != nil {
 		return err
 	}
-	tagKind := q.TMDBKind
-	if tagKind == "" {
-		tagKind = kind
+	// An ID TMDB removed is dropped: the title is matched afresh. An ID
+	// that says no kind is dropped when either kind's title is gone.
+	ids := q.IDs[:0]
+	for _, id := range q.IDs {
+		if id.TMDB != 0 {
+			for _, k := range []rtmdb.Kind{rtmdb.Movie, rtmdb.TV} {
+				if id.TMDBKind != "" && id.TMDBKind != k {
+					continue
+				}
+				if _, removed := gone[kindName(k)+"/"+strconv.Itoa(id.TMDB)]; removed {
+					id.TMDB, id.TMDBKind = 0, ""
+					break
+				}
+			}
+		}
+		if id.TMDB != 0 || id.IMDB != "" {
+			ids = append(ids, id)
+		}
 	}
-	if _, removed := gone[kindName(tagKind)+"/"+strconv.Itoa(q.TMDB)]; q.TMDB != 0 && removed {
-		q.TMDB = 0 // a folder named with an ID TMDB removed: matched afresh
-	}
+	q.IDs = ids
 	seriesHint := map[string]string{} // a series' TMDB ID, read once
 	hintOf := func(id string) int {
 		it := known[id]
@@ -574,12 +587,12 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 		}
 		return 0
 	}
-	if q.TMDB == 0 {
-		for _, id := range own {
-			if n := hintOf(id); n > 0 {
-				q.TMDB, q.TMDBKind = n, kind
-				break
-			}
+	// What the index had the title as is a hint, weakest of all: it
+	// only breaks near ties.
+	for _, id := range own {
+		if n := hintOf(id); n > 0 {
+			q.Hint = &match.Hint{Kind: kind, ID: n}
+			break
 		}
 	}
 	// A departed item can be this title only when the new files' name
@@ -592,7 +605,7 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 			departedFit = append(departedFit, id)
 		}
 	}
-	if q.TMDB == 0 {
+	if q.Hint == nil {
 		// The departed items' title, only when they all had that one: two
 		// films of a collection folder both upgraded would otherwise both
 		// take the first one's.
@@ -606,7 +619,7 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 			}
 		}
 		if one > 0 {
-			q.TMDB, q.TMDBKind = one, kind
+			q.Hint = &match.Hint{Kind: kind, ID: one}
 		}
 	}
 	r, err := match.Match(ctx, b.Source, q)
@@ -640,7 +653,7 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 	var places map[string]match.Place
 	if r.Best != nil && r.Best.Kind == rtmdb.TV {
 		b.english(ctx, r.Best.ID, t)
-		if places, err = match.Places(ctx, b.Source, t, r.Best.ID, nil); err != nil {
+		if places, err = match.Places(ctx, b.Source, t, r.Best.ID); err != nil {
 			// TMDB out of reach for a season: this title waits for another
 			// try, as one it couldn't match, not the whole change.
 			if ctx.Err() != nil {
@@ -659,13 +672,18 @@ func (b *Builder) analysed(ctx context.Context, library string, w *work, t *anal
 // included); or when neither names anything.
 func (b *Builder) fits(ctx context.Context, w *work, t *analyse.Title, name string, kind rtmdb.Kind,
 	hintOf func(id string) int) func(id string) bool {
-	fileName := func(p string) string {
+	// A file's name read two ways gives both names.
+	fileNames := func(p string) []string {
 		base := path.Base(filepath.ToSlash(p))
-		n, _, _ := analyse.ParseName(strings.TrimSuffix(base, path.Ext(base)))
-		return n
+		return mapped(analyse.ParseName(strings.TrimSuffix(base, path.Ext(base))),
+			func(r analyse.NameReading) string { return r.Name })
+	}
+	names := []string{name}
+	for _, v := range t.Videos {
+		names = append(names, fileNames(v.Path)...)
 	}
 	var keys []string
-	for _, n := range append([]string{name}, mapped(t.Videos, func(v *analyse.Video) string { return fileName(v.Path) })...) {
+	for _, n := range names {
 		if k := analyse.Key(n); k != "" && !slices.Contains(keys, k) {
 			keys = append(keys, k)
 		}
@@ -699,7 +717,7 @@ func (b *Builder) fits(ctx context.Context, w *work, t *analyse.Title, name stri
 			if o.ItemID != id {
 				continue
 			}
-			if agrees(fileName(o.Path)) {
+			if slices.ContainsFunc(fileNames(o.Path), agrees) {
 				ok = true
 				break
 			}
