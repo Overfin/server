@@ -832,6 +832,131 @@ function nativeVideoClass(native) {
   };
 }
 
+// ---- Overfin's app's downloads -------------------------------------------------
+
+// The app downloads titles to watch offline, and plays them from the device
+// online too (docs/downloads-bridge.md in Overfin for Android): the page
+// posts a call as JSON to OverfinDownloads, and the app answers through
+// window.__overfinDownloads, with the call's id, or tells of a change
+// ({ event: 'changed' }). A call the app doesn't take (another page's, one
+// not of its form) gets no answer: it fails after a while instead.
+const DOWNLOADS_WAIT = 30_000;
+
+/** A downloads call the app refused (type: invalid, not-found, unreachable, no-space, too-large; unanswered: no answer came). */
+export class DownloadsError extends Error {
+  constructor(type, more = {}) {
+    super(`downloads: ${type}`);
+    this.name = 'DownloadsError';
+    this.type = type;
+    this.details = more;
+  }
+}
+
+/**
+ * The app's downloads, through its bridge (port: its OverfinDownloads):
+ * every call names the profile it's for, as the app keeps downloads per
+ * profile. appDownloads() gives the page's, or null outside the app.
+ */
+export class DownloadsBridge {
+  constructor(port, { waitMs = DOWNLOADS_WAIT } = {}) {
+    this.port = port;
+    this.waitMs = waitMs;
+    this.waiting = new Map();
+    this.listeners = new Set();
+    this.n = 0;
+    globalThis.__overfinDownloads = (message) => this.heard(message);
+  }
+
+  call(method, args = {}) {
+    const id = `d${++this.n}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        reject(new DownloadsError('unanswered'));
+      }, this.waitMs);
+      this.waiting.set(id, { resolve, reject, timer });
+      try {
+        this.port.post(JSON.stringify({ id, method, args }));
+      } catch {
+        clearTimeout(timer);
+        this.waiting.delete(id);
+        reject(new DownloadsError('unanswered'));
+      }
+    });
+  }
+
+  heard(message) {
+    let m = message;
+    if (typeof m === 'string') {
+      try { m = JSON.parse(m); } catch { return; }
+    }
+    if (!m || typeof m !== 'object') return;
+    if (m.event) {
+      for (const fn of this.listeners) {
+        try { fn(m.event); } catch { /* a listener's own failure */ }
+      }
+      return;
+    }
+    const w = this.waiting.get(m.id);
+    if (!w) return;
+    this.waiting.delete(m.id);
+    clearTimeout(w.timer);
+    if (m.error) {
+      const { id: _id, error, ...more } = m;
+      w.reject(new DownloadsError(String(error), more));
+    } else {
+      w.resolve(m.result ?? {});
+    }
+  }
+
+  /** Calls fn with each event the app tells ('changed'); returns how to stop. */
+  onEvent(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Whether the app downloads, and how: { version, wifiOnly, freeBytes }. */
+  info() { return this.call('info'); }
+  /** Asks for a download (DownloadRequest); resolves once the app has it in its queue. */
+  download(profileId, request) { return this.call('download', { profileId, ...request }); }
+  /** What the profile has of titles, by ID: those it hasn't asked for aren't there. */
+  async held(profileId, titleIds) { return (await this.call('held', { profileId, titleIds })).titles || {}; }
+  /** Opens the app's own downloads screen. */
+  open(profileId) { return this.call('open', { profileId }); }
+  /** A downloaded title, to play from the device (not-found unless downloaded). */
+  stored(profileId, titleId) { return this.call('stored', { profileId, titleId }); }
+  /** A downloaded text track, whole (WebVTT). */
+  async subtitle(profileId, titleId, track) { return (await this.call('subtitle', { profileId, titleId, track })).vtt || ''; }
+  /** A stretch of a downloaded picture track (PGS), as bytes. */
+  async pictures(profileId, titleId, track, part) {
+    const data = (await this.call('pictures', { profileId, titleId, track, part })).data || '';
+    const text = globalThis.atob(data);
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+    return bytes;
+  }
+  /** What the profile watched of a downloaded title played from the device: progress or stop. */
+  report(profileId, titleId, kind, positionMs, paused = false) {
+    const args = { profileId, titleId, kind, positionMs: Math.max(0, Math.round(positionMs)) };
+    if (kind === 'progress') args.paused = !!paused;
+    return this.call('report', args);
+  }
+}
+
+let downloadsBridge = null;
+
+/**
+ * appDownloads is Overfin's app's downloads (a DownloadsBridge), or null
+ * where there's no app that downloads (a browser). Whether downloads are
+ * offered is also the account's: GET /me's limits.maxDownloads above 0.
+ */
+export function appDownloads() {
+  const port = globalThis.OverfinDownloads;
+  if (!port || typeof port.post !== 'function') return null;
+  if (!downloadsBridge || downloadsBridge.port !== port) downloadsBridge = new DownloadsBridge(port);
+  return downloadsBridge;
+}
+
 // familyOf tells browsers apart where what they say isn't enough.
 function familyOf(ua) {
   const firefox = /Firefox\//.test(ua);
@@ -1523,7 +1648,8 @@ export class Player {
         const code = this.video.error?.code;
         // 4 (not supported) is also what a request the server refused
         // gives: the device's only if the address answers.
-        if (code === 4) this.sourceAnswers().then((ok) => this.mediaFailed(ok, { details: 'media error' }));
+        if (this.options.stored) this.fatal({ details: 'media error' });
+        else if (code === 4) this.sourceAnswers().then((ok) => this.mediaFailed(ok, { details: 'media error' }));
         else this.mediaFailed(code === 3, { details: 'media error' });
       },
       ended: () => {
@@ -1549,6 +1675,7 @@ export class Player {
    * playback, or null when close() or a newer start came first.
    */
   async start(startMs = this.options.startMs, continuing = false) {
+    if (this.options.stored) return this.startStored(startMs);
     if (continuing) this.quiet();
     else {
       // Called on a player playing (not through restart): the new play
@@ -1687,6 +1814,119 @@ export class Player {
     return pb;
   }
 
+  // startStored plays a copy the profile downloaded to the device
+  // (options.stored: Overfin's app's, appDownloads()): no play to the
+  // server, so no stream counted, no ladder, no previews; the video from
+  // the app's store, the audio and subtitles those the copy holds (its
+  // subtitles read from the app), and what's watched sent through the app,
+  // on the download's own playback.
+  async startStored(startMs) {
+    this.teardown();
+    const run = ++this.starts;
+    const overtaken = () => this.closed || run !== this.starts;
+    if (!this.page) {
+      // The title's page, for what the screens show and where the profile
+      // left off: the copy plays without it.
+      let page = {};
+      try { page = await this.client.title(this.titleId); } catch { /* played all the same */ }
+      if (overtaken()) return null;
+      this.page = page;
+    }
+    const held = this.options.stored.copy;
+    const at = startMs ?? (this.page.userState?.positionMs ?? held.positionMs ?? 0);
+    const pb = this.storedView(held, at);
+    this.decision = null;
+    this.trial = null;
+    this.playback = pb;
+    this.lapsed = null;
+    if (at > 0) this.held = at;
+    this.attach(pb);
+    for (const [event, fn] of Object.entries(this.handlers)) this.video.addEventListener(event, fn);
+    globalThis.document?.addEventListener?.('visibilitychange', this.hidden);
+    this.attachedRun = this.starts;
+    this.timer = setInterval(() => this.report(), progressEvery());
+    if (pb.audioTrack && pb.audioTrack !== defaultAudio(pb.copy)?.id) {
+      this.video.addEventListener('loadedmetadata', () => {
+        if (this.playback === pb) this.switchFileAudio(pb, pb.audioTrack);
+      }, { once: true });
+    }
+    // The episode after it, as a play's answer gives it.
+    pb.next = await this.storedNext().catch(() => undefined);
+    if (overtaken()) return null;
+    this.options.onStart?.(pb);
+    return pb;
+  }
+
+  // storedView is a stored copy as the player shows it, as view() does a
+  // play's answer: its tracks are those the device holds.
+  storedView(held, at) {
+    const page = this.page;
+    const lang = this.options.language || this.options.audioLanguage || 'en';
+    const file = held.delivery === 'file';
+    const original = (page.copies || []).find((c) => c.id === held.versionId);
+    const subtitles = (held.subtitles || []).map((s) => ({ ...(s.track || {}), id: s.id }));
+    const served = (held.subtitles || []).map((s) => ({ id: s.id, form: s.form }));
+    const forms = new Map((held.subtitles || []).map((s) => [s.id, s]));
+    // A file's facts are its copy's; a conversion's picture isn't, and its
+    // only audio is the one it was made with.
+    const copy = {
+      ...(file && original ? original : {}),
+      id: held.versionId, etag: held.etag, durationMs: (original && (original.endMs ? original.endMs - (original.startMs || 0) : original.durationMs)) || held.durationMs || 0,
+      mediaType: file && original ? original.mediaType : '', size: file && original ? original.size : 0,
+      audioTracks: held.audioTracks || [], subtitleTracks: subtitles, segments: original?.segments,
+    };
+    if (!file) delete copy.video;
+    const chosen = chooseAudio(copy, null, { audioTrack: this.choice.audioTrack, audio: page.wishes?.audio, language: this.options.audioLanguage });
+    const menu = subtitleMenu(copy, served);
+    const subtitle = (t) => {
+      const pictures = forms.get(t.id)?.form === 'picture';
+      return { ...t, label: subtitleLabel(t, lang), pictures, url: `stored:${pictures ? 'pictures' : 'subtitles'}/${t.id}`, parts: forms.get(t.id)?.parts || 0 };
+    };
+    const audioTrack = file ? chosen.id : copy.audioTracks[0]?.id;
+    return {
+      id: '', ticket: '', protocol: file ? 'file' : 'hls', method: file ? 'direct' : 'transcode', etag: held.etag,
+      positionMs: at, title: page.id ? page : { id: this.titleId, name: '' },
+      stream: { url: held.source, protocol: file ? 'file' : 'hls' },
+      durationMs: copy.durationMs || undefined,
+      segments: copy.segments || [],
+      audioTrack,
+      audioTracks: (file ? audioMenu(copy, null) : copy.audioTracks).map((t) => ({ ...t, label: audioLabel(t, lang) })),
+      subtitleTracks: menu.tracks.map(subtitle),
+      forcedTracks: menu.forced.map(subtitle),
+      subtitleTrack: subtitlesFor(copy, page.wishes?.subtitles, served)?.id,
+      forcedTrack: forcedFor(copy, audioTrack, served)?.id,
+      subtitleStretchSeconds: SUBTITLE_STRETCH,
+      trickplay: undefined,
+      versionId: held.versionId,
+      versions: [{ id: held.versionId, name: original ? copyLabel(original, lang, page.copies) : '' }],
+      copy,
+      delivery: { kind: file ? 'file' : 'transcode', mediaType: '', reason: 'as-is', level: 0,
+        converts: { video: !file, audio: !file }, quirks: [], fallback: '', stored: true },
+    };
+  }
+
+  // storedNext is the episode after a stored one that the profile may
+  // play: the next one of its season, else the first of the seasons after
+  // (specials only after a special), as the server's answer to a play
+  // gives it.
+  async storedNext() {
+    const page = this.page;
+    if (page.kind !== 'episode' || !page.season?.id) return undefined;
+    const after = (list, i) => (list || []).slice(i + 1).find((e) => e.playable);
+    const season = await this.client.title(page.season.id);
+    const here = (season.episodes || []).findIndex((e) => e.id === page.id);
+    const same = after(season.episodes, here);
+    if (same || !page.series?.id) return same;
+    const seasons = (await this.client.title(page.series.id)).seasons || [];
+    const special = page.seasonNumber === 0;
+    for (const s of seasons.slice(seasons.findIndex((s) => s.id === page.season.id) + 1)) {
+      if (s.seasonNumber === 0 && !special) continue;
+      const first = after((await this.client.title(s.id)).episodes, -1);
+      if (first) return first;
+    }
+    return undefined;
+  }
+
   // view is a play's answer as the player shows it: the stream's address,
   // the copy's tracks with their labels and addresses, its skip markers
   // and previews, the copies to choose among, and how it plays (the
@@ -1787,6 +2027,7 @@ export class Player {
   // play's first seconds, with the playback still the server's (not taken
   // over, ended or out of reach), steps down; anything else is fatal()'s.
   async mediaFailed(decoding, data) {
+    if (this.options.stored) return this.fatal(data);
     const pb = this.playback;
     const tr = this.trial;
     if (decoding && pb && tr && !tr.done && Date.now() - tr.at <= TRIAL_TIME) {
@@ -1834,6 +2075,7 @@ export class Player {
    * the same language when it has it.
    */
   setVersion(id) {
+    if (this.options.stored) return Promise.resolve(this.playback); // the device holds that copy only
     const now = this.playback?.audioTracks?.find((t) => t.id === this.playback.audioTrack);
     // The subtitles chosen are found again in the other copy, by their
     // language: a track's id is its copy's own.
@@ -1853,7 +2095,9 @@ export class Player {
     // fetches it in CORS mode (no cookies), as subtitles from there load
     // only that way.
     const here = globalThis.location?.href;
-    const remote = here ? new URL(pb.stream.url, here).origin !== new URL(here).origin : false;
+    // A stored copy is the app's player's to read, from the device.
+    const stored = !!this.options.stored;
+    const remote = here && !stored ? new URL(pb.stream.url, here).origin !== new URL(here).origin : false;
     if (remote) video.crossOrigin = 'anonymous';
     else video.removeAttribute('crossorigin');
     // Text tracks come in stretches (fillSubtitles): each is a track of
@@ -1865,13 +2109,13 @@ export class Player {
       Object.assign(el, { kind: 'subtitles', srclang: t.language || 'und', label: t.label });
       el.dataset.overfin = t.id;
       video.append(el);
-      this.texts.set(t.id, { el, url: t.url, parts: new Map(), seen: new Set() });
+      this.texts.set(t.id, { id: t.id, el, url: t.url, parts: new Map(), seen: new Set() });
     }
     const startAt = (pb.positionMs || 0) / 1000;
     // Overfin's app's own player plays HLS itself, and so does a browser
     // whose own HLS is used (deviceEnv): the address goes to it.
     const Hls = this.env?.hls === 'native' ? null : this.options.Hls || globalThis.Hls;
-    if (pb.stream.protocol === 'hls' && Hls && Hls.isSupported()) {
+    if (!stored && pb.stream.protocol === 'hls' && Hls && Hls.isSupported()) {
       const hls = this.hls = new Hls({ startPosition: startAt });
       hls.on(Hls.Events.ERROR, (_, data) => {
         // An instance replaced, or stopped while a renewal is under way
@@ -1890,11 +2134,11 @@ export class Player {
       });
       hls.loadSource(pb.stream.url);
       hls.attachMedia(video);
-    } else if (pb.stream.protocol === 'hls' && !video.canPlayType('application/vnd.apple.mpegurl')) {
+    } else if (!stored && pb.stream.protocol === 'hls' && !video.canPlayType('application/vnd.apple.mpegurl')) {
       throw new Error("this browser can't play HLS; load hls.js");
     } else {
       // Overfin's app's own player starts where it's told (overfin-video's startAt).
-      if (this.env?.native) video.startAt = startAt;
+      if (this.env?.native || stored) video.startAt = startAt;
       video.src = pb.stream.url;
       if (startAt) video.addEventListener('loadedmetadata', () => { video.currentTime = startAt; }, { once: true });
     }
@@ -1925,6 +2169,17 @@ export class Player {
     // switches tracks: no new play. A track it can't decode (TrueHD, say)
     // is a new play, the sound converted.
     const now = this.playback;
+    // A stored copy: a file's tracks switched in the video, a conversion's
+    // one track kept.
+    if (this.options.stored) {
+      if (now && now.audioTrack !== id && this.switchFileAudio(now, id)) {
+        now.audioTrack = id;
+        now.forcedTrack = forcedFor(now.copy, id, (now.subtitleTracks || []).map((t) => ({ id: t.id })))?.id;
+        this.showSubtitles();
+        this.options.onStart?.(now);
+      }
+      return now;
+    }
     const track = (now?.copy?.audioTracks || []).find((t) => t.id === id) || null;
     if (now?.delivery?.kind === 'file' && this.env && audioPlays(track, this.env).ok && this.switchFileAudio(now, id)) {
       now.audioTrack = id;
@@ -1946,6 +2201,7 @@ export class Player {
    * means converting it.
    */
   setMaxBitrate(kbps) {
+    if (this.options.stored) return Promise.resolve(this.playback); // played from the device as it is
     this.choice.maxBitrateKbps = kbps || undefined;
     return this.restart();
   }
@@ -1976,6 +2232,8 @@ export class Player {
   sendChoices() {
     const pb = this.playback;
     if (!pb || this.closed || this.attachedRun !== this.starts || !Object.keys(this.unsent).length) return;
+    // No playback on the server to tell (a stored copy's).
+    if (this.options.stored) { this.unsent = {}; return; }
     const choice = this.unsent;
     this.unsent = {};
     this.client.chooseTracks(pb.id, choice).catch(() => {});
@@ -2002,7 +2260,11 @@ export class Player {
     }
     if (track?.pictures && track.url) {
       if (!this.pictures) this.pictures = new PictureSubtitles(this.video, this.pictureCanvas());
-      if (this.pictures.url !== track.url) this.pictures.show(track.url);
+      const stored = this.options.stored;
+      // A stored track's stretches come from the app, those it holds.
+      const load = stored ? (n) => (n < (track.parts || 0)
+        ? stored.downloads.pictures(stored.profileId, this.titleId, track.id, n) : Promise.resolve(new Uint8Array(0))) : undefined;
+      if (this.pictures.url !== track.url) this.pictures.show(track.url, load);
     } else if (this.pictures) {
       this.pictures.hide();
     }
@@ -2028,10 +2290,16 @@ export class Player {
   // textPart adds one stretch of a text track's cues to its track, those it
   // doesn't have yet: stretches overlap a little.
   textPart(pb, text, part) {
+    // A stored track comes whole from the app, once.
+    const stored = this.options.stored;
+    if (stored) part = 0;
     if (!wanted(text.parts, part)) return;
     text.parts.set(part, LOADING);
-    fetch(`${text.url}/${part}`, { credentials: 'same-origin' })
-      .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`subtitles: HTTP ${res.status}`))))
+    const read = stored
+      ? stored.downloads.subtitle(stored.profileId, this.titleId, text.id)
+      : fetch(`${text.url}/${part}`, { credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`subtitles: HTTP ${res.status}`))));
+    read
       .then((vtt) => {
         if (this.playback !== pb) return;
         for (const c of parseVTT(vtt)) {
@@ -2093,7 +2361,10 @@ export class Player {
     if (!this.options.pictureCanvas) this.video.parentElement?.querySelector('canvas[data-overfin="pictures"]')?.remove();
     this.video.removeAttribute('src');
     this.video.load();
-    if (pb) await this.client.stopPlayback(pb.id, position, { keepalive: true }).catch(() => {});
+    if (pb && this.options.stored) {
+      const { downloads, profileId } = this.options.stored;
+      await downloads.report(profileId, this.titleId, 'stop', position).catch(() => {});
+    } else if (pb) await this.client.stopPlayback(pb.id, position, { keepalive: true }).catch(() => {});
   }
 
   // ---- Inside --------------------------------------------------------------
@@ -2260,6 +2531,11 @@ export class Player {
   report(extra = {}, options) {
     const pb = this.playback;
     if (!pb || this.closed || this.lapsed === pb) return;
+    if (this.options.stored) {
+      const { downloads, profileId } = this.options.stored;
+      downloads.report(profileId, this.titleId, 'progress', this.positionMs, this.video.paused).catch(() => {});
+      return;
+    }
     this.client.reportProgress(pb.id, { positionMs: this.positionMs, paused: this.video.paused, ...extra }, options)
       .catch((err) => this.gone(pb, err));
   }
@@ -2272,6 +2548,7 @@ export class Player {
   // cutShort says whether the video ended before its title did: a stream
   // cut off (the server out of reach) ends where its data stopped.
   cutShort() {
+    if (this.options.stored) return false; // nothing to cut it: the whole copy is on the device
     const end = (this.playback?.durationMs || 0) / 1000 || this.video.duration;
     return Number.isFinite(end) && end > 0 && this.video.currentTime < end - 5;
   }
@@ -2284,6 +2561,14 @@ export class Player {
   async fatal(data) {
     const pb = this.playback;
     if (!pb || this.closed || this.waiting) return;
+    // A stored copy that fails plays no better again: said once.
+    if (this.options.stored) {
+      if (this.failedStored === pb) return;
+      this.failedStored = pb;
+      this.video.pause();
+      this.tell(new Error(`the downloaded copy failed: ${data?.details || 'unknown'}`));
+      return;
+    }
     try {
       await this.client.playback(pb.id);
     } catch (err) {
@@ -2565,9 +2850,10 @@ export class PictureSubtitles {
    * Shows a track from its URL, its stretches after it ("/0", "/1"…),
    * fetched with part(); nothing on screen until they come.
    */
-  show(url) {
+  show(url, load) {
     this.hide();
     this.url = url;
+    this.load = load || null;
     this.tick();
   }
 
@@ -2579,8 +2865,8 @@ export class PictureSubtitles {
     if (!this.url || !wanted(this.parts, n)) return;
     this.parts.set(n, LOADING);
     const run = this.loads;
-    fetch(`${this.url}/${n}`)
-      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`picture subtitles: HTTP ${res.status}`))))
+    (this.load ? this.load(n) : fetch(`${this.url}/${n}`)
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`picture subtitles: HTTP ${res.status}`)))))
       .then((bytes) => {
         if (run !== this.loads) return;
         this.add(decodePGS(new Uint8Array(bytes), { clears: true }));

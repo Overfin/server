@@ -85,7 +85,11 @@ export interface Me {
   /** The account template's limits; 0 means none. With reservedStreams,
    * each profile owns one of the streams (never lent) and sharedStreams
    * are the rest, any profile's; without, sharedStreams is maxStreams. */
-  limits: { maxProfiles: number; maxStreams: number; reservedStreams: boolean; sharedStreams: number };
+  limits: { maxProfiles: number; maxStreams: number; reservedStreams: boolean; sharedStreams: number;
+    /** Downloads (copies kept in an app to watch offline) at once, apart from streams; 0: none, the default. */
+    maxDownloads?: number;
+    /** Downloads in any 24 hours; 0: no daily cap besides maxDownloads. */
+    downloadsPerDay?: number };
   /** How the operator set the home page: missingTitles shows titles no
    * library has among what's trending and in the slideshow. */
   home: { missingTitles: boolean };
@@ -349,7 +353,7 @@ export interface TitleSummary {
   userState?: UserState;
   /** In a collection's films and the upcoming discovery list: one no library has that isn't out yet. It has no page and can't be wished for until it's out (since 0.7; in discovery since 0.10). */
   upcoming?: boolean;
-  /** When it leaves the server (ISO date), held for a last watch: only for a profile that keeps it for later or is partway through it (since 0.10). */
+  /** When it leaves the server (ISO date), held for a last watch: only for a profile that keeps it for later or is partway through it. */
   leavesAt?: string;
 }
 
@@ -401,9 +405,9 @@ export interface Title extends TitleSummary {
   copies?: Copy[];
   /** IDs of the copies paired servers hold (the player prefers this server's own). */
   peers?: string[];
-  /** What a play of copies goes by: the operator's bitrate cap, whether players may get the file itself (since 0.10). */
+  /** What a play of copies goes by: the operator's bitrate cap, whether players may get the file itself. */
   limits?: { maxBitrateKbps?: number; originalFile: boolean };
-  /** The audio and subtitle languages a play starts with: the title's choice, else the profile's (since 0.10). */
+  /** The audio and subtitle languages a play starts with: the title's choice, else the profile's. */
   wishes?: { audio?: string; subtitles?: string };
   /** What the server converts to now (since 0.10); absent when it can't say. */
   encoders?: Encoders;
@@ -423,7 +427,7 @@ export interface Title extends TitleSummary {
   cast?: { id?: string; name: string; character?: string; image?: ImageRef }[];
   seasons?: TitleSummary[];
   /** A season's episodes, each with what it's about. */
-  /** A file holding several episodes is one row: episodeEnd its last, parts each episode's title and overview (since 0.10). */
+  /** A file holding several episodes is one row: episodeEnd its last, parts each episode's title and overview. */
   episodes?: (TitleSummary & { overview?: string; episodeEnd?: number; parts?: { name: string; overview?: string }[] })[];
 }
 
@@ -509,6 +513,8 @@ export interface PlaybackDelivery {
   quirks: string[];
   /** Why the ladder stepped down to it (no-picture, no-audio, media-error), when it did. */
   fallback: string;
+  /** Played from a copy downloaded to the device (PlayerOptions.stored): no play to the server. */
+  stored?: boolean;
 }
 
 export interface TranscodeTargets {
@@ -563,6 +569,12 @@ export interface PlayerOptions {
   Hls?: unknown;
   /** Where subtitles that are pictures are drawn; by default a canvas laid over the video. */
   pictureCanvas?: HTMLCanvasElement;
+  /**
+   * Plays a copy the profile downloaded, from the device (Overfin's app):
+   * no play to the server, no previews; the tracks those the copy holds,
+   * its subtitles read from the app, what's watched sent through it.
+   */
+  stored?: { copy: StoredCopy; downloads: DownloadsBridge; profileId: string };
 }
 
 export class Player {
@@ -655,6 +667,83 @@ export function nativeVideo(): string;
  * app's title bar comes and goes with them); nothing in a browser.
  */
 export function nativeControls(shown: boolean): void;
+
+/** What Overfin's app says of its downloads (DownloadsBridge.info). */
+export interface DownloadsInfo {
+  version: number;
+  /** Downloads wait for Wi-Fi. */
+  wifiOnly: boolean;
+  freeBytes: number;
+}
+
+/** A download asked of the app: the file as it is, or a conversion (always with a bitrate). */
+export interface DownloadRequest {
+  titleId: string;
+  versionId: string;
+  delivery: 'file' | 'transcode';
+  maxHeight?: 480 | 720 | 1080 | 1440 | 2160 | 4320;
+  /** The video's, at least 1000, a multiple of 1000; a conversion's only, and required there. */
+  maxBitrateKbps?: number;
+  /** The audio a conversion holds (a file holds them all). */
+  audioTrack?: string;
+  /** The subtitle tracks chosen; forced ones come along anyway. */
+  subtitles: string[];
+}
+
+/** Where a profile's download of a title is (DownloadsBridge.held). */
+export interface HeldTitle {
+  state: 'downloaded' | 'downloading' | 'queued' | 'paused' | 'no-space' | 'watching' | 'wifi' | 'waiting' | 'refused' | string;
+  /** waiting: limit, busy, signin; refused: unavailable, quality, changed. */
+  reason?: string;
+  percent: number;
+  bytes: number;
+  totalBytes: number;
+  /** A paired server's copy, that server the one that said so. */
+  peer: boolean;
+}
+
+/** A downloaded title, to play from the device (DownloadsBridge.stored). */
+export interface StoredCopy {
+  /** The app's player's address of it (overfin-store://). */
+  source: string;
+  titleId: string;
+  versionId: string;
+  etag: string;
+  delivery: 'file' | 'transcode';
+  durationMs: number;
+  /** Where the profile last stopped it on the device. */
+  positionMs: number;
+  audioTracks: CopyAudio[];
+  subtitles: { id: string; form: 'text' | 'picture'; parts: number; track: CopySubtitle }[];
+}
+
+/** A downloads call the app refused, or didn't answer (unanswered). */
+export class DownloadsError extends Error {
+  readonly type: 'invalid' | 'not-found' | 'unreachable' | 'no-space' | 'too-large' | 'unanswered' | string;
+  /** What came with it: no-space's needBytes and freeBytes. */
+  readonly details: { needBytes?: number; freeBytes?: number; [k: string]: unknown };
+}
+
+/** Overfin's app's downloads, through its bridge: every call names the profile. */
+export class DownloadsBridge {
+  constructor(port: { post(message: string): void }, options?: { waitMs?: number });
+  info(): Promise<DownloadsInfo>;
+  download(profileId: string, request: DownloadRequest): Promise<{ queued: boolean }>;
+  held(profileId: string, titleIds: string[]): Promise<Record<string, HeldTitle>>;
+  open(profileId: string): Promise<unknown>;
+  stored(profileId: string, titleId: string): Promise<StoredCopy>;
+  subtitle(profileId: string, titleId: string, track: string): Promise<string>;
+  pictures(profileId: string, titleId: string, track: string, part: number): Promise<Uint8Array>;
+  report(profileId: string, titleId: string, kind: 'progress' | 'stop', positionMs: number, paused?: boolean): Promise<unknown>;
+  /** Calls fn with each event the app tells ('changed': downloads changed); returns how to stop. */
+  onEvent(fn: (event: string) => void): () => void;
+}
+
+/**
+ * Overfin's app's downloads, or null where no app downloads (a browser).
+ * Offered only when the account's limits.maxDownloads is above 0 too.
+ */
+export function appDownloads(): DownloadsBridge | null;
 /**
  * Chooses the copy, its audio and its delivery for this device: own copies
  * that play as they are first (the best picture), then a paired server's,
@@ -733,8 +822,8 @@ export class PictureSubtitles {
   constructor(video: HTMLVideoElement, canvas: HTMLCanvasElement);
   readonly cues: PGSCue[];
   readonly url: string;
-  /** Shows a track from its URL, its stretches fetched with part(). */
-  show(url: string): void;
+  /** Shows a track from its URL, its stretches fetched with part() (by load, when given: a stretch's bytes). */
+  show(url: string, load?: (part: number) => Promise<ArrayBuffer | Uint8Array>): void;
   /** Fetches one stretch of the track shown, once. */
   part(n: number): void;
   /** Merges a stretch's cues (decodePGS with clears) with those already here. */
@@ -798,7 +887,7 @@ export class Overfin {
   title(id: string): Promise<Title>;
   /** The titles that fit the profile best, among all or the newest (since 0.6). */
   recommended(scope?: 'all' | 'recent', limit?: number): Promise<TitleSummary[]>;
-  /** A page of them, for the whole list (300 at most): nextCursor says whether there are more (since 0.10). */
+  /** A page of them, for the whole list (300 at most): nextCursor says whether there are more. */
   recommendedPage(scope?: 'all' | 'recent', options?: { limit?: number; cursor?: string }): Promise<TitlePage>;
   /** Titles like this one: those the server has first, then others when the operator shows them (since 0.6). */
   similar(id: string, limit?: number): Promise<TitleSummary[]>;
@@ -817,7 +906,7 @@ export class Overfin {
   /**
    * Titles and people; a title's ID or a link to it (imdb:tt0133093,
    * tmdb:movie/603, tvdb:81189…) finds that title, and byId says what was
-   * read (since 0.10).
+   * read.
    */
   search(query: string): Promise<SearchResults>;
   /** A library's titles; kind is required. */
@@ -827,7 +916,7 @@ export class Overfin {
   continueWatching(limit?: number): Promise<TitleSummary[]>;
   /** The profile's history: each film and episode played, the last played first, with its date (userState.lastPlayedAt). */
   history(options?: { limit?: number; cursor?: string }): Promise<TitlePage>;
-  /** What leaves the server soon for the profile, the first to leave first (since 0.10). */
+  /** What leaves the server soon for the profile, the first to leave first. */
   leaving(): Promise<TitleSummary[]>;
   /** A library's genres (every library's without one), or a category's, for filters. */
   genres(libraryId?: string, categoryId?: string): Promise<Genre[]>;
@@ -865,7 +954,7 @@ export class Overfin {
 
   /** MSFP's play request (playRequest() builds it); the answer, MSFP's playback object. */
   startPlayback(request: Record<string, unknown>): Promise<Record<string, unknown>>;
-  /** A copy's seek-bar previews before it plays (since 0.10). */
+  /** A copy's seek-bar previews before it plays. */
   previews(titleId: string, versionId: string): Promise<{ ticket: string; etag: string }>;
   playback(id: string): Promise<Playback>;
   currentPlayback(): Promise<Playback>;

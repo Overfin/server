@@ -41,6 +41,15 @@ carries the behavior every client needs, so your site only handles screens:
   element's API), and `nativeControls(shown)` tells the app whether the
   player's controls show (a desktop app's title bar comes and goes with
   them). In a browser, neither does anything.
+- **Downloads, in Overfin's app:** `appDownloads()` is the app's downloads
+  bridge (null in a browser): what a profile holds (`held`), asking for a
+  download (the file as it is, or a conversion with its height and
+  bitrate, and the subtitles to keep), opening the app's downloads screen.
+  Offer them only when `GET /me`'s `limits.maxDownloads` is above 0.
+  `play()` with `stored` (the bridge's `stored` answer) plays a downloaded
+  copy from the device: no play to the server, the tracks the copy holds,
+  its subtitles from the app, no previews, and its progress and stop sent
+  through the app, on the download's own playback.
 - **Picture subtitles (PGS):** `decodePGS()` reads a track Overfin serves,
   and `PictureSubtitles` draws it on a canvas over the video, so the video
   is never converted for them.
