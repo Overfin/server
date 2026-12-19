@@ -254,6 +254,15 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
       from any of its sessions, and are kept for the profile that
       downloaded, never the session's (in kids mode, only that profile's
       own).
+    - Exception: a download's play may name another profile of the
+      session's account (`profileId`), for an app's downloads to go on
+      whoever holds the copy: the download is then that profile's in
+      everything (what it may see, rules 41 and 42; its records, rule 58),
+      under the account's downloads. It never skips what switching to
+      that profile asks (rules 31, 32): from a kids profile or a session
+      in kids mode, only its own profile (another answers 404); a profile
+      with a PIN, only when it is the session's own (`pin-required`
+      otherwise). Plays to watch are the session's profile's only.
 37. Whatever the caller may not see answers 404, never 403. A 403 only
     means the caller may not do this (an owner-only action, a missing
     step-up or PIN, an account that ended, a cross-site request…).

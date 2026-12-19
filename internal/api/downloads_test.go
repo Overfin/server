@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -396,4 +398,259 @@ func TestDownloadLateReports(t *testing.T) {
 	if code, _ := report(mine, "progress", `{"positionMs":1,"at":`+at(0)+`}`); code != 410 {
 		t.Errorf("past 30 days: %d", code)
 	}
+}
+
+// A download for a named profile of the session's account (profileId,
+// downloads only): that profile's in what it may see, its ticket and its
+// reports, under the account's downloads; never one switching to it
+// would ask a PIN for, nor, from a kids profile or a session in kids mode,
+// another profile's. A kids-mode session's reports on its own profile's
+// download are taken, live and late; on another's, unknown.
+func TestDownloadForProfile(t *testing.T) {
+	var tmpl, dbPath string
+	p := playedServer(t, options{template: &tmpl, dbPath: &dbPath})
+	downloadsOn(t, p.st, tmpl, 2, 0, 0)
+	ctx := context.Background()
+	acct, _ := p.st.AccountBySubject(ctx, subject)
+	mine := client(p.srv, subject)
+	owner := ownerOf(t, p.st, acct.ID)
+	// Partner sees the films library only.
+	code, body := post(t, p.srv, "/api/v1/profiles", `{"name":"Partner"}`)
+	var partner struct{ ID string }
+	json.Unmarshal([]byte(body), &partner)
+	if code != 201 {
+		t.Fatalf("Partner: %d %s", code, body)
+	}
+	if code, body := put(t, p.srv, "PATCH", "/api/v1/profiles/"+partner.ID, `{"libraries":["lib_`+fmt.Sprintf("%032x", 0xf1)+`"]}`); code != 200 {
+		t.Fatalf("Partner's library: %d %s", code, body)
+	}
+	ask := func(title, profile, rest string) string {
+		return `{"titleId":"` + title + `","purpose":"download","delivery":"file","profileId":"` + profile + `"` + rest + `}`
+	}
+	playAs := func(c *http.Client, body string) (int, playAnswer, string) {
+		t.Helper()
+		code, raw := send(t, c, p.srv, subject, "POST", "/api/v1/playback", body)
+		var a playAnswer
+		json.Unmarshal([]byte(raw), &a)
+		return code, a, raw
+	}
+	heat, up := "title_movie_tmdb_949", "title_movie_tmdb_14160"
+	// Malformed: a play to watch for another profile, a profileId not of
+	// an ID's form.
+	for _, b := range []string{
+		`{"titleId":"` + heat + `","delivery":"file","profileId":"` + partner.ID + `"}`,
+		`{"titleId":"` + heat + `","purpose":"play","delivery":"file","profileId":"` + partner.ID + `"}`,
+		ask(heat, "not an id", ""),
+		`{"titleId":"` + heat + `","purpose":"download","delivery":"file","profileId":null}`,
+	} {
+		if code, _, raw := playAs(mine, b); code != 400 {
+			t.Errorf("%s: %d %s", b, code, raw)
+		}
+	}
+	// Another account's profile, none: as a title not there.
+	for _, id := range []string{"prof_" + strings.Repeat("a", 26), ownerOf(t, p.st, otherAccount(t, p))} {
+		if code, _, raw := playAs(mine, ask(heat, id, "")); code != 404 {
+			t.Errorf("profile %s: %d %s", id, code, raw)
+		}
+	}
+	// Partner's, from the owner's session: what Partner may see only (the
+	// copy in music isn't).
+	if code, _, raw := playAs(mine, ask(heat, partner.ID, `,"versionId":"`+heatMinimal+`"`)); code != 404 {
+		t.Errorf("a copy Partner may not see: %d %s", code, raw)
+	}
+	code, dl, raw := playAs(mine, ask(heat, partner.ID, ""))
+	if code != 201 || dl.VersionID != heatCopy {
+		t.Fatalf("Partner's download: %d %s", code, raw)
+	}
+	if s, ok := p.tickets.Find(dl.ID, time.Now()); !ok || s.ProfileID != partner.ID || !s.Download() {
+		t.Fatalf("the playback's profile: %+v", s)
+	}
+	if code, _ := send(t, mine, p.srv, subject, "GET", "/api/v1/stream/"+dl.Ticket+"/file", ""); code != 200 {
+		t.Errorf("its ticket in the owner's session: %d", code)
+	}
+	// Its own profile named: as without it. The account's downloads at
+	// once (2) count every profile's.
+	code, own, raw := playAs(mine, ask(heat, owner, ""))
+	if code != 201 {
+		t.Fatalf("the owner's own, named: %d %s", code, raw)
+	}
+	if s, _ := p.tickets.Find(own.ID, time.Now()); s == nil || s.ProfileID != owner {
+		t.Errorf("the owner's download's profile: %+v", s)
+	}
+	if code, a, raw := playAs(mine, ask(heat, partner.ID, "")); code != 409 || a.Type != "stream-limit-reached" {
+		t.Errorf("a third at once: %d %s", code, raw)
+	}
+	post(t, p.srv, "/api/v1/playback/"+own.ID+"/stop", `{}`)
+	// Its reports, from the owner's session: Partner's.
+	now := time.Now().Unix()
+	at := func(d int64) string { return strconv.FormatInt(now+d, 10) }
+	if code, body := post(t, p.srv, "/api/v1/playback/"+dl.ID+"/stop", `{}`); code != 204 {
+		t.Fatalf("its stop: %d %s", code, body)
+	}
+	if code, body := post(t, p.srv, "/api/v1/playback/"+dl.ID+"/progress", `{"positionMs":1200000,"at":`+at(-60)+`}`); code != 204 {
+		t.Fatalf("its late report: %d %s", code, body)
+	}
+	if st := heatState(t, mine, p.srv); st.PositionMs != 0 {
+		t.Errorf("the owner's: %+v", st)
+	}
+	if code, body := post(t, p.srv, "/api/v1/profiles/"+partner.ID+"/activate", `{}`); code != 200 {
+		t.Fatalf("to Partner: %d %s", code, body)
+	}
+	if st := heatState(t, mine, p.srv); st.PositionMs != 1_200_000 {
+		t.Errorf("Partner's: %+v", st)
+	}
+	// A download names no playback it replaces: Partner's watching goes on.
+	watch := startDelivery(t, p.srv, "Laptop", `"delivery":"file"`)
+	code, rp, raw := playAs(mine, ask(heat, partner.ID, `,"replaces":"`+watch+`"`))
+	if code != 201 {
+		t.Fatalf("a download naming a playback it replaces: %d %s", code, raw)
+	}
+	if code, _ := getAs(t, p.srv, subject, "/api/v1/playback/"+watch); code != 200 {
+		t.Errorf("the playback a download named: %d", code)
+	}
+	post(t, p.srv, "/api/v1/playback/"+rp.ID+"/stop", `{}`)
+	post(t, p.srv, "/api/v1/playback/"+watch+"/stop", `{}`)
+	// From Partner, the owner's (no PIN yet): taken.
+	code, back, raw := playAs(mine, ask(heat, owner, ""))
+	if code != 201 {
+		t.Fatalf("the owner's, from Partner: %d %s", code, raw)
+	}
+	post(t, p.srv, "/api/v1/playback/"+back.ID+"/stop", `{}`)
+	// A profile with a PIN: switching to it would ask it, so would this.
+	p.st.SetPIN(ctx, acct.ID, owner, []byte("hash"))
+	if code, a, raw := playAs(mine, ask(heat, owner, "")); code != 403 || a.Type != "pin-required" {
+		t.Errorf("the owner's with a PIN, from Partner: %d %s", code, raw)
+	}
+	// Its own named, PIN or not, and with no profile chosen another's
+	// without one.
+	p.st.SetPIN(ctx, acct.ID, partner.ID, []byte("hash"))
+	code, d2, raw := playAs(mine, ask(heat, partner.ID, ""))
+	if code != 201 {
+		t.Errorf("its own with a PIN: %d %s", code, raw)
+	}
+	post(t, p.srv, "/api/v1/playback/"+d2.ID+"/stop", `{}`)
+	db, err := sql.Open("sqlite", "file:"+dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE profiles SET pin_hash = NULL WHERE id = ?`, partner.ID); err != nil {
+		t.Fatal(err)
+	}
+	picker := device(p.srv)
+	if code, body := send(t, picker, p.srv, subject, "GET", "/api/v1/libraries", ""); code != 403 || !strings.Contains(body, "profile-required") {
+		t.Fatalf("a session with no profile: %d %s", code, body)
+	}
+	code, d3, raw := playAs(picker, ask(heat, partner.ID, ""))
+	if code != 201 {
+		t.Errorf("Partner's, with no profile chosen: %d %s", code, raw)
+	}
+	if code, a, raw := playAs(picker, ask(heat, owner, "")); code != 403 || a.Type != "pin-required" {
+		t.Errorf("the owner's, with no profile chosen: %d %s", code, raw)
+	}
+	send(t, picker, p.srv, subject, "POST", "/api/v1/playback/"+d3.ID+"/stop", `{}`)
+
+	// Kids mode: Kid's own only. Heat is for 6 and up here, Up has no age.
+	if _, err := db.Exec(`INSERT INTO title_ages (kind, tmdb, age) VALUES ('movie', '949', 6)`); err != nil {
+		t.Fatal(err)
+	}
+	ten := 10
+	kid, err := p.st.AddProfile(ctx, acct.ID, store.NewProfile{Name: "Kid", Kind: "kids", MaxAge: &ten}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kids := kidsSession(t, p, acct.ID, kid.ID)
+	if code, a, raw := playAs(kids, ask(heat, partner.ID, "")); code != 404 || a.Type != "not-found" {
+		t.Errorf("Partner's, in kids mode: %d %s", code, raw)
+	}
+	if code, _, raw := playAs(kids, ask(up, kid.ID, "")); code != 404 {
+		t.Errorf("a title Kid may not see: %d %s", code, raw)
+	}
+	code, kd, raw := playAs(kids, ask(heat, kid.ID, ""))
+	if code != 201 {
+		t.Fatalf("Kid's own, in kids mode: %d %s", code, raw)
+	}
+	report := func(c *http.Client, id, call, body string) int {
+		t.Helper()
+		code, _ := send(t, c, p.srv, subject, "POST", "/api/v1/playback/"+id+"/"+call, body)
+		return code
+	}
+	if code := report(kids, kd.ID, "progress", `{"positionMs":60000}`); code != 204 {
+		t.Errorf("Kid's live progress in kids mode: %d", code)
+	}
+	if code := report(kids, kd.ID, "stop", `{}`); code != 204 {
+		t.Errorf("Kid's stop in kids mode: %d", code)
+	}
+	if code := report(kids, kd.ID, "progress", `{"positionMs":1800000,"at":`+at(60)+`}`); code != 204 {
+		t.Errorf("Kid's late progress in kids mode: %d", code)
+	}
+	if code := report(kids, kd.ID, "stop", `{"positionMs":1900000,"at":`+at(70)+`}`); code != 204 {
+		t.Errorf("Kid's late stop in kids mode: %d", code)
+	}
+	if st := heatState(t, kids, p.srv); st.PositionMs != 1_900_000 {
+		t.Errorf("Kid's place in Heat: %+v", st)
+	}
+	// Partner's download, from kids mode: unknown, live or late.
+	if code := report(kids, dl.ID, "progress", `{"positionMs":1,"at":`+at(0)+`}`); code != 404 {
+		t.Errorf("Partner's report from kids mode: %d", code)
+	}
+	if code := report(kids, dl.ID, "stop", `{"positionMs":1,"at":`+at(0)+`}`); code != 204 {
+		t.Errorf("Partner's stop from kids mode (an unknown playback's stop): %d", code)
+	}
+	// Kid's download, from a standard session: the account's, Kid's still.
+	if code := report(mine, kd.ID, "progress", `{"positionMs":2000000,"at":`+at(80)+`}`); code != 204 {
+		t.Errorf("Kid's report from Partner's session: %d", code)
+	}
+	if st := heatState(t, mine, p.srv); st.PositionMs != 1_200_000 {
+		t.Errorf("Partner's Heat after Kid's reports: %+v", st)
+	}
+	if st := heatState(t, kids, p.srv); st.PositionMs != 2_000_000 {
+		t.Errorf("Kid's place in Heat, reported from Partner's session: %+v", st)
+	}
+	// On a kids profile out of kids mode (no login noted), the same.
+	if code, body := post(t, p.srv, "/api/v1/profiles/"+kid.ID+"/activate", `{}`); code != 200 {
+		t.Fatalf("to Kid: %d %s", code, body)
+	}
+	if code, _, raw := playAs(mine, ask(heat, partner.ID, "")); code != 404 {
+		t.Errorf("Partner's, from a kids profile: %d %s", code, raw)
+	}
+}
+
+// otherAccount is another account's ID, made now.
+func otherAccount(t *testing.T, p *played) string {
+	t.Helper()
+	getAs(t, p.srv, "other-subject", "/api/v1/me")
+	acct, err := p.st.AccountBySubject(context.Background(), "other-subject")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return acct.ID
+}
+
+// kidsSession is a new device's session of the test account, in kids mode
+// on kid.
+func kidsSession(t *testing.T, p *played, accountID, kid string) *http.Client {
+	t.Helper()
+	ctx := context.Background()
+	before, _ := p.st.Sessions(ctx, accountID)
+	c := device(p.srv)
+	send(t, c, p.srv, subject, "GET", "/api/v1/me", "")
+	after, _ := p.st.Sessions(ctx, accountID)
+	var id string
+	for _, s := range after {
+		if !slices.ContainsFunc(before, func(b *store.Session) bool { return b.ID == s.ID }) {
+			id = s.ID
+		}
+	}
+	if id == "" {
+		t.Fatal("no new session")
+	}
+	login, _, err := p.st.CreateLogin(ctx, subject, nil, "", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.st.SetLoginKids(ctx, login.ID, kid)
+	p.st.SetSessionLogin(ctx, id, login.ID)
+	p.st.SetActiveProfile(ctx, id, accountID, kid)
+	return c
 }

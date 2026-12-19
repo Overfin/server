@@ -15,6 +15,7 @@ import (
 	"github.com/msfp-io/msfp-go"
 	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/playback"
+	"github.com/overfin/server/internal/store"
 )
 
 // reportsToB keeps the progress and stop calls A sends B, and can make B
@@ -438,4 +439,33 @@ func TestPeerDownloadReadOn(t *testing.T) {
 	if len(kept) != 1 || kept[0].Remote == before || kept[0].Remote == "" {
 		t.Errorf("A's record after the read on: %+v (before %s)", kept, before)
 	}
+}
+
+// A download of a paired server's copy for a named profile of the
+// session's account (profileId): that profile's, here and in its records.
+func TestPeerDownloadForProfile(t *testing.T) {
+	x := pairForPlay(t)
+	x.downloadsOnA(t, 1, 0, 0)
+	x.downloadsOnB(t, 1, 0)
+	ctx := context.Background()
+	acct, _ := x.stA.AccountBySubject(ctx, subject)
+	two, err := x.stA.AddProfile(ctx, acct.ID, store.NewProfile{Name: "Two", Kind: "standard"}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, dl, raw := play(t, x.srvA, `{"titleId":"title_movie_tmdb_949","versionId":"`+x.heatOnB(t).ID+
+		`","purpose":"download","delivery":"file","profileId":"`+two.ID+`"}`)
+	if code != 201 {
+		t.Fatalf("Two's download of B's copy: %d %s", code, raw)
+	}
+	if s, ok := x.pbA.Tickets.Find(dl.ID, time.Now()); !ok || s.ProfileID != two.ID {
+		t.Errorf("its playback's profile: %+v", s)
+	}
+	if kept, err := x.stA.DownloadPlays(ctx, two.ID); err != nil || len(kept) != 1 || kept[0].ID != dl.ID {
+		t.Errorf("Two's records: %+v %v", kept, err)
+	}
+	if kept, _ := x.stA.DownloadPlays(ctx, ownerOf(t, x.stA, acct.ID)); len(kept) != 0 {
+		t.Errorf("the owner's records: %+v", kept)
+	}
+	post(t, x.srvA, "/api/v1/playback/"+dl.ID+"/stop", `{}`)
 }

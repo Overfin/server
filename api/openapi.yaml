@@ -3344,6 +3344,18 @@ paths:
         playback is kept 30 days after its play for what the profile
         watches of the copy (`progress` and `stop` with `at`); of a paired
         server's copy, the reports are passed on to that server too.
+
+        A download may name a profile of the session's account
+        (`profileId`), for an app's downloads to go on whoever holds the
+        copy whatever profile the session is on, or none chosen: the
+        download is then that profile's (what it may see, its records,
+        its title's language), under the account's downloads. Never one
+        switching to which would ask more: from a kids profile or a
+        session in kids mode, only its own profile (another is
+        `not-found`); a profile with a PIN, only when it's the session's
+        own (`pin-required` otherwise: the app tries again once that
+        profile is on). A play to watch is the session's profile's only
+        (`profileId` with it is `invalid-request`).
       tags: [playback]
       requestBody:
         required: true
@@ -3369,6 +3381,15 @@ paths:
             `subtitleTrack` or `queue` in it), from a page older than this
             API: `not-authenticated`, which makes such a page sign in again
             and so load again. Nothing starts.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: >-
+            No profile chosen and none named (`profile-required`), or a
+            download for a profile with a PIN that isn't the session's own
+            (`pin-required`).
           content:
             application/problem+json:
               schema:
@@ -6065,7 +6086,8 @@ components:
       description: |
         MSFP Media's play request (playing sections 2.1 and 2.7, video
         section 5.1), read as the language reads it, its `title` replaced
-        by `titleId`, with Overfin's own `device` and `reason`. Only these
+        by `titleId`, with Overfin's own `device`, `reason` and
+        `profileId`. Only these
         members (no `capabilities`).
       type: object
       additionalProperties: false
@@ -6144,7 +6166,8 @@ components:
           description: The `id` of the profile's live playback this one
             replaces (another audio track, copy, delivery or quality), which
             ends once this one has started; the two count as one. One
-            naming no live playback of the profile is ignored.
+            naming no live playback of the profile is ignored, and so is
+            a download's.
           pattern: "^[A-Za-z0-9_-]{1,64}$"
         continues:
           type: string
@@ -6170,6 +6193,13 @@ components:
           description: Why the player chose that delivery, for the control
             panel's "Now playing", which translates it. A closed list.
           enum: [as-is, container, audio-track, audio-codec, video-codec, picture-range, bitrate, fallback, quirk, in-doubt]
+        profileId:
+          type: string
+          description: >-
+            With `purpose: download` only: the profile of the session's
+            account the download is for; without it, the session's own
+            (POST /playback).
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
 
     PlayAnswer:
       description: |
