@@ -217,9 +217,7 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 			file.Close()
 			return nil, refused("too-long")
 		}
-		for t := int64(0); t < c.Facts.DurationMs; t += SegmentSeconds * 1000 {
-			starts = append(starts, float64(t)/1000)
-		}
+		starts = convertedStarts(c.Facts.DurationMs)
 	}
 	hw := m.Hardware(ctx)
 	if _, err := ffmpegArgs(j, hw); err != nil {
@@ -514,6 +512,31 @@ func newDeliveryID() string {
 	b := make([]byte, 16)
 	rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// tailFoldMs is the longest end of a converted copy past its last
+// SegmentSeconds mark listed in the segment before rather than as one of
+// its own. ffmpeg cuts at a picture's keyframe only: it writes a segment
+// from a mark only if a picture starts at it or after, and a file whose
+// sound or container goes on a little past its last picture (BBB: picture
+// to 150.000 s, file 150.023 s; sound 1 s past it in some) has none there.
+// Listed, that segment never came (a 404): the app's download of it
+// failed every time. Folded, at most this much of the end's picture,
+// where ffmpeg did write it, is left out.
+const tailFoldMs = 2000
+
+// convertedStarts are a converted copy's segment starts: every
+// SegmentSeconds from 0, a last one less than tailFoldMs before the end
+// folded into the one before (the first kept).
+func convertedStarts(durationMs int64) []float64 {
+	var starts []float64
+	for t := int64(0); t < durationMs; t += SegmentSeconds * 1000 {
+		if t > 0 && durationMs-t < tailFoldMs {
+			break
+		}
+		starts = append(starts, float64(t)/1000)
+	}
+	return starts
 }
 
 // segmentsRefused says why a remux's segments, cut at its keyframes,

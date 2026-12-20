@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -122,12 +123,65 @@ func TestFFmpegMakerTranscode(t *testing.T) {
 	}
 }
 
-// A picture ending before its sound, short of a segment's start the
-// sound reaches: ffmpeg cuts at the picture's keyframes, so it never makes
-// the playlist's last segment. Every segment it made is served once it
-// ended, the last too, and the one it never made is answered at once.
+// A converted copy's segments: every 6 s, a last one shorter than
+// tailFoldMs folded into the one before, whatever the length.
+func TestConvertedStarts(t *testing.T) {
+	for _, c := range []struct {
+		ms   int64
+		want []float64
+	}{
+		{150_023, []float64{0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 102, 108, 114, 120, 126, 132, 138, 144}}, // BBB
+		{150_000, []float64{0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 102, 108, 114, 120, 126, 132, 138, 144}},
+		{12_000, []float64{0, 6}},
+		{12_001, []float64{0, 6}},
+		{12_042, []float64{0, 6}},
+		{13_999, []float64{0, 6}},
+		{14_000, []float64{0, 6, 12}},
+		{63_000, []float64{0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60}},
+		{6_000, []float64{0}},
+		{1_500, []float64{0}},
+		{6_010, []float64{0}},
+	} {
+		if got := convertedStarts(c.ms); !slices.Equal(got, c.want) {
+			t.Errorf("%d ms: %v, want %v", c.ms, got, c.want)
+		}
+	}
+}
+
+// Lengths just past a multiple of 6 s (the file's sound or container
+// going on past its picture, or a picture a frame past the mark), exact
+// multiples, and BBB's (150.023 s, its picture to 150 s): ffmpeg makes
+// every segment the playlist lists, the last too, at a 25 fps picture.
+func TestFFmpegMakerTranscodeEveryListedSegmentMade(t *testing.T) {
+	for _, c := range []struct{ video, audio string }{
+		{"12", "12"}, {"12", "12.023"}, {"12.04", "12.04"}, {"12.08", "12.08"}, {"12", "12.9"}, {"18.5", "18.5"}, {"30", "30.023"},
+	} {
+		t.Run(c.video+"-"+c.audio, func(t *testing.T) {
+			v, _ := strconv.ParseFloat(c.video, 64)
+			a, _ := strconv.ParseFloat(c.audio, 64)
+			m, o := ffmpegSetupOf(t, c.video, c.audio, int64(math.Round(max(v, a)*1000)))
+			o.Video = &VideoOrder{Codec: "h264", MaxHeight: 240, MaxBitrate: 500_000}
+			made, err := m.Start(context.Background(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.Stop(context.Background(), made.ID)
+			n := strings.Count(string(made.Playlist), "#EXTINF")
+			for i := range n {
+				if segment(t, m, made.ID, strconv.Itoa(i)+".ts") == 0 {
+					t.Errorf("s%d empty", i)
+				}
+			}
+		})
+	}
+}
+
+// A picture ending well before its sound, short of a segment's start
+// the sound reaches: ffmpeg cuts at the picture's keyframes, so it never
+// makes the playlist's last segment. Every segment it made is served once
+// it ended, the last too, and the one it never made is answered at once.
 func TestFFmpegMakerPictureEndsFirst(t *testing.T) {
-	m, o := ffmpegSetupOf(t, "11.96", "12.2", 12_200)
+	m, o := ffmpegSetupOf(t, "11.96", "14.5", 14_500)
 	o.Video = &VideoOrder{Codec: "h264", MaxHeight: 240, MaxBitrate: 500_000}
 	made, err := m.Start(context.Background(), o)
 	if err != nil {
