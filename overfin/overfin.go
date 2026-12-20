@@ -649,6 +649,18 @@ func run(logger *slog.Logger) error {
 				return db.SetKeyframes(ctx, fingerprint, times, time.Now())
 			},
 			Logger: logger}
+		// An ffmpeg without an encoder Overfin asks for (libfdk_aac, say)
+		// fails every run asking it: said once at the start.
+		go func() {
+			missing, err := delivery.MissingEncoders(ctx, ffmpegPath())
+			switch {
+			case err != nil:
+				logger.Warn("ffmpeg's encoders couldn't be checked", "err", err)
+			case len(missing) > 0:
+				logger.Warn("ffmpeg lacks encoders Overfin converts with: conversions asking them fail",
+					"missing", strings.Join(missing, ","))
+			}
+		}()
 		sh.delivery = &delivery.Executor{
 			Maker:     sh.maker,
 			Path:      versionPath,

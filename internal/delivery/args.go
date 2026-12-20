@@ -339,13 +339,13 @@ func videoArgs(j job, hw Hardware, gpuDecode bool) ([]string, error) {
 	default:
 		switch v.Codec {
 		case "h264":
-			a = append(a, "-codec:v:0", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", rate, "-bufsize", buf,
+			a = append(a, "-codec:v:0", softwareVideoEncoders["h264"], "-preset", "veryfast", "-crf", "23", "-maxrate", rate, "-bufsize", buf,
 				"-sc_threshold:v:0", "0")
 		case "hevc":
-			a = append(a, "-codec:v:0", "libx265", "-preset", "veryfast", "-crf", "28", "-maxrate", rate, "-bufsize", buf,
+			a = append(a, "-codec:v:0", softwareVideoEncoders["hevc"], "-preset", "veryfast", "-crf", "28", "-maxrate", rate, "-bufsize", buf,
 				"-x265-params", "scenecut=0:open-gop=0")
 		case "av1":
-			a = append(a, "-codec:v:0", "libsvtav1", "-preset", "10", "-crf", "35",
+			a = append(a, "-codec:v:0", softwareVideoEncoders["av1"], "-preset", "10", "-crf", "35",
 				"-svtav1-params", "mbr="+strconv.Itoa(v.MaxBitrate/1000))
 		default:
 			return nil, errArgs
@@ -444,6 +444,10 @@ func sdrParams(v *wire.VideoStream) string {
 	}
 	return "setparams=color_primaries=" + prim + ":color_trc=smpte170m:colorspace=" + space
 }
+
+// softwareVideoEncoders are the encoders of the video codecs Overfin's
+// ffmpeg converts to on the processor.
+var softwareVideoEncoders = map[string]string{"h264": "libx264", "hevc": "libx265", "av1": "libsvtav1"}
 
 // audioEncoders are the encoders of the audio codecs Overfin's ffmpeg
 // converts to (registry tokens).

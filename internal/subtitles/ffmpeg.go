@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/overfin/server/internal/fflog"
 	"golang.org/x/sys/unix"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
@@ -69,11 +71,15 @@ var (
 
 // runFFmpeg runs ffmpeg with fixed arguments, no shell, the file as its
 // descriptor 3, and gives what it wrote to its standard output, at most
-// max bytes. Its own messages are dropped. ctx carries the time limit.
+// max bytes. A run that failed is ErrFailed with how it ended and the end
+// of its messages, redacted (fflog), for the log. ctx carries the time
+// limit.
 func runFFmpeg(ctx context.Context, ffmpeg string, args []string, file *os.File, max int) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, ffmpeg, args...)
 	cmd.ExtraFiles = []*os.File{file}
 	cmd.WaitDelay = 2 * time.Second
+	stderr := &fflog.Tail{}
+	cmd.Stderr = stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, ErrFailed
@@ -91,7 +97,9 @@ func runFFmpeg(ctx context.Context, ffmpeg string, args []string, file *os.File,
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
-	case readErr != nil || err != nil:
+	case err != nil:
+		return nil, fmt.Errorf("%w: %s: %s", ErrFailed, fflog.Status(err), stderr.String())
+	case readErr != nil:
 		return nil, ErrFailed
 	}
 	return body, nil

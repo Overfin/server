@@ -35,6 +35,7 @@ import (
 	"github.com/msfp-io/msfp-go/describe"
 	"github.com/msfp-io/msfp-go/wire"
 
+	"github.com/overfin/server/internal/fflog"
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/media"
 	"github.com/overfin/server/internal/previews"
@@ -712,13 +713,18 @@ func (k *Keeper) ownPictures(ctx context.Context, path, fp string) ([]reelmark.P
 		cmd.ExtraFiles = []*os.File{file}
 		var out bytes.Buffer
 		cmd.Stdout = &out
+		stderr := &fflog.Tail{}
+		cmd.Stderr = stderr
 		cmd.WaitDelay = 2 * time.Second
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
 		syscall.Setpriority(syscall.PRIO_PROCESS, cmd.Process.Pid, 19)
 		if err := cmd.Wait(); err != nil {
-			return nil, err
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, fmt.Errorf("marks: ffmpeg: %s: %s", fflog.Status(err), stderr.String())
 		}
 		var sb strings.Builder
 		raw := out.Bytes()
