@@ -231,6 +231,46 @@ func TestDownloadTicket(t *testing.T) {
 	}
 }
 
+// A download an operator stopped in the panel: its ticket is refused as
+// any ended one's, saying so (detail ended-by-admin) to its own session
+// only, so the app doesn't make a new play of it; one its app stopped
+// says nothing more.
+func TestDownloadStoppedByOperator(t *testing.T) {
+	var tmpl string
+	var pb api.Playback
+	p := playedServer(t, options{template: &tmpl, playback: &pb})
+	downloadsOn(t, p.st, tmpl, 2, 0, 0)
+	_, dl, raw := play(t, p.srv, heatDownload)
+	if dl.Ticket == "" {
+		t.Fatalf("download: %s", raw)
+	}
+	mine := client(p.srv, subject)
+	read := func(c *http.Client, ticket string) (int, string) {
+		t.Helper()
+		return send(t, c, p.srv, subject, "GET", "/api/v1/stream/"+ticket+"/file", "")
+	}
+	if code, _ := read(mine, dl.Ticket); code != 200 {
+		t.Fatalf("read: %d", code)
+	}
+	if !pb.EndByAdmin(dl.ID) {
+		t.Fatal("the panel's stop")
+	}
+	if code, body := read(mine, dl.Ticket); code != 404 || !strings.Contains(body, `"ticket-refused"`) || !strings.Contains(body, `"detail":"ended-by-admin"`) {
+		t.Errorf("after the panel's stop: %d %s", code, body)
+	}
+	if code, body := read(device(p.srv), dl.Ticket); code != 404 || strings.Contains(body, "ended-by-admin") {
+		t.Errorf("another session: %d %s", code, body)
+	}
+	_, own, raw := play(t, p.srv, heatDownload)
+	if own.Ticket == "" {
+		t.Fatalf("download: %s", raw)
+	}
+	post(t, p.srv, "/api/v1/playback/"+own.ID+"/stop", `{}`)
+	if code, body := read(mine, own.Ticket); code != 404 || strings.Contains(body, "ended-by-admin") {
+		t.Errorf("stopped by its app: %d %s", code, body)
+	}
+}
+
 // ownerOf is an account's owner profile.
 func ownerOf(t *testing.T, st *store.Store, accountID string) string {
 	t.Helper()

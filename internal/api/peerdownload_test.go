@@ -405,10 +405,13 @@ func TestPeerDownloadPaced(t *testing.T) {
 	}
 }
 
-// The paired server ends the download there (its operator): a read of
-// the file through this server reads on under a new download of the same
-// copy there, and the download's reports go to that one from then on.
-func TestPeerDownloadReadOn(t *testing.T) {
+// The paired server ends the download there (its operator): its stop
+// sticks. A read of the file through this server isn't read on under a
+// new download there (which counted another of B's day and undid the
+// stop): it's refused as an ended ticket, saying an operator stopped it,
+// as a stop in this server's own panel is; the download ends here too,
+// and its record keeps the playback it had there.
+func TestPeerDownloadStoppedThereSticks(t *testing.T) {
 	x := pairForPlay(t)
 	x.downloadsOnA(t, 1, 0, 0)
 	x.downloadsOnB(t, 2, 0)
@@ -431,13 +434,62 @@ func TestPeerDownloadReadOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "B's download after its operator stopped it", func() bool { return len(livePlaybacks(x.onB)) == 0 })
-	code, _ := viewerGet(t, x.srvA, "/api/v1/stream/"+dl.Ticket+"/file")
-	if code != 200 {
-		t.Fatalf("a read after B ended it: %d", code)
+	for i := range 2 {
+		code, body := viewerGet(t, x.srvA, "/api/v1/stream/"+dl.Ticket+"/file")
+		if code != 404 || !strings.Contains(body, `"ticket-refused"`) || !strings.Contains(body, `"detail":"ended-by-admin"`) {
+			t.Fatalf("read %d after B ended it: %d %s", i, code, body)
+		}
+	}
+	if n := len(x.b.Playbacks()); n != 0 {
+		t.Errorf("B's playbacks after A's reads: %d (restarted there)", n)
+	}
+	if _, ok := x.pbA.Tickets.Find(dl.ID, time.Now()); ok {
+		t.Error("A's download still live")
+	}
+	if code, body := post(t, x.srvA, "/api/v1/playback/"+dl.ID+"/progress", `{"positionMs":0}`); code != 410 {
+		t.Errorf("its progress: %d %s", code, body)
 	}
 	kept, _ = x.stA.DownloadPlays(context.Background(), owner)
-	if len(kept) != 1 || kept[0].Remote == before || kept[0].Remote == "" {
-		t.Errorf("A's record after the read on: %+v (before %s)", kept, before)
+	if len(kept) != 1 || kept[0].Remote != before {
+		t.Errorf("A's record after the reads: %+v (before %s)", kept, before)
+	}
+}
+
+// The paired server out of reach when a download's read fails there: the
+// read is answered busy, said to be the paired server's, and the
+// download stays live, read on once the server is back.
+func TestPeerDownloadServerAwayIsBusy(t *testing.T) {
+	var down atomic.Bool
+	x := pairForPlayWith(t, func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if down.Load() {
+				if hj, ok := w.(http.Hijacker); ok {
+					if c, _, err := hj.Hijack(); err == nil {
+						c.Close()
+						return
+					}
+				}
+			}
+			h.ServeHTTP(w, r)
+		})
+	})
+	x.downloadsOnA(t, 1, 0, 0)
+	x.downloadsOnB(t, 2, 0)
+	_, dl, raw := x.downloadFromB(t)
+	if dl.Ticket == "" {
+		t.Fatalf("download: %s", raw)
+	}
+	down.Store(true)
+	code, body := viewerGet(t, x.srvA, "/api/v1/stream/"+dl.Ticket+"/file")
+	if code != 503 || !strings.Contains(body, `"server-busy"`) || !strings.Contains(body, `"detail":"peer"`) {
+		t.Fatalf("a read with B away: %d %s", code, body)
+	}
+	if _, ok := x.pbA.Tickets.Find(dl.ID, time.Now()); !ok {
+		t.Fatal("A's download ended with B away")
+	}
+	down.Store(false)
+	if code, _ := viewerGet(t, x.srvA, "/api/v1/stream/"+dl.Ticket+"/file"); code != 200 {
+		t.Errorf("a read with B back: %d", code)
 	}
 }
 

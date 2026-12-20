@@ -693,7 +693,7 @@ export interface DownloadRequest {
 /** Where a profile's download of a title is (DownloadsBridge.held). */
 export interface HeldTitle {
   state: 'downloaded' | 'downloading' | 'queued' | 'paused' | 'no-space' | 'watching' | 'wifi' | 'waiting' | 'refused' | string;
-  /** waiting: limit, busy, signin; refused: unavailable, quality, changed. */
+  /** waiting: limit, busy, signin; refused: unavailable, quality, changed, stopped (an operator stopped it), failed (it kept failing). */
   reason?: string;
   percent: number;
   bytes: number;

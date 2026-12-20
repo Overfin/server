@@ -272,10 +272,10 @@ func (pb Playback) EndOf(accountID, sessionID string) {
 
 func (pb Playback) EndByAdmin(id string) bool {
 	s, ok := pb.Tickets.Find(id, time.Now())
-	if !ok || !pb.Tickets.Remove(s, "ended-by-admin", "", time.Now()) {
+	if !ok || !pb.Tickets.Remove(s, playback.EndedByAdmin, "", time.Now()) {
 		return false
 	}
-	pb.stopped(s, "ended-by-admin")
+	pb.stopped(s, playback.EndedByAdmin)
 	return true
 }
 
@@ -340,7 +340,7 @@ func sendEnded(w http.ResponseWriter, e *playback.Ended) {
 		problem.Write(w, prob)
 	case "expired":
 		problem.Send(w, problem.PlaybackExpired, "")
-	case "ended-by-admin":
+	case playback.EndedByAdmin:
 		problem.Send(w, problem.PlaybackEndedByAdmin, "")
 	default:
 		problem.Send(w, problem.PlaybackStopped, "")

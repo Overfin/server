@@ -204,6 +204,11 @@ type Tickets struct {
 	byTicket map[[32]byte]*Stream
 	byID     map[string]*Stream
 	ended    map[string]Ended
+	// endedTickets are the tickets of this server's own accounts'
+	// downloads an operator ended (here, or the paired server whose copy
+	// it was), by their hash, for endedFor: the app reading on with one
+	// is told so (EndedByOperator), and doesn't make a new play.
+	endedTickets map[[32]byte]endedTicket
 	// MaxAge is a hard limit on any playback, however active.
 	MaxAge time.Duration
 	// IdleLimit ends this server's own playbacks with no activity for
@@ -223,9 +228,21 @@ type Tickets struct {
 // endedFor is how long the reason a playback ended is remembered.
 const endedFor = time.Hour
 
+// endedTicket is a download's ticket an operator ended: in which session,
+// when.
+type endedTicket struct {
+	session string
+	at      time.Time
+}
+
+// EndedByAdmin is the reason of a playback an operator ended: this
+// server's, from the control panel's live view, or, for a download of a
+// paired server's copy, that server's (it ended its playback there).
+const EndedByAdmin = "ended-by-admin"
+
 // NewTickets returns an empty registry.
 func NewTickets(maxAge time.Duration) *Tickets {
-	return &Tickets{byTicket: map[[32]byte]*Stream{}, byID: map[string]*Stream{}, ended: map[string]Ended{},
+	return &Tickets{byTicket: map[[32]byte]*Stream{}, byID: map[string]*Stream{}, ended: map[string]Ended{}, endedTickets: map[[32]byte]endedTicket{},
 		MaxAge: maxAge, IdleLimit: DefaultIdleLimit, PauseLimit: DefaultPauseLimit}
 }
 
@@ -736,6 +753,9 @@ func (t *Tickets) remove(s *Stream, reason, by string, now time.Time) bool {
 	// (Continue).
 	if h := ticketHash(s.Ticket); t.byTicket[h] == s {
 		delete(t.byTicket, h)
+		if reason == EndedByAdmin && s.ownDownload() {
+			t.endedTickets[h] = endedTicket{session: s.SessionID, at: now}
+		}
 	}
 	close(s.over)
 	// What it was taking the place of, if it never began, counts as
@@ -755,7 +775,23 @@ func (t *Tickets) remove(s *Stream, reason, by string, now time.Time) bool {
 			delete(t.ended, k)
 		}
 	}
+	for k, e := range t.endedTickets {
+		if now.Sub(e.at) >= endedFor {
+			delete(t.endedTickets, k)
+		}
+	}
 	return true
+}
+
+// EndedByOperator says whether ticket is a download's of the session's
+// that an operator ended (EndedByAdmin), within endedFor: its app is
+// told, so it doesn't make a new play of the copy (which would count
+// another download and undo the operator's stop).
+func (t *Tickets) EndedByOperator(ticket, sessionID string, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e, ok := t.endedTickets[ticketHash(ticket)]
+	return ok && e.session == sessionID && now.Sub(e.at) < endedFor
 }
 
 // Where lists the playbacks match keeps.
