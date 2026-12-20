@@ -64,7 +64,7 @@
                 <div class="name">{t.name}{#if t.default}{' '}<Badge kind="info">Default</Badge>{/if}</div>
                 <div class="hint">{only(t).length ? `Only ${only(t).join(', ')}` : 'Every category'}</div>
               </td>
-              <td>{t.maxStreams}{#if t.reserveStreams}<div class="hint">one per profile</div>{/if}</td>
+              <td>{t.maxStreams}{#if t.reserveStreams}<div class="hint">one per profile</div>{/if}{#if t.maxDownloads}<div class="hint">{plural(t.maxDownloads, 'download')} at once</div>{/if}</td>
               <td class="hide-narrow">{t.maxProfiles}</td>
               <td class="hide-narrow">{t.accounts}</td>
               <td class="row-actions">

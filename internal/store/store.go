@@ -271,6 +271,14 @@ type Template struct {
 	// Categories, when not nil, are the only categories its accounts'
 	// profiles see (any of them), by ID; empty, none.
 	Categories []string
+	// MaxDownloads is how many downloads its accounts may make at once
+	// (MSFP Media playing 6), apart from their streams: 0, none (the
+	// default); DownloadsPerDay, how many in any 24 hours (0: no daily
+	// cap besides that); DownloadKbps, each download's speed cap in kbit/s
+	// (0: playback.DefaultDownloadKbps).
+	MaxDownloads    int
+	DownloadsPerDay int
+	DownloadKbps    int
 	// Accounts is how many accounts follow it (filled by Templates only).
 	Accounts int
 }
@@ -297,7 +305,8 @@ func (a *Account) Expired(now time.Time) bool {
 }
 
 const accountSelect = `SELECT a.id, a.subject, a.created_at, a.disabled_at, a.label, a.expires_at, a.language,
-		t.id, t.name, t.max_streams, t.max_profiles, t.reserve_streams, t.categories
+		t.id, t.name, t.max_streams, t.max_profiles, t.reserve_streams, t.categories,
+		t.max_downloads, t.downloads_per_day, t.download_kbps
 	FROM accounts a JOIN account_templates t ON t.id = COALESCE(a.template_id, 'tmpl_default')`
 
 func scanAccount(sc scanner) (*Account, error) {
@@ -307,7 +316,8 @@ func scanAccount(sc scanner) (*Account, error) {
 	var label, language sql.NullString
 	var categories *string
 	err := sc.Scan(&a.ID, &a.Subject, &created, &disabled, &label, &expires, &language,
-		&a.Template.ID, &a.Template.Name, &a.Template.MaxStreams, &a.Template.MaxProfiles, &a.Template.ReserveStreams, &categories)
+		&a.Template.ID, &a.Template.Name, &a.Template.MaxStreams, &a.Template.MaxProfiles, &a.Template.ReserveStreams, &categories,
+		&a.Template.MaxDownloads, &a.Template.DownloadsPerDay, &a.Template.DownloadKbps)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -1562,7 +1572,7 @@ func (s *Store) templateNameTaken(ctx context.Context, name, exceptID string) (b
 func (s *Store) Templates(ctx context.Context) ([]*Template, error) {
 	rows, err := s.read.QueryContext(ctx, `
 		SELECT t.id, t.name, t.max_streams, t.max_profiles, t.reserve_streams, t.categories,
-			(SELECT count(*) FROM accounts a WHERE COALESCE(a.template_id, 'tmpl_default') = t.id)
+			t.max_downloads, t.downloads_per_day, t.download_kbps, (SELECT count(*) FROM accounts a WHERE COALESCE(a.template_id, 'tmpl_default') = t.id)
 		FROM account_templates t ORDER BY t.id != 'tmpl_default', t.name`)
 	if err != nil {
 		return nil, err
@@ -1572,7 +1582,8 @@ func (s *Store) Templates(ctx context.Context) ([]*Template, error) {
 	for rows.Next() {
 		var t Template
 		var categories *string
-		if err := rows.Scan(&t.ID, &t.Name, &t.MaxStreams, &t.MaxProfiles, &t.ReserveStreams, &categories, &t.Accounts); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.MaxStreams, &t.MaxProfiles, &t.ReserveStreams, &categories,
+			&t.MaxDownloads, &t.DownloadsPerDay, &t.DownloadKbps, &t.Accounts); err != nil {
 			return nil, err
 		}
 		t.Categories = scanList(categories)
@@ -1590,38 +1601,44 @@ func existingCategories(n int) string {
 		WHERE j.value IN (SELECT id FROM categories)) END`
 }
 
-// CreateTemplate adds an account template, its profiles limited to some
-// categories (nil: no limit; those deleted left out), in one write: never
-// half made, and its name checked as it's written.
-func (s *Store) CreateTemplate(ctx context.Context, name string, maxStreams, maxProfiles int, reserveStreams bool, categories []string) (*Template, error) {
-	t := &Template{ID: ids.New(ids.Template), Name: name, MaxStreams: maxStreams, MaxProfiles: maxProfiles,
-		ReserveStreams: reserveStreams, Categories: categories}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO account_templates (id, name, max_streams, max_profiles, reserve_streams, categories, created_at)
-		SELECT ?1, ?2, ?3, ?4, ?5, `+existingCategories(6)+`, ?7 WHERE NOT EXISTS (SELECT 1 FROM account_templates WHERE name = ?2)`,
-		t.ID, name, maxStreams, maxProfiles, reserveStreams, jsonList(categories), s.now().Unix())
+// CreateTemplate adds an account template as t says (its ID made here),
+// its profiles limited to some categories (nil: no limit; those deleted
+// left out), in one write: never half made, and its name checked as it's
+// written.
+func (s *Store) CreateTemplate(ctx context.Context, t Template) (*Template, error) {
+	t.ID, t.Accounts = ids.New(ids.Template), 0
+	res, err := s.db.ExecContext(ctx, `INSERT INTO account_templates (id, name, max_streams, max_profiles, reserve_streams, categories,
+			max_downloads, downloads_per_day, download_kbps, created_at)
+		SELECT ?1, ?2, ?3, ?4, ?5, `+existingCategories(6)+`, ?7, ?8, ?9, ?10
+		WHERE NOT EXISTS (SELECT 1 FROM account_templates WHERE name = ?2)`,
+		t.ID, t.Name, t.MaxStreams, t.MaxProfiles, t.ReserveStreams, jsonList(t.Categories),
+		t.MaxDownloads, t.DownloadsPerDay, t.DownloadKbps, s.now().Unix())
 	if err != nil {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, ErrTemplateNameTaken
 	}
-	return t, nil
+	return &t, nil
 }
 
-// UpdateTemplate changes a template, its categories with the rest, in one
-// write; every account on it follows at once.
-func (s *Store) UpdateTemplate(ctx context.Context, id, name string, maxStreams, maxProfiles int, reserveStreams bool, categories []string) error {
+// UpdateTemplate changes template id to what t says (its ID and accounts
+// unread), its categories with the rest, in one write; every account on
+// it follows at once.
+func (s *Store) UpdateTemplate(ctx context.Context, id string, t Template) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE account_templates
-		SET name = ?1, max_streams = ?2, max_profiles = ?3, reserve_streams = ?4, categories = `+existingCategories(5)+`
+		SET name = ?1, max_streams = ?2, max_profiles = ?3, reserve_streams = ?4, categories = `+existingCategories(5)+`,
+			max_downloads = ?7, downloads_per_day = ?8, download_kbps = ?9
 		WHERE id = ?6 AND NOT EXISTS (SELECT 1 FROM account_templates WHERE name = ?1 AND id != ?6)`,
-		name, maxStreams, maxProfiles, reserveStreams, jsonList(categories), id)
+		t.Name, t.MaxStreams, t.MaxProfiles, t.ReserveStreams, jsonList(t.Categories), id,
+		t.MaxDownloads, t.DownloadsPerDay, t.DownloadKbps)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n > 0 {
 		return nil
 	}
-	if taken, err := s.templateNameTaken(ctx, name, id); err != nil {
+	if taken, err := s.templateNameTaken(ctx, t.Name, id); err != nil {
 		return err
 	} else if taken {
 		return ErrTemplateNameTaken

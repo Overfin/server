@@ -21,11 +21,11 @@ func TestTemplateCategoriesAndUse(t *testing.T) {
 	if err := s.DeleteCategory(ctx, gone.ID); err != nil {
 		t.Fatal(err)
 	}
-	tpl, err := s.CreateTemplate(ctx, "Kids", 2, 3, false, []string{kept.ID, gone.ID})
+	tpl, err := s.CreateTemplate(ctx, Template{Name: "Kids", MaxStreams: 2, MaxProfiles: 3, Categories: []string{kept.ID, gone.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateTemplate(ctx, tpl.ID, "Kids", 2, 3, false, []string{gone.ID}); err != nil {
+	if err := s.UpdateTemplate(ctx, tpl.ID, Template{Name: "Kids", MaxStreams: 2, MaxProfiles: 3, Categories: []string{gone.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	all, _ := s.Templates(ctx)
@@ -34,7 +34,7 @@ func TestTemplateCategoriesAndUse(t *testing.T) {
 			t.Errorf("a deleted category kept, or the limit lifted: %v", x.Categories)
 		}
 	}
-	if err := s.UpdateTemplate(ctx, tpl.ID, "Kids", 2, 3, false, []string{kept.ID, gone.ID}); err != nil {
+	if err := s.UpdateTemplate(ctx, tpl.ID, Template{Name: "Kids", MaxStreams: 2, MaxProfiles: 3, Categories: []string{kept.ID, gone.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	all, _ = s.Templates(ctx)

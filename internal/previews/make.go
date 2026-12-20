@@ -19,6 +19,8 @@ import (
 
 	"github.com/C0PT3R/reelmark"
 	"github.com/msfp-io/msfp-go/describe"
+
+	"github.com/overfin/server/internal/fflog"
 )
 
 // Format is how previews are made.
@@ -134,8 +136,9 @@ func (m Maker) frames(ctx context.Context, file *os.File, dir string, f Format, 
 		"-map", "[k]", "-f", "null", "-")
 	cmd := exec.CommandContext(ctx, m.FFmpeg, args...)
 	cmd.ExtraFiles = []*os.File{file}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	var stdout bytes.Buffer
+	stderr := &fflog.Tail{}
+	cmd.Stdout, cmd.Stderr = &stdout, stderr
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -154,10 +157,8 @@ func (m Maker) frames(ctx context.Context, file *os.File, dir string, f Format, 
 		select {
 		case err := <-done:
 			if err != nil {
-				msg := strings.TrimSpace(stderr.String())
-				if len(msg) > 300 {
-					msg = msg[:300]
-				}
+				// The end of what it said, redacted (rule 54).
+				msg := stderr.String()
 				// Exited with an error of its own: it read the file and
 				// gave up. Killed (out of memory, say): not the file's.
 				var exit *exec.ExitError

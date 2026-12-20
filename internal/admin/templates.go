@@ -24,13 +24,19 @@ type templateJSON struct {
 	// Categories, when present, are the only categories its accounts'
 	// profiles see.
 	Categories *[]string `json:"categories,omitempty"`
-	Accounts   int       `json:"accounts"`
-	Default    bool      `json:"default"`
+	// MaxDownloads, DownloadsPerDay, DownloadKbps: its accounts' downloads
+	// (templateInput).
+	MaxDownloads    int  `json:"maxDownloads"`
+	DownloadsPerDay int  `json:"downloadsPerDay"`
+	DownloadKbps    int  `json:"downloadKbps"`
+	Accounts        int  `json:"accounts"`
+	Default         bool `json:"default"`
 }
 
 func toTemplateJSON(t *store.Template) templateJSON {
 	out := templateJSON{ID: t.ID, Name: t.Name, MaxStreams: t.MaxStreams, MaxProfiles: t.MaxProfiles,
-		ReserveStreams: t.ReserveStreams, Accounts: t.Accounts, Default: t.ID == store.DefaultTemplate}
+		ReserveStreams: t.ReserveStreams, MaxDownloads: t.MaxDownloads, DownloadsPerDay: t.DownloadsPerDay, DownloadKbps: t.DownloadKbps,
+		Accounts: t.Accounts, Default: t.ID == store.DefaultTemplate}
 	if t.Categories != nil {
 		cats := t.Categories
 		out.Categories = &cats
@@ -60,6 +66,20 @@ type templateInput struct {
 	// Categories limits its accounts' profiles to some; null or absent, no
 	// limit.
 	Categories *[]string `json:"categories"`
+	// MaxDownloads is how many downloads its accounts may make at once
+	// (to watch offline in an app), apart from their streams: 0 or absent,
+	// none; DownloadsPerDay how many in any 24 hours (0: no daily cap
+	// besides that); DownloadKbps each one's speed cap (0: 10,000 kbps),
+	// as federation's per pairing.
+	MaxDownloads    int `json:"maxDownloads"`
+	DownloadsPerDay int `json:"downloadsPerDay"`
+	DownloadKbps    int `json:"downloadKbps"`
+}
+
+// template is the template the form describes.
+func (in templateInput) template(categories []string) store.Template {
+	return store.Template{Name: in.Name, MaxStreams: in.MaxStreams, MaxProfiles: in.MaxProfiles, ReserveStreams: in.ReserveStreams,
+		Categories: categories, MaxDownloads: in.MaxDownloads, DownloadsPerDay: in.DownloadsPerDay, DownloadKbps: in.DownloadKbps}
 }
 
 // readTemplate decodes and checks a template; it writes the problem and
@@ -84,6 +104,12 @@ func (p *Panel) readTemplate(w http.ResponseWriter, r *http.Request) (templateIn
 		invalid(w, "with a stream reserved for each profile, no more profiles than streams")
 	case in.Categories != nil && len(*in.Categories) > 50:
 		invalid(w, "too many categories")
+	case in.MaxDownloads < 0 || in.MaxDownloads > 100:
+		invalid(w, "downloads at once: 0 (none) to 100")
+	case in.DownloadsPerDay < 0 || in.DownloadsPerDay > 10_000:
+		invalid(w, "downloads a day: 0 (no daily cap) to 10,000")
+	case in.DownloadKbps < 0 || in.DownloadKbps > 1_000_000:
+		invalid(w, "download speed cap: 0 (10,000 kbps) to 1,000,000 kbps")
 	default:
 		// A category deleted meanwhile (its form open) is left out, here
 		// and as the template is written: it allowed nothing anyway.
@@ -101,7 +127,7 @@ func (p *Panel) createTemplate(w http.ResponseWriter, r *http.Request, _ *sessio
 	if in.Categories != nil {
 		cats = *in.Categories
 	}
-	t, err := p.Store.CreateTemplate(r.Context(), in.Name, in.MaxStreams, in.MaxProfiles, in.ReserveStreams, cats)
+	t, err := p.Store.CreateTemplate(r.Context(), in.template(cats))
 	if errors.Is(err, store.ErrTemplateNameTaken) {
 		invalid(w, "another template has that name")
 		return
@@ -121,7 +147,7 @@ func (p *Panel) updateTemplate(w http.ResponseWriter, r *http.Request, _ *sessio
 	if in.Categories != nil {
 		cats = *in.Categories
 	}
-	err := p.Store.UpdateTemplate(r.Context(), r.PathValue("id"), in.Name, in.MaxStreams, in.MaxProfiles, in.ReserveStreams, cats)
+	err := p.Store.UpdateTemplate(r.Context(), r.PathValue("id"), in.template(cats))
 	switch {
 	case errors.Is(err, store.ErrTemplateNameTaken):
 		invalid(w, "another template has that name")

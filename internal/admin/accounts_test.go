@@ -74,7 +74,7 @@ func TestAccounts(t *testing.T) {
 		t.Errorf("a token in the list: %s", body)
 	}
 
-	family, _ := db.CreateTemplate(ctx, "Family", 3, 5, false, nil)
+	family, _ := db.CreateTemplate(ctx, store.Template{Name: "Family", MaxStreams: 3, MaxProfiles: 5})
 	change := `{"label":"Bob","templateId":"` + family.ID + `","expiresAt":"2020-01-01T00:00:00Z"}`
 	rec = b.do("PATCH", "/admin/api/accounts/"+acct.ID, change, nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"label":"Bob"`) || !strings.Contains(rec.Body.String(), `"status":"expired"`) ||
@@ -179,7 +179,7 @@ func TestTemplates(t *testing.T) {
 	acct, _, _ := db.CreateAccount(ctx, "person-1", store.NewOwner{Name: "Main"})
 
 	body := b.do("GET", "/admin/api/templates", "", nil).Body.String()
-	if !strings.Contains(body, `"name":"Default","maxStreams":1,"maxProfiles":5,"reserveStreams":false,"accounts":1,"default":true`) {
+	if !strings.Contains(body, `"name":"Default","maxStreams":1,"maxProfiles":5,"reserveStreams":false,"maxDownloads":0,"downloadsPerDay":0,"downloadKbps":0,"accounts":1,"default":true`) {
 		t.Fatalf("templates: %s", body)
 	}
 	rec := b.do("POST", "/admin/api/templates", `{"name":"Family","maxStreams":3,"maxProfiles":5}`, nil)
@@ -213,6 +213,38 @@ func TestTemplates(t *testing.T) {
 	}
 	if ts, _ := db.Templates(ctx); ts[0].ID != "tmpl_default" || ts[0].Name != "Everyone" || ts[0].MaxProfiles != 3 {
 		t.Errorf("Default after the edit: %+v", ts[0])
+	}
+}
+
+// Downloads (to watch offline in an app), per template: none unless the
+// operator turns them on, at once, a day and a speed cap, checked like
+// the other limits; an account on the template follows at once.
+func TestTemplateDownloads(t *testing.T) {
+	ctx := context.Background()
+	_, b, db, _ := signedInPanel(t)
+	rec := b.do("POST", "/admin/api/templates", `{"name":"Family","maxStreams":3,"maxProfiles":3}`, nil)
+	if rec.Code != 201 || !strings.Contains(rec.Body.String(), `"maxDownloads":0,"downloadsPerDay":0,"downloadKbps":0`) {
+		t.Fatalf("none by default: %d %s", rec.Code, rec.Body)
+	}
+	id := between(rec.Body.String(), `"id":"`, `"`)
+	for _, bad := range []string{`"maxDownloads":-1`, `"maxDownloads":101`, `"downloadsPerDay":-1`, `"downloadsPerDay":10001`,
+		`"downloadKbps":-1`, `"downloadKbps":1000001`} {
+		if rec := b.do("PUT", "/admin/api/templates/"+id, `{"name":"Family","maxStreams":3,"maxProfiles":3,`+bad+`}`, nil); rec.Code != 400 {
+			t.Errorf("%s: %d", bad, rec.Code)
+		}
+	}
+	acct, _, _ := db.CreateAccount(ctx, "person-1", store.NewOwner{Name: "Main"})
+	b.do("PATCH", "/admin/api/accounts/"+acct.ID, `{"templateId":"`+id+`"}`, nil)
+	if rec := b.do("PUT", "/admin/api/templates/"+id,
+		`{"name":"Family","maxStreams":3,"maxProfiles":3,"maxDownloads":2,"downloadsPerDay":5,"downloadKbps":20000}`, nil); rec.Code != 204 {
+		t.Fatalf("turned on: %d %s", rec.Code, rec.Body)
+	}
+	if a, _ := db.AccountByID(ctx, acct.ID); a.Template.MaxDownloads != 2 || a.Template.DownloadsPerDay != 5 || a.Template.DownloadKbps != 20000 {
+		t.Errorf("the account's template: %+v", a.Template)
+	}
+	body := b.do("GET", "/admin/api/templates", "", nil).Body.String()
+	if !strings.Contains(body, `"maxDownloads":2,"downloadsPerDay":5,"downloadKbps":20000`) {
+		t.Errorf("listed: %s", body)
 	}
 }
 

@@ -428,7 +428,7 @@ func TestLimitsInRecommendedAndSimilar(t *testing.T) {
 	}
 	for _, tm := range all {
 		if tm.ID == tmpl {
-			if err := st.UpdateTemplate(ctx, tm.ID, tm.Name, tm.MaxStreams, tm.MaxProfiles, tm.ReserveStreams, []string{family.ID}); err != nil {
+			if err := st.UpdateTemplate(ctx, tm.ID, store.Template{Name: tm.Name, MaxStreams: tm.MaxStreams, MaxProfiles: tm.MaxProfiles, ReserveStreams: tm.ReserveStreams, Categories: []string{family.ID}}); err != nil {
 				t.Fatal(err)
 			}
 		}

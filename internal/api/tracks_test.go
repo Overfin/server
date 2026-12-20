@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -149,5 +150,75 @@ func TestSetSubtitles(t *testing.T) {
 		if code, _ := put(t, p.srv, "PUT", "/api/v1/me/subtitles", body); code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", body, code)
 		}
+	}
+}
+
+// Tracks chosen while watching a download's copy from the device are told
+// on the download's playback, as its reports are: kept by language for
+// the profile that downloaded, its play ended or not, for 30 days, from
+// any session of the account; another account's is unknown.
+func TestChooseTracksOnDownload(t *testing.T) {
+	var tmpl, dbPath string
+	p := playedServer(t, options{template: &tmpl, dbPath: &dbPath})
+	downloadsOn(t, p.st, tmpl, 2, 0, 0)
+	ctx := context.Background()
+	_, dl, raw := play(t, p.srv, heatDownload)
+	if dl.ID == "" {
+		t.Fatalf("download: %s", raw)
+	}
+	tracks := "/api/v1/playback/" + dl.ID + "/tracks"
+	// Under way.
+	if code, body := put(t, p.srv, "PUT", tracks, `{"audioTrack":"a2"}`); code != http.StatusNoContent {
+		t.Fatalf("audio a2 while downloading: %d %s", code, body)
+	}
+	if audio, _ := wishes(t, p, "title_movie_tmdb_949"); audio != "fr" {
+		t.Errorf("audio after a2: %q, want fr", audio)
+	}
+	// Downloaded: its play ended.
+	mine := client(p.srv, subject)
+	if code, body := send(t, mine, p.srv, subject, "POST", "/api/v1/playback/"+dl.ID+"/stop", `{}`); code != 204 {
+		t.Fatalf("the download's stop: %d %s", code, body)
+	}
+	if code, body := put(t, p.srv, "PUT", tracks, `{"subtitleTrack":"s3"}`); code != http.StatusNoContent {
+		t.Fatalf("subtitles s3, downloaded: %d %s", code, body)
+	}
+	if _, subs := wishes(t, p, "title_movie_tmdb_949"); subs != "fr" {
+		t.Errorf("subtitles after s3: %q, want fr", subs)
+	}
+	// From another device, on another profile: kept for the profile that
+	// downloaded, not the one on.
+	acct, _ := p.st.AccountBySubject(ctx, subject)
+	two, _ := p.st.AddProfile(ctx, acct.ID, store.NewProfile{Name: "Two", Kind: "standard"}, 5)
+	other := device(p.srv)
+	if code, body := send(t, other, p.srv, subject, "POST", "/api/v1/profiles/"+two.ID+"/activate", `{}`); code != 200 {
+		t.Fatalf("to Two: %d %s", code, body)
+	}
+	if code, body := send(t, other, p.srv, subject, "PUT", tracks, `{"audioTrack":"a1"}`); code != http.StatusNoContent {
+		t.Fatalf("from another device: %d %s", code, body)
+	}
+	if audio, _ := wishes(t, p, "title_movie_tmdb_949"); audio != "en" {
+		t.Errorf("the owner's audio, told from another device: %q, want en", audio)
+	}
+	// Malformed: refused as any; another account's: unknown.
+	if code, _ := put(t, p.srv, "PUT", tracks, `{"audioTrack":"x"}`); code != http.StatusBadRequest {
+		t.Errorf("malformed: %d", code)
+	}
+	if code, _ := send(t, client(p.srv, "other-subject"), p.srv, "other-subject", "PUT", tracks, `{"audioTrack":"a2"}`); code != http.StatusNotFound {
+		t.Errorf("another account's: %d", code)
+	}
+	// Past its 30 days, no longer.
+	db, err := sql.Open("sqlite", "file:"+dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE download_plays SET played_at = played_at - 31 * 86400`); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := put(t, p.srv, "PUT", tracks, `{"audioTrack":"a2"}`); code != http.StatusGone {
+		t.Errorf("past 30 days: %d", code)
+	}
+	if audio, _ := wishes(t, p, "title_movie_tmdb_949"); audio != "en" {
+		t.Errorf("audio past 30 days: %q, want en still", audio)
 	}
 }

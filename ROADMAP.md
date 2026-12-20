@@ -845,7 +845,13 @@ nothing beyond what that needs.
 - **Live updates** (server-sent events): new items, playback taken over,
   request status.
 - **Casting** to Chromecast and similar devices, using stream tickets.
-- **Downloads** for offline viewing in apps.
+- **Downloads** for offline viewing in apps. The server's part is built:
+  MSFP Media's downloads for the server's own accounts (`purpose:
+  download`), limited per account template (none by default), paced,
+  their tickets 24 hours, and the late reports of what was watched
+  offline for 30 days; a paired server's copy too, asked of that server
+  and relayed, within its pairing's downloads as well, the late reports
+  passed on to it. The site and the apps come next.
 - **The backend on Linux without Docker.**
 - **Example clients**, beside overfin-web: small sites in common
   frameworks, showing how to build on the API and the SDK.

@@ -280,25 +280,39 @@ func (s *Store) AllPersonal(ctx context.Context, profileID string) ([]Personal, 
 	return out, rows.Err()
 }
 
-// RecordPlay records where a profile is in a title: at positionMs, or
-// finished (watched once more: its position goes back to the start).
-// itemID is "" for a title played without a copy here (a paired server's):
-// the item it was last seen as here stays, as with SetPlayed.
+// RecordPlay records where a profile is in a title at a time: at
+// positionMs, or finished (watched once more: its position goes back to
+// the start). A report older than the title's last play (a download's
+// late report, MSFP Media playing 6: the latest at wins) leaves where it
+// is and when it was last played as they are; finished, it still counts
+// as watched once more. Live playbacks report now, never older but when
+// the clock went back. itemID is "" for a title played without a copy
+// here (a paired server's): the item it was last seen as here stays, as
+// with SetPlayed.
 func (s *Store) RecordPlay(ctx context.Context, profileID, title, itemID string, positionMs int64, finished bool, at time.Time) error {
 	title = s.CurrentKey(ctx, title)
+	// newer: the report is the title's latest play, or as late.
+	const newer = `(last_played_at IS NULL OR excluded.last_played_at >= last_played_at)`
 	if finished {
 		_, err := s.db.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
 			played, play_count, last_played_at, played_at, updated_at) VALUES (?, ?, ?, 0, 1, 1, ?4, ?4, ?5)
-			ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), position_ms = 0, played = 1,
-				play_count = play_count + 1, last_played_at = excluded.last_played_at, played_at = excluded.played_at,
-				updated_at = excluded.updated_at`,
+			ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), played = 1,
+				play_count = play_count + 1,
+				position_ms = CASE WHEN `+newer+` THEN 0 ELSE position_ms END,
+				played_at = CASE WHEN `+newer+` THEN excluded.played_at ELSE played_at END,
+				updated_at = max(updated_at, excluded.updated_at),
+				last_played_at = CASE WHEN `+newer+` THEN excluded.last_played_at ELSE last_played_at END`,
 			profileID, title, nullString(itemID), at.Unix(), at.Unix())
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
 		last_played_at, played_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
-		ON CONFLICT (profile_id, title) DO UPDATE SET item_id = coalesce(excluded.item_id, item_id), position_ms = excluded.position_ms,
-			last_played_at = excluded.last_played_at, played_at = excluded.played_at, updated_at = excluded.updated_at`,
+		ON CONFLICT (profile_id, title) DO UPDATE SET
+			item_id = CASE WHEN `+newer+` THEN coalesce(excluded.item_id, item_id) ELSE item_id END,
+			position_ms = CASE WHEN `+newer+` THEN excluded.position_ms ELSE position_ms END,
+			played_at = CASE WHEN `+newer+` THEN excluded.played_at ELSE played_at END,
+			updated_at = CASE WHEN `+newer+` THEN excluded.updated_at ELSE updated_at END,
+			last_played_at = CASE WHEN `+newer+` THEN excluded.last_played_at ELSE last_played_at END`,
 		profileID, title, nullString(itemID), positionMs, at.Unix(), at.Unix())
 	return err
 }

@@ -1,5 +1,6 @@
-<!-- Now playing: the playbacks running now, refreshed while the page is
-     open, and stopping one. Nothing of it is kept. -->
+<!-- Now playing: the playbacks running now, and apart the downloads under
+     way (copies saved to watch offline in an app), refreshed while the page
+     is open, and stopping one. Nothing of it is kept. -->
 <script lang="ts">
   import { PageHead, Card, Badge, Empty, Loading, Notice, ask, toast } from '@overfin/ui';
   import { api } from '../lib/api';
@@ -52,7 +53,7 @@
     'in-doubt': 'what the file holds isn\'t known well enough (the most common format)',
   };
 
-  let data = $state<{ items: Playback[]; transcodes: number; maxTranscodes: number } | null>(null);
+  let data = $state<{ items: Playback[]; downloads: Playback[]; transcodes: number; maxTranscodes: number } | null>(null);
   let problem = $state('');
   let timer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
@@ -84,11 +85,14 @@
     };
   });
 
-  async function stop(pb: Playback) {
-    if (!(await ask(`Stop ${pb.title || 'this playback'} for ${pb.account.name}? Their player says the server's administrator stopped it.`, { yes: 'Stop', danger: true }))) return;
+  async function stop(pb: Playback, download = false) {
+    const question = download
+      ? `Stop downloading ${pb.title || 'this title'} for ${pb.account.name}? Their app makes a new download to finish it.`
+      : `Stop ${pb.title || 'this playback'} for ${pb.account.name}? Their player says the server's administrator stopped it.`;
+    if (!(await ask(question, { yes: 'Stop', danger: true }))) return;
     try {
       await api('POST', `/admin/api/playing/${pb.id}/stop`, {}).catch((err) => { if (!/ended/.test(err.message)) throw err; });
-      toast('Playback stopped.');
+      toast(download ? 'Download stopped.' : 'Playback stopped.');
     } catch (err) {
       toast(message(err), true);
     }
@@ -129,6 +133,32 @@
             </tr>
           {:else}
             <tr><td colspan="4"><Empty>Nothing is playing.</Empty></td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </Card>
+  <Card title={plural(data.downloads.length, 'download')} description="Copies being saved to watch offline in an app. They take no stream; a conversion takes one of the conversions above.">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Who</th><th>What</th><th>How</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          {#each data.downloads as pb (pb.id)}
+            {@const [method, kind] = pb.delivery ? deliveryName(pb) : methodNames[pb.method] || [pb.method, 'plain']}
+            <tr>
+              <td><div class="name">{pb.account.name}</div><div class="hint">{[pb.profile, pb.device].filter(Boolean).join(' · ')}</div></td>
+              <td>
+                <div>{pb.title || 'Starting…'}</div>
+                <div class="hint">{pb.durationMs ? `${clock(pb.durationMs)} · ` : ''}started {ago(pb.startedAt)}</div>
+              </td>
+              <td>
+                <Badge {kind}>{method}</Badge>
+                {#if quality(pb)}<div class="hint">{quality(pb)}</div>{/if}
+              </td>
+              <td class="actions"><button type="button" class="small danger" onclick={() => stop(pb, true)}>Stop</button></td>
+            </tr>
+          {:else}
+            <tr><td colspan="4"><Empty>Nothing is downloading.</Empty></td></tr>
           {/each}
         </tbody>
       </table>

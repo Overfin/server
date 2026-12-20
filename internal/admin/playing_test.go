@@ -3,6 +3,7 @@ package admin
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -89,5 +90,41 @@ func TestNowPlaying(t *testing.T) {
 	anon := &browser{h: b.h, cookies: map[string]string{}}
 	if rec := anon.do("GET", "/admin/api/playing", "", nil); rec.Code == 200 {
 		t.Errorf("signed out: %d", rec.Code)
+	}
+}
+
+// Downloads under way are listed apart from the playbacks (nothing plays
+// in them: no position), this server's own accounts' and a paired
+// server's alike; a conversion's still counts among the conversions.
+func TestNowPlayingDownloads(t *testing.T) {
+	ctx := context.Background()
+	p, b, db, _ := signedInPanel(t)
+	acct, owner, _ := db.CreateAccount(ctx, "person-1", store.NewOwner{Name: "Main"})
+	p.Playing = &fakePlaying{live: []playback.Live{
+		{Stream: &playback.Stream{ID: "play_one", AccountID: acct.ID, ProfileID: owner.ID}, Title: "Free Guy (2021)",
+			Method: "direct", Started: time.Now(), PositionMs: 61_000},
+		{Stream: &playback.Stream{ID: "play_two", AccountID: acct.ID, ProfileID: owner.ID, Device: "Phone", Purpose: wire.PurposeDownload,
+			Delivery: &delivery.Started{Plan: &delivery.Plan{Kind: delivery.KindTranscode, VideoConverted: true,
+				Copy: store.IndexedCopy{Facts: wire.Copy{DurationMs: 3_600_000, Size: 3_600_000_000}}}}},
+			Title: "Heat (1995)", Method: "transcode", Transcodes: true, Started: time.Now(), Download: true, PositionMs: 5000},
+	}}
+	b.h = p.Handler()
+	var out struct {
+		Items, Downloads []struct {
+			ID, Title, Device string
+			PositionMs        int64
+		}
+		Transcodes int
+	}
+	rec := b.do("GET", "/admin/api/playing", "", nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if len(out.Items) != 1 || out.Items[0].ID != "play_one" || out.Items[0].PositionMs != 61_000 {
+		t.Errorf("playbacks: %s", rec.Body)
+	}
+	if len(out.Downloads) != 1 || out.Downloads[0].ID != "play_two" || out.Downloads[0].Title != "Heat (1995)" ||
+		out.Downloads[0].Device != "Phone" || out.Downloads[0].PositionMs != 0 || out.Transcodes != 1 {
+		t.Errorf("downloads: %s", rec.Body)
 	}
 }

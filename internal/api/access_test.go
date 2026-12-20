@@ -250,7 +250,7 @@ func TestTagsKeepToTemplate(t *testing.T) {
 	if err := st.SaveCategory(ctx, inFilms); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.UpdateTemplate(ctx, tmpl, "Test", 100, 3, false, []string{inFilms.ID}); err != nil {
+	if err := st.UpdateTemplate(ctx, tmpl, store.Template{Name: "Test", MaxStreams: 100, MaxProfiles: 3, Categories: []string{inFilms.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := tags(); !slices.Equal(got, []string{"Heist"}) {

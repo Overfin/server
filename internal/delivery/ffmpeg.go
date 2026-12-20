@@ -16,11 +16,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/msfp-io/msfp-go/describe"
 	"github.com/msfp-io/msfp-go/wire"
+	"github.com/overfin/server/internal/fflog"
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/store"
 	"github.com/overfin/server/internal/subtitles"
@@ -125,10 +127,13 @@ type ffmpegDelivery struct {
 	audioFrom       func(ctx context.Context, from float64) bool
 	audible, silent int
 
-	mu       sync.Mutex
-	cmd      *exec.Cmd
-	exited   chan struct{}
-	runErr   *error // the run's end, once exited is closed
+	mu     sync.Mutex
+	cmd    *exec.Cmd
+	exited chan struct{}
+	runErr *error // the run's end, once exited is closed
+	// ours is set when Overfin stops the run (kill): its end isn't a
+	// failure to log.
+	ours     *atomic.Bool
 	runStart int
 	done     map[int]bool // segments complete on disk
 	paused   bool
@@ -212,9 +217,7 @@ func (m *FFmpegMaker) Start(ctx context.Context, o Order) (*Made, error) {
 			file.Close()
 			return nil, refused("too-long")
 		}
-		for t := int64(0); t < c.Facts.DurationMs; t += SegmentSeconds * 1000 {
-			starts = append(starts, float64(t)/1000)
-		}
+		starts = convertedStarts(c.Facts.DurationMs)
 	}
 	hw := m.Hardware(ctx)
 	if _, err := ffmpegArgs(j, hw); err != nil {
@@ -511,6 +514,31 @@ func newDeliveryID() string {
 	return hex.EncodeToString(b)
 }
 
+// tailFoldMs is the longest end of a converted copy past its last
+// SegmentSeconds mark listed in the segment before rather than as one of
+// its own. ffmpeg cuts at a picture's keyframe only: it writes a segment
+// from a mark only if a picture starts at it or after, and a file whose
+// sound or container goes on a little past its last picture (BBB: picture
+// to 150.000 s, file 150.023 s; sound 1 s past it in some) has none there.
+// Listed, that segment never came (a 404): the app's download of it
+// failed every time. Folded, at most this much of the end's picture,
+// where ffmpeg did write it, is left out.
+const tailFoldMs = 2000
+
+// convertedStarts are a converted copy's segment starts: every
+// SegmentSeconds from 0, a last one less than tailFoldMs before the end
+// folded into the one before (the first kept).
+func convertedStarts(durationMs int64) []float64 {
+	var starts []float64
+	for t := int64(0); t < durationMs; t += SegmentSeconds * 1000 {
+		if t > 0 && durationMs-t < tailFoldMs {
+			break
+		}
+		starts = append(starts, float64(t)/1000)
+	}
+	return starts
+}
+
 // segmentsRefused says why a remux's segments, cut at its keyframes,
 // make a playlist MSFP refuses (wire.FilterPlaylist): one longer than its
 // target duration's limit, or too many; "" when none.
@@ -668,12 +696,18 @@ func (d *ffmpegDelivery) run(ctx context.Context, n int) error {
 	cmd := exec.Command(d.ffmpeg, args...)
 	cmd.Dir = d.dir
 	cmd.ExtraFiles = d.file.descriptors()
+	stderr := &fflog.Tail{}
+	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
+		if d.logger != nil {
+			d.logger.Warn("delivery: ffmpeg didn't start", "delivery", d.id, "run", d.tmpl.Order.kind(), "err", err)
+		}
 		return err
 	}
 	exited := make(chan struct{})
 	var runErr error
-	d.cmd, d.exited, d.runErr, d.runStart, d.paused = cmd, exited, &runErr, n, false
+	ours := new(atomic.Bool)
+	d.cmd, d.exited, d.runErr, d.ours, d.runStart, d.paused = cmd, exited, &runErr, ours, n, false
 	d.gen++
 	// The run writes its segments again from n: those are no longer
 	// complete.
@@ -682,11 +716,73 @@ func (d *ffmpegDelivery) run(ctx context.Context, n int) error {
 			delete(d.done, k)
 		}
 	}
+	logger, id, hw := d.logger, d.id, d.hw
 	go func() {
 		runErr = cmd.Wait()
+		// Stopped by Overfin (a seek, another request's run, the
+		// player gone, the delivery stopped): not a failure.
+		if runErr != nil && !ours.Load() {
+			logRunFailed(logger, id, j, hw, runErr, stderr)
+		}
 		close(exited)
 	}()
 	return nil
+}
+
+// logRunFailed logs a run that ended with an error of its own: how it
+// ended and the end of what ffmpeg said, redacted (rule 54). The
+// segments it didn't make are refused busy (maker-failed).
+func logRunFailed(logger *slog.Logger, id string, j job, hw Hardware, err error, stderr *fflog.Tail) {
+	if logger == nil {
+		return
+	}
+	on := hw.API
+	if on == "" || j.Order.Video == nil || j.Order.Video.Copy {
+		on = "processor"
+	}
+	logger.Warn("delivery: ffmpeg failed", "delivery", id, "run", j.Order.kind(), "video", j.Order.videoEncoder(hw),
+		"audio", j.Order.audioEncoder(), "on", on, "from_segment", j.StartSegment, "exit", fflog.Status(err),
+		"ffmpeg", stderr.String())
+}
+
+// kind is what a run of o makes, for the log: "remux" (the picture
+// copied), "transcode" (converted), or "audio" (no picture).
+func (o Order) kind() string {
+	switch {
+	case o.Video == nil:
+		return "audio"
+	case o.Video.Copy:
+		return "remux"
+	}
+	return "transcode"
+}
+
+// videoEncoder is the encoder a run of o converts its picture with on
+// hw, "copy", or "" (none).
+func (o Order) videoEncoder(hw Hardware) string {
+	switch v := o.Video; {
+	case v == nil:
+		return ""
+	case v.Copy:
+		return "copy"
+	case hw.API == CUDA:
+		return v.Codec + "_nvenc"
+	case hw.API == VAAPI:
+		return v.Codec + "_vaapi"
+	}
+	return softwareVideoEncoders[o.Video.Codec]
+}
+
+// audioEncoder is the encoder a run of o converts its audio with,
+// "copy", or "" (none).
+func (o Order) audioEncoder() string {
+	switch a := o.Audio; {
+	case a == nil:
+		return ""
+	case a.Copy:
+		return "copy"
+	}
+	return audioEncoders[o.Audio.Codec]
 }
 
 // kill stops the run, if any, without waiting: dying is its end. d.mu is
@@ -696,6 +792,7 @@ func (d *ffmpegDelivery) kill() {
 		return
 	}
 	cmd := d.cmd
+	d.ours.Store(true)
 	d.cmd, d.dying = nil, d.exited
 	if d.paused {
 		cmd.Process.Signal(syscall.SIGCONT)

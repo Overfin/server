@@ -60,6 +60,14 @@ type Stream struct {
 	// CreditsMs is where the copy's final credits start (its last outro);
 	// 0 when not known: then it's watched past watchedFrom of its length.
 	CreditsMs int64
+	// Purpose is the play's (MSFP Media playing 2.1): "" or play, download
+	// or scan (a paired server's). A download of this server's own
+	// accounts lives its 24 hours without the idle or pause limits, its
+	// ticket in its session for any of the account's profiles (rule 45),
+	// counted against the account's downloads, never its streams (rule
+	// 49); Pace, when set, paces its reads (its template's speed cap).
+	Purpose string
+	Pace    *Pacer
 
 	// over: see Over; made when the playback starts.
 	over chan struct{}
@@ -156,6 +164,17 @@ func (s *Stream) converting() bool {
 	return false
 }
 
+// Download says whether the playback is a download (MSFP Media playing
+// 6), this server's own accounts' or a paired server's.
+func (s *Stream) Download() bool { return s.Purpose == wire.PurposeDownload }
+
+// ownDownload says whether it is a download of this server's own
+// accounts (of its own copy, or of a paired server's: counted here too):
+// a paired server's viewers' are the MSFP engine's to count and end.
+func (s *Stream) ownDownload() bool {
+	return s.Download() && !strings.HasPrefix(s.SessionID, PeerPrefix)
+}
+
 // Ended remembers why a playback stopped, so its device can be told.
 type Ended struct {
 	Reason string // "taken-over", "expired", "stopped", "replaced" or "ended-by-admin"
@@ -185,6 +204,11 @@ type Tickets struct {
 	byTicket map[[32]byte]*Stream
 	byID     map[string]*Stream
 	ended    map[string]Ended
+	// endedTickets are the tickets of this server's own accounts'
+	// downloads an operator ended (here, or the paired server whose copy
+	// it was), by their hash, for endedFor: the app reading on with one
+	// is told so (EndedByOperator), and doesn't make a new play.
+	endedTickets map[[32]byte]endedTicket
 	// MaxAge is a hard limit on any playback, however active.
 	MaxAge time.Duration
 	// IdleLimit ends this server's own playbacks with no activity for
@@ -204,9 +228,21 @@ type Tickets struct {
 // endedFor is how long the reason a playback ended is remembered.
 const endedFor = time.Hour
 
+// endedTicket is a download's ticket an operator ended: in which session,
+// when.
+type endedTicket struct {
+	session string
+	at      time.Time
+}
+
+// EndedByAdmin is the reason of a playback an operator ended: this
+// server's, from the control panel's live view, or, for a download of a
+// paired server's copy, that server's (it ended its playback there).
+const EndedByAdmin = "ended-by-admin"
+
 // NewTickets returns an empty registry.
 func NewTickets(maxAge time.Duration) *Tickets {
-	return &Tickets{byTicket: map[[32]byte]*Stream{}, byID: map[string]*Stream{}, ended: map[string]Ended{},
+	return &Tickets{byTicket: map[[32]byte]*Stream{}, byID: map[string]*Stream{}, ended: map[string]Ended{}, endedTickets: map[[32]byte]endedTicket{},
 		MaxAge: maxAge, IdleLimit: DefaultIdleLimit, PauseLimit: DefaultPauseLimit}
 }
 
@@ -245,6 +281,10 @@ type Limits struct {
 	// account's oldest.
 	RefuseOverLimit bool
 	MaxTranscodes   int // in total, 0 for none
+	// MaxDownloads is how many downloads the account may make at once
+	// (its template's), apart from its streams: 0, none. A download takes
+	// a transcode slot when it converts the video, as any playback.
+	MaxDownloads int
 	// AccountTranscodes caps the account's own transcodes (a paired
 	// server's); nil: no cap of its own.
 	AccountTranscodes *int
@@ -265,6 +305,10 @@ var (
 	// ErrServerBusy: the playback needs a transcode and every one is
 	// taken.
 	ErrServerBusy = errors.New("playback: every transcode taken")
+	// ErrDownloadLimit: the account may make no download, or every one it
+	// may make at once is under way (or, as the caller counts them, the
+	// day's).
+	ErrDownloadLimit = errors.New("playback: download limit reached")
 )
 
 // Admit checks a new playback against the limits and, when it may start,
@@ -287,35 +331,46 @@ func (t *Tickets) Admit(s *Stream, startTicks int64, now time.Time, lim Limits, 
 	}
 	// The account's playbacks counting as themselves: not the one it
 	// replaces, nor those another starting playback counts as its own,
-	// nor those over by time (the janitor's to end).
-	var active []*Stream
+	// nor those over by time (the janitor's to end). Its downloads count
+	// apart from its streams: a download takes no stream, and a stream
+	// never stops one (rule 49).
+	var active, streams, downloads []*Stream
 	for _, o := range t.forAccount(s.AccountID) {
 		if o != old && t.counted(o, now) {
 			active = append(active, o)
+			if o.Download() {
+				downloads = append(downloads, o)
+			} else {
+				streams = append(streams, o)
+			}
 		}
 	}
 	var replaced []*Stream
-	if lim.MaxStreams > 0 {
-		if lim.Reserve {
-			var ok bool
-			replaced, ok = Reserved(active, s.ProfileID, lim.Profiles, lim.MaxStreams)
-			if !ok || (len(replaced) > 0 && lim.RefuseOverLimit) {
-				return nil, ErrStreamLimit
-			}
-		} else if len(active) >= lim.MaxStreams {
-			if lim.RefuseOverLimit {
-				return nil, ErrStreamLimit
-			}
-			replaced = active[:len(active)-lim.MaxStreams+1]
+	switch {
+	case s.Download():
+		// A paired server's downloads are counted by its pairing's limits
+		// (the engine's).
+		if s.ownDownload() && len(downloads) >= lim.MaxDownloads {
+			return nil, ErrDownloadLimit
 		}
+	case lim.MaxStreams > 0 && lim.Reserve:
+		var ok bool
+		replaced, ok = Reserved(streams, s.ProfileID, lim.Profiles, lim.MaxStreams)
+		if !ok || (len(replaced) > 0 && lim.RefuseOverLimit) {
+			return nil, ErrStreamLimit
+		}
+	case lim.MaxStreams > 0 && len(streams) >= lim.MaxStreams:
+		if lim.RefuseOverLimit {
+			return nil, ErrStreamLimit
+		}
+		replaced = streams[:len(streams)-lim.MaxStreams+1]
 	}
 	// Every transcode taken: refused before anything stops, counting those
 	// the playbacks it replaces would free.
 	if s.converting() && lim.MaxTranscodes > 0 {
 		busy := t.transcodes()
-		// Not append(replaced, old): replaced is a part of active, which
-		// the account's count reads below, and append would write old over
-		// the playback after it.
+		// Not append(replaced, old): replaced is a part of streams, and
+		// append would write old over the playback after it.
 		for _, o := range replaced {
 			if o.converting() {
 				busy--
@@ -402,19 +457,26 @@ func (t *Tickets) Begin(s *Stream, d *delivery.Started, media []byte, now time.T
 	return taken, nil
 }
 
+// live says whether a playback is within its maximum age: a download's
+// is its 24 hours (MSFP Media playing 6), any other's MaxAge.
 func (t *Tickets) live(s *Stream, now time.Time) bool {
+	if s.Download() {
+		return now.Sub(s.started) < wire.DownloadLife
+	}
 	return now.Sub(s.started) < t.MaxAge
 }
 
 // expired says whether a playback is over by time though not yet removed:
 // past its maximum age, or, for this server's own, idle past the idle
-// limit (rule 45). The janitor removes it (Idle); until then it is
-// refused as ended. The registry's lock is held.
+// limit or paused past the pause limit (rule 45), never a download (MSFP
+// Media playing 6: read, stop reading and read again within its 24
+// hours). The janitor removes it (Idle); until then it is refused as
+// ended. The registry's lock is held.
 func (t *Tickets) expired(s *Stream, now time.Time) bool {
 	if !t.live(s, now) {
 		return true
 	}
-	if strings.HasPrefix(s.SessionID, PeerPrefix) {
+	if strings.HasPrefix(s.SessionID, PeerPrefix) || s.Download() {
 		return false
 	}
 	return (t.IdleLimit > 0 && now.Sub(s.lastSeen) > t.IdleLimit) || t.pausedTooLong(s, now)
@@ -427,13 +489,15 @@ func (t *Tickets) pausedTooLong(s *Stream, now time.Time) bool {
 }
 
 // ByTicket finds a live stream by its ticket, for the session and profile
-// that started it only (rule 45). Only such a request counts as activity:
-// a ticket used anywhere else keeps nothing alive (rule 50).
+// that started it only (rule 45); a download's, for its session whatever
+// profile it is on, or none (profileID ""): a download is tied to its
+// profile, not to the session's current one. Only such a request counts
+// as activity: a ticket used anywhere else keeps nothing alive (rule 50).
 func (t *Tickets) ByTicket(ticket, sessionID, profileID string, now time.Time) (*Stream, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s, ok := t.byTicket[ticketHash(ticket)]
-	if !ok || t.expired(s, now) || s.SessionID != sessionID || s.ProfileID != profileID {
+	if !ok || t.expired(s, now) || s.SessionID != sessionID || (s.ProfileID != profileID && !s.ownDownload()) {
 		return nil, false
 	}
 	s.lastSeen = now
@@ -689,6 +753,9 @@ func (t *Tickets) remove(s *Stream, reason, by string, now time.Time) bool {
 	// (Continue).
 	if h := ticketHash(s.Ticket); t.byTicket[h] == s {
 		delete(t.byTicket, h)
+		if reason == EndedByAdmin && s.ownDownload() {
+			t.endedTickets[h] = endedTicket{session: s.SessionID, at: now}
+		}
 	}
 	close(s.over)
 	// What it was taking the place of, if it never began, counts as
@@ -708,7 +775,23 @@ func (t *Tickets) remove(s *Stream, reason, by string, now time.Time) bool {
 			delete(t.ended, k)
 		}
 	}
+	for k, e := range t.endedTickets {
+		if now.Sub(e.at) >= endedFor {
+			delete(t.endedTickets, k)
+		}
+	}
 	return true
+}
+
+// EndedByOperator says whether ticket is a download's of the session's
+// that an operator ended (EndedByAdmin), within endedFor: its app is
+// told, so it doesn't make a new play of the copy (which would count
+// another download and undo the operator's stop).
+func (t *Tickets) EndedByOperator(ticket, sessionID string, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e, ok := t.endedTickets[ticketHash(ticket)]
+	return ok && e.session == sessionID && now.Sub(e.at) < endedFor
 }
 
 // Where lists the playbacks match keeps.
@@ -753,6 +836,9 @@ type Live struct {
 	Started    time.Time
 	PositionMs int64
 	Paused     bool
+	// Download: a download under way (MSFP Media playing 6), this
+	// server's own accounts' or a paired server's.
+	Download bool
 }
 
 // Live lists the live playbacks, oldest first.
@@ -763,7 +849,7 @@ func (t *Tickets) Live(now time.Time) []Live {
 	for _, s := range t.byID {
 		if t.live(s, now) {
 			out = append(out, Live{Stream: s, Title: s.title, Method: t.method(s), Transcodes: s.converting(), Started: s.started,
-				PositionMs: s.positionTicks / 10_000, Paused: s.paused})
+				PositionMs: s.positionTicks / 10_000, Paused: s.paused, Download: s.Download()})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Started.Before(out[j].Started) })
@@ -843,8 +929,9 @@ func (t *Tickets) Latest(sessionID, profileID string, now time.Time) (*Stream, b
 	defer t.mu.Unlock()
 	var best *Stream
 	for _, s := range t.byID {
-		// One still starting, or not yet answered, has nothing to restore.
-		if s.SessionID == sessionID && s.ProfileID == profileID && !t.expired(s, now) && !s.starting && s.View != nil &&
+		// One still starting, or not yet answered, has nothing to restore;
+		// a download, nothing to play.
+		if s.SessionID == sessionID && !s.Download() && s.ProfileID == profileID && !t.expired(s, now) && !s.starting && s.View != nil &&
 			(best == nil || s.started.After(best.started)) {
 			best = s
 		}
@@ -854,7 +941,7 @@ func (t *Tickets) Latest(sessionID, profileID string, now time.Time) (*Stream, b
 
 // Idle lists this server's own playbacks with no activity for longer than
 // idle, those paused past the pause limit, and those past their maximum
-// age. A paired server's viewer's are
+// age; a download only past its 24 hours. A paired server's viewer's are
 // never listed: the MSFP engine ends them as MSFP says (MSFP playback
 // section 6.3: a download never idles, a scan has a life of its own), and
 // stops them here (PeerHost.Stop).
@@ -866,7 +953,7 @@ func (t *Tickets) Idle(now time.Time, idle time.Duration) []*Stream {
 		if strings.HasPrefix(s.SessionID, PeerPrefix) {
 			continue
 		}
-		if now.Sub(s.lastSeen) > idle || t.pausedTooLong(s, now) || !t.live(s, now) {
+		if !t.live(s, now) || !s.Download() && (now.Sub(s.lastSeen) > idle || t.pausedTooLong(s, now)) {
 			out = append(out, s)
 		}
 	}

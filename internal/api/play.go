@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,19 @@ import (
 // its player continues (continues: its ticket, a renewal) is served under
 // that ticket when Tickets.Continue allows it, so the player loads on
 // from what it has buffered, at the same address.
+//
+// A play with purpose download (MSFP Media playing 6) is a download for
+// the app to keep, the file or a conversion to a size, of this server's
+// own copy or of a paired server's (asked of it, peerdownload.go): within
+// the account's template's downloads (at once, a day),
+// never its streams; a conversion still takes a transcode. Its ticket
+// lives 24 hours without the idle limit, in its session for whatever
+// profile (rule 45); its reads are paced at the template's speed cap. Its
+// playback is kept 30 days (store.DownloadPlay), for the late reports of
+// what the profile watches offline (downloads.go).
+// A download may name the profile of the session's account it is for
+// (profileId, downloadCaller): an app's queue, a second profile's copy
+// and the 30-day renewal go on whoever holds the copy.
 
 // maxPlayBody bounds a play request's body.
 const maxPlayBody = 16 << 10
@@ -44,9 +58,9 @@ var olderPlay = []string{"capabilities", "itemId", "audioLanguage", "subtitleTra
 // playMembers are the members of the play request this server's players
 // send: MSFP's (Overfin's titleId standing for its title) and Overfin's
 // own. Any other is refused.
-var playMembers = map[string]bool{"titleId": true, "versionId": true, "audioTrack": true, "delivery": true,
+var playMembers = map[string]bool{"titleId": true, "purpose": true, "versionId": true, "audioTrack": true, "delivery": true,
 	"mediaType": true, "transcode": true, "audioRenditions": true, "startPositionMs": true, "maxBitrateKbps": true,
-	"replaces": true, "continues": true, "device": true, "reason": true}
+	"replaces": true, "continues": true, "device": true, "reason": true, "profileId": true}
 
 // playJSON is the answer to a play: MSFP's playback object as it is, and
 // Overfin's wrapper: what plays, and the episode after it.
@@ -91,6 +105,9 @@ type playAsk struct {
 	// continues is the ticket of the stream the player continues (a
 	// renewal: the server back, the playback expired), "" for none.
 	continues string
+	// profileID is the profile of the session's account a download is
+	// for (downloadCaller), "" for the session's own.
+	profileID string
 }
 
 // readPlay reads a play request's members: Overfin's, then MSFP's as
@@ -113,6 +130,8 @@ func readPlay(members map[string]json.RawMessage) (playAsk, bool) {
 			dst = &a.reason
 		case "continues":
 			dst = &a.continues
+		case "profileId":
+			dst = &a.profileID
 		default:
 			msfpMembers[name] = raw
 			continue
@@ -123,7 +142,8 @@ func readPlay(members map[string]json.RawMessage) (playAsk, bool) {
 		}
 		*dst = *v
 	}
-	if a.titleID == "" || (a.device != "" && !deviceRe.MatchString(a.device)) || (a.reason != "" && !playback.KnownReason(a.reason)) {
+	if a.titleID == "" || (a.device != "" && !deviceRe.MatchString(a.device)) || (a.reason != "" && !playback.KnownReason(a.reason)) ||
+		members["profileId"] != nil && !wire.ID(a.profileID) {
 		return a, false
 	}
 	// MSFP's title stands for Overfin's titleId, checked apart.
@@ -132,8 +152,11 @@ func readPlay(members map[string]json.RawMessage) (playAsk, bool) {
 	if err != nil {
 		return a, false
 	}
-	req, err := wire.ReadPlay(body, func(string) bool { return true })
-	if err != nil || !req.TrackIDsOK() {
+	// A play or a download; a scan is paired servers' only.
+	reader := wire.PlayReader{Playable: func(string) bool { return true }, Purposes: []string{wire.PurposePlay, wire.PurposeDownload}}
+	req, err := reader.Read(body)
+	download := req.Purpose == wire.PurposeDownload
+	if err != nil || !req.TrackIDsOK() || download && a.continues != "" || !download && a.profileID != "" {
 		return a, false
 	}
 	req.Title = ""
@@ -154,12 +177,28 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 		return
 	}
 	l := pb.Library
-	caller := l.Sessions.Current(w, r)
+	var caller *Caller
+	if ask.profileID != "" {
+		caller = pb.downloadCaller(w, r, ask.profileID)
+	} else {
+		caller = l.Sessions.Current(w, r)
+	}
 	if caller == nil {
 		return
 	}
 	p := caller.Profile
 	ctx := r.Context()
+	download := ask.req.Purpose == wire.PurposeDownload
+	if download {
+		// No downloads on its template (the default): refused before
+		// anything else (MSFP Media playing 2.2, step 2). A download is
+		// served from its beginning (section 6).
+		if caller.Account.Template.MaxDownloads == 0 {
+			problem.Send(w, problem.StreamLimitReached, "")
+			return
+		}
+		ask.req.StartPositionMs = 0
+	}
 	if !playable(ref) {
 		problem.Send(w, problem.NotFound, "")
 		return
@@ -179,13 +218,22 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	i := slices.IndexFunc(copies, func(c store.IndexedCopy) bool { return c.CopyID == ask.req.VersionID })
 	if len(copies) == 0 || ask.req.VersionID != "" && i < 0 {
 		// A paired server's copy, or none.
+		if download {
+			pb.downloadPeerCopy(w, r, caller, t, ask)
+			return
+		}
 		pb.playPeerCopy(w, r, caller, t, ask)
 		return
 	}
 	if i < 0 {
 		i = 0
 	}
-	old := pb.replaced(caller, ask.req.Replaces)
+	// A download replaces nothing: it never ends a playback to watch, nor
+	// (named for another profile, downloadCaller) that profile's.
+	var old *playback.Stream
+	if !download {
+		old = pb.replaced(caller, ask.req.Replaces)
+	}
 	c := copies[i]
 	titles, err := l.titlesOfItems(ctx, p, []string{c.ItemID})
 	if err != nil {
@@ -205,10 +253,24 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	kbps := ask.req.BitrateCap(pb.MaxBitrateKbps, 0)
 	a := deliveryArgs{lim: lim, device: device, accountID: p.AccountID, profileID: p.ID, sessionID: caller.Session.ID,
 		reason: ask.reason, replaces: old}
-	// Seek-bar previews (a bonus), under the playback's
-	// ticket; the final credits, for when it's watched.
-	a.trickplay, a.previews = pb.previewsOf(ctx, c)
+	// Seek-bar previews (a bonus), under the playback's ticket, not for a
+	// download (none are kept with it); the final credits, for when it's
+	// watched.
+	if !download {
+		a.trickplay, a.previews = pb.previewsOf(ctx, c)
+	}
 	a.creditsMs = pb.credits(ctx, c)
+	if download {
+		tmpl := caller.Account.Template
+		a.lim.MaxDownloads = tmpl.MaxDownloads
+		a.download = &downloadArgs{perDay: tmpl.DownloadsPerDay, kbps: cmp.Or(tmpl.DownloadKbps, playback.DefaultDownloadKbps)}
+		keys, err := l.Provisioner.Store.TitleKeys(ctx, []string{c.ItemID})
+		if err != nil {
+			l.storeError(w, err)
+			return
+		}
+		a.download.title = keys[c.ItemID]
+	}
 	s, ok := pb.openDelivery(w, r, c, delivery.Request{Play: ask.req, CapKbps: kbps, Own: true}, a)
 	if !ok {
 		return
@@ -251,6 +313,55 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	writeOK(w, out)
+}
+
+// downloadCaller is the caller of a download for profile id of the
+// session's account (profileId), not the session's own: an app's queue,
+// a second profile's copy and the 30-day renewal go on whoever holds the
+// copy, whatever profile the app's session is on, or none. The download
+// is then that profile's in everything: what it may see (rules 41, 42),
+// its records, its title's language; the template's downloads are the
+// account's. What switching to it would ask is not skipped: a kids
+// profile, or a session in kids mode, names only its own profile (rule
+// 31; another of the account answers kids-mode); a profile with a PIN
+// other than the session's own answers pin-required (rule 32): both for
+// the app to try again once that profile is on. A profile not of the
+// account is not found. nil once answered.
+func (pb Playback) downloadCaller(w http.ResponseWriter, r *http.Request, id string) *Caller {
+	l := pb.Library
+	c := l.Sessions.CurrentAccount(w, r)
+	if c == nil {
+		return nil
+	}
+	ctx := r.Context()
+	if c.Profile == nil || c.Profile.ID != id {
+		var pr *store.Profile
+		if id == c.Owner.ID {
+			pr = c.Owner
+		} else {
+			var err error
+			pr, err = l.Provisioner.Store.Profile(ctx, c.Account.ID, id)
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				problem.Send(w, problem.NotFound, "")
+				return nil
+			case err != nil:
+				l.storeError(w, err)
+				return nil
+			}
+		}
+		if c.Session.LoginKids || c.Profile != nil && c.Profile.Kind == "kids" {
+			problem.Send(w, problem.KidsMode, "")
+			return nil
+		}
+		if pr.HasPIN {
+			problem.Send(w, problem.PINRequired, "")
+			return nil
+		}
+		c.Profile = pr
+	}
+	c.Profile.TextLanguage, _ = l.Sessions.Store.LanguageOf(ctx, c.Account)
+	return c
 }
 
 // playPeerCopy plays a paired server's copy of t: the one the request
@@ -301,15 +412,16 @@ func (pb Playback) playPeerCopy(w http.ResponseWriter, r *http.Request, caller *
 }
 
 // replaced is the caller's live playback a play's replaces names (MSFP
-// Media playing 2.3): its profile's, this server's own players'; nil for
-// none, and for an ID that names no such playback (ignored, as if
-// absent: nothing is told of others' playbacks).
+// Media playing 2.3): its profile's, this server's own players', never a
+// download; nil for none, and for an ID that names no such playback
+// (ignored, as if absent: nothing is told of others' playbacks).
 func (pb Playback) replaced(caller *Caller, id string) *playback.Stream {
 	if id == "" || !playIDRe.MatchString(id) {
 		return nil
 	}
 	s, ended, ok := pb.Tickets.ByID(id, caller.Profile.ID, time.Now())
-	if !ok || ended != nil || s.AccountID != caller.Profile.AccountID {
+	if !ok || ended != nil || s.AccountID != caller.Profile.AccountID || s.Download() {
+		// A download is never replaced (rule 49): named, it's ignored.
 		return nil
 	}
 	return s

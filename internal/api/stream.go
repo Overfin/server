@@ -164,16 +164,34 @@ func (s Stream) find(w http.ResponseWriter, r *http.Request) (*playback.Stream, 
 		return nil, nil
 	}
 	l := s.Playback.Library
-	c := l.Sessions.Current(w, r)
+	c := l.Sessions.CurrentAccount(w, r)
 	if c == nil {
 		return nil, nil
 	}
-	p := c.Profile
+	profileID := ""
+	if c.Profile != nil {
+		profileID = c.Profile.ID
+	}
 	// The ticket works only in the session that started the playback
 	// (rule 45): a copied stream URL is useless anywhere else, and doesn't
-	// keep the playback alive either (rule 50).
-	st, ok := s.Playback.Tickets.ByTicket(ticket, c.Session.ID, p.ID, time.Now())
-	if !ok {
+	// keep the playback alive either (rule 50). A download's works in its
+	// session whatever profile it is on, or none (an app on its profile
+	// picker), but in kids mode for that profile only.
+	now := time.Now()
+	st, ok := s.Playback.Tickets.ByTicket(ticket, c.Session.ID, profileID, now)
+	if ok && c.Session.LoginKids && st.ProfileID != profileID {
+		ok = false
+	}
+	switch {
+	case !ok && s.Playback.Tickets.EndedByOperator(ticket, c.Session.ID, now):
+		// A download an operator stopped: refused as any ended ticket,
+		// saying so, for the app not to make a new play of it.
+		problem.Send(w, problem.TicketRefused, playback.EndedByAdmin)
+		return nil, nil
+	case !ok && c.Profile == nil:
+		problem.Send(w, problem.ProfileRequired, "")
+		return nil, nil
+	case !ok:
 		// A 404 as any other; its type names it (MSFP Media base 4).
 		problem.Send(w, problem.TicketRefused, "")
 		return nil, nil
@@ -521,11 +539,25 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 	// straight is often one long download, with no progress between.
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	sw := &startedWriter{ResponseWriter: s.Playback.keepInUse(ctx, cancel, st, w)}
+	// A download's reads are paced at its template's speed cap here too
+	// (the paired server paces them at its pairing's).
+	sw := &startedWriter{ResponseWriter: paced(ctx, st, s.Playback.keepInUse(ctx, cancel, st, w))}
 	id := st.Remote.ID()
 	err := eng.Fetch(ctx, id, path, r.Header.Get("Range"), msfp.NewHTTPSink(ctx, sw))
-	if err != nil && !sw.started && ctx.Err() == nil && path.Kind == msfp.MediaFile && path.Entry == 0 &&
-		!errors.Is(err, msfp.ErrRangeNotSatisfiable) && !errors.Is(err, msfp.ErrServerBusy) {
+	cut := err != nil && !sw.started && ctx.Err() == nil && path.Kind == msfp.MediaFile && path.Entry == 0 &&
+		!errors.Is(err, msfp.ErrRangeNotSatisfiable) && !errors.Is(err, msfp.ErrServerBusy)
+	if cut && st.Download() {
+		// A download's playback there never ends by itself before this
+		// one does (no idle limit; its 24 hours began with this one's):
+		// one that ended there was ended by that server (its operator
+		// stopped it, its limits or the pairing changed), and isn't
+		// restarted, which would count another download there and undo
+		// the stop (MSFP Media playing 2.7 and 6). Unless the server
+		// can't be reached now: then it's busy, and read again later.
+		s.downloadCut(ctx, w, st)
+		return
+	}
+	if cut {
 		// A file's read cut there (its playback ended: a long pause, the
 		// paired server restarted): read on under a new playback of the
 		// same copy, same etag only (msfp.Engine.Restart). Another read
@@ -537,6 +569,12 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 			kept := st.Remote.Restarted(id, again)
 			if kept {
 				s.Playback.Logger.Info("a paired server's file read on under a new playback", "playback", st.ID)
+				if st.Download() {
+					// Its late reports go to the new one there.
+					if err := s.Playback.Library.Provisioner.Store.SetDownloadRemote(context.WithoutCancel(ctx), st.ID, again.ID); err != nil {
+						s.Playback.Logger.Warn("could not note a download's new playback on its paired server", "playback", st.ID, "err", err)
+					}
+				}
 			}
 			select {
 			case <-st.Over():
@@ -575,6 +613,32 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 	default:
 		problem.Send(w, problem.NotFound, "")
 	}
+}
+
+// downloadCut answers a download's file read that failed on its paired
+// server before anything came: that server, reached now, ended the
+// playback there, and this one ends as an operator's stop does here (the
+// app is told, and makes no new play); out of reach, a busy server's
+// answer, the playback kept.
+func (s Stream) downloadCut(ctx context.Context, w http.ResponseWriter, st *playback.Stream) {
+	eng := s.Playback.engine()
+	check, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if _, err := eng.Check(check, st.Remote.PeerID); err != nil {
+		if ctx.Err() == nil {
+			s.Playback.Logger.Info("a download's paired server couldn't be reached: its read is answered busy", "playback", st.ID)
+		}
+		p := problem.New(problem.ServerBusy, "peer")
+		p.RetryAfter = 10
+		problem.Write(w, p)
+		return
+	}
+	s.Playback.Logger.Info("a download's paired server ended its playback there: it ends here too, not restarted", "playback", st.ID)
+	// Its stop goes there too, as for any: a second stop of one ended
+	// changes nothing, and one that still holds the copy there (its file
+	// unread) is ended.
+	s.Playback.end(st, playback.EndedByAdmin, "")
+	problem.Send(w, problem.TicketRefused, playback.EndedByAdmin)
 }
 
 // startedWriter notes whether an answer began.

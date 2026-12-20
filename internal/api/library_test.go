@@ -193,7 +193,7 @@ func newServerWith(t *testing.T, o options) (*httptest.Server, *fakeState) {
 	if streams == 0 {
 		streams = 100
 	}
-	tmpl, err := st.CreateTemplate(context.Background(), "Test", streams, 3, false, nil)
+	tmpl, err := st.CreateTemplate(context.Background(), store.Template{Name: "Test", MaxStreams: streams, MaxProfiles: 3})
 	if err != nil {
 		t.Fatal(err)
 	}

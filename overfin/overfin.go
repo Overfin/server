@@ -649,6 +649,18 @@ func run(logger *slog.Logger) error {
 				return db.SetKeyframes(ctx, fingerprint, times, time.Now())
 			},
 			Logger: logger}
+		// An ffmpeg without an encoder Overfin asks for (libfdk_aac, say)
+		// fails every run asking it: said once at the start.
+		go func() {
+			missing, err := delivery.MissingEncoders(ctx, ffmpegPath())
+			switch {
+			case err != nil:
+				logger.Warn("ffmpeg's encoders couldn't be checked", "err", err)
+			case len(missing) > 0:
+				logger.Warn("ffmpeg lacks encoders Overfin converts with: conversions asking them fail",
+					"missing", strings.Join(missing, ","))
+			}
+		}()
 		sh.delivery = &delivery.Executor{
 			Maker:     sh.maker,
 			Path:      versionPath,
@@ -1064,6 +1076,11 @@ func purgeExpired(ctx context.Context, db *store.Store, logger *slog.Logger) {
 		// before gets the whole list.
 		if err := db.TrimTitleChanges(ctx, time.Now().Add(-30*24*time.Hour)); err != nil && ctx.Err() == nil {
 			logger.Error("trimming the catalog's changes failed", "err", err)
+		}
+		// Downloads' playbacks past their 30 days of late reports (MSFP
+		// Media playing 6).
+		if err := db.TrimDownloadPlays(ctx, time.Now().Add(-wire.LateReports)); err != nil && ctx.Err() == nil {
+			logger.Error("purging downloads past their late reports failed", "err", err)
 		}
 		// Arrived wishes past a year weigh nothing; frames of episodes gone
 		// from the libraries serve nothing.

@@ -59,37 +59,12 @@ func (pb Playback) record(ctx context.Context, s *playback.Stream, positionMs in
 	st := pb.Library.Provisioner.Store
 	var err error
 	if s.Remote != nil {
-		// A paired server's copy: the title, without a copy here.
-		err = st.RecordPlay(ctx, s.ProfileID, s.Remote.Key, "", positionMs, finished, time.Now())
-		// A copy holding several episodes, as that server said (MSFP
-		// video, section 4.2: with): watched to the end, all of them are.
-		if err == nil && finished {
-			var with []string
-			if with, err = st.PeerWith(ctx, s.Remote.PeerID, s.Remote.Key); err == nil {
-				for _, key := range with {
-					if err = st.RecordPlay(ctx, s.ProfileID, key, "", 0, true, time.Now()); err != nil {
-						break
-					}
-				}
-			}
-		}
+		err = pb.recordPeer(ctx, s.ProfileID, s.Remote.PeerID, s.Remote.Key, positionMs, finished, time.Now())
 	} else {
 		var keys map[string]string
 		keys, err = st.TitleKeys(ctx, []string{s.ItemID})
 		if err == nil {
-			err = st.RecordPlay(ctx, s.ProfileID, keys[s.ItemID], s.ItemID, positionMs, finished, time.Now())
-		}
-		// A file holding several episodes: watched to the end, all of
-		// them are (where it stopped stays on its first).
-		if err == nil && finished {
-			var more []string
-			if more, err = st.RangeKeys(ctx, s.ItemID); err == nil {
-				for _, key := range more {
-					if err = st.RecordPlay(ctx, s.ProfileID, key, "", 0, true, time.Now()); err != nil {
-						break
-					}
-				}
-			}
+			err = pb.recordItem(ctx, s.ProfileID, keys[s.ItemID], s.ItemID, positionMs, finished, time.Now())
 		}
 	}
 	if err != nil {
@@ -97,16 +72,60 @@ func (pb Playback) record(ctx context.Context, s *playback.Stream, positionMs in
 	}
 }
 
-// watchedMs is where a playback's title counts as watched: from the copy's
-// final credits when they're known (MSFP: its last outro), else past
-// watchedFrom of its length; false without a length.
-func watchedMs(s *playback.Stream) (int64, bool) {
-	duration := s.DurationMs()
+// recordPeer records where a profile is in a title played from a paired
+// server's copy, at a time: the title, without a copy here. A copy
+// holding several episodes, as that server said (MSFP video, section 4.2:
+// with): watched to the end, all of them are.
+func (pb Playback) recordPeer(ctx context.Context, profileID, peer, title string, positionMs int64, finished bool, at time.Time) error {
+	st := pb.Library.Provisioner.Store
+	if err := st.RecordPlay(ctx, profileID, title, "", positionMs, finished, at); err != nil || !finished {
+		return err
+	}
+	with, err := st.PeerWith(ctx, peer, title)
+	if err != nil {
+		return err
+	}
+	for _, key := range with {
+		if err := st.RecordPlay(ctx, profileID, key, "", 0, true, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// recordItem records where a profile is in the title of one of this
+// server's items, at a time (store.RecordPlay). A file holding several
+// episodes, watched to the end: all of them are (where it stopped stays
+// on its first).
+func (pb Playback) recordItem(ctx context.Context, profileID, title, itemID string, positionMs int64, finished bool, at time.Time) error {
+	st := pb.Library.Provisioner.Store
+	if err := st.RecordPlay(ctx, profileID, title, itemID, positionMs, finished, at); err != nil || !finished {
+		return err
+	}
+	more, err := st.RangeKeys(ctx, itemID)
+	if err != nil {
+		return err
+	}
+	for _, key := range more {
+		if err := st.RecordPlay(ctx, profileID, key, "", 0, true, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// watchedMs is where a playback's title counts as watched (watchedMark).
+func watchedMs(s *playback.Stream) (int64, bool) { return watchedMark(s.DurationMs(), s.CreditsMs) }
+
+// watchedMark is where a copy of a length counts as watched: from its
+// final credits when they're known (MSFP: its last outro, creditsMs),
+// else past watchedFrom of its length; false without a length.
+func watchedMark(duration, creditsMs int64) (int64, bool) {
 	if duration <= 0 {
 		return 0, false
 	}
 	watched := int64(float64(duration) * watchedFrom)
-	if c := s.CreditsMs; c > 0 && c < duration {
+	if c := creditsMs; c > 0 && c < duration {
 		watched = c
 	}
 	return watched, true

@@ -76,6 +76,11 @@ type exportLimitsJSON struct {
 	MaxProfiles int    `json:"maxProfiles"`
 	// Categories, when present, are the only ones its profiles see.
 	Categories []string `json:"categories,omitempty"`
+	// Downloads at once (0: none), a day (0: no daily cap), and each
+	// one's speed cap in kbit/s (0: the default, 10,000).
+	MaxDownloads    int `json:"maxDownloads"`
+	DownloadsPerDay int `json:"downloadsPerDay"`
+	DownloadKbps    int `json:"downloadKbps"`
 }
 
 type exportProfileJSON struct {
@@ -121,6 +126,26 @@ type exportProfileJSON struct {
 	// Modules holds what each switched-on module keeps about the profile,
 	// by module name (the watchlist, say).
 	Modules map[string]any `json:"modules,omitempty"`
+	// Downloads are its downloads' playbacks, kept 30 days after each
+	// play for what it watches offline (latest first).
+	Downloads []exportDownloadJSON `json:"downloads,omitempty"`
+}
+
+// exportDownloadJSON is a download's playback as kept: the title, the
+// copy (its item here, or the paired server it came from; its version ID
+// and etag), how it was served (direct: the file; transcode: a
+// conversion), when it was played, and the latest report kept for it.
+type exportDownloadJSON struct {
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	Item         string `json:"item,omitempty"`
+	PairedServer string `json:"pairedServer,omitempty"`
+	VersionID    string `json:"versionId"`
+	ETag         string `json:"etag"`
+	Method       string `json:"method"`
+	PlayedAt     string `json:"playedAt"`
+	LastReportAt string `json:"lastReportAt,omitempty"`
+	FinishedAt   string `json:"finishedAt,omitempty"`
 }
 
 type exportTracksJSON struct {
@@ -192,7 +217,8 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 		out.Account = &exportAccountJSON{ID: acct.ID, CreatedAt: acct.Created.Format(time.RFC3339),
 			Language: acct.Language, Label: acct.Label,
 			Limits: exportLimitsJSON{Template: acct.Template.Name, MaxStreams: acct.Template.MaxStreams, MaxProfiles: acct.Template.MaxProfiles,
-				Categories: acct.Template.Categories}}
+				Categories: acct.Template.Categories, MaxDownloads: acct.Template.MaxDownloads,
+				DownloadsPerDay: acct.Template.DownloadsPerDay, DownloadKbps: acct.Template.DownloadKbps}}
 		if !acct.Expires.IsZero() {
 			out.Account.ExpiresAt = acct.Expires.UTC().Format(time.RFC3339)
 		}
@@ -295,6 +321,34 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 			problem.Send(w, problem.Internal, "")
 			return
 		}
+		downloaded, err := a.Sessions.Store.DownloadPlays(ctx, p.ID)
+		if err != nil {
+			a.Logger.Error("reading a profile's downloads for an export failed", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
+		var downloads []exportDownloadJSON
+		for _, d := range downloaded {
+			dj := exportDownloadJSON{ID: d.ID, Title: d.Title, VersionID: d.CopyID, ETag: d.ETag,
+				Method: d.Method, PlayedAt: d.PlayedAt.Format(time.RFC3339)}
+			if d.ItemID != "" {
+				dj.Item = "item_" + d.ItemID
+			}
+			if d.Peer != "" {
+				// Its name, as paired now; a pairing since ended, as such.
+				dj.PairedServer = "Paired server"
+				if name, err := a.Sessions.Store.PeerName(ctx, d.Peer); err == nil && name != "" {
+					dj.PairedServer = name
+				}
+			}
+			if !d.LastAt.IsZero() {
+				dj.LastReportAt = d.LastAt.Format(time.RFC3339)
+			}
+			if !d.FinishedAt.IsZero() {
+				dj.FinishedAt = d.FinishedAt.Format(time.RFC3339)
+			}
+			downloads = append(downloads, dj)
+		}
 		trackChoices := map[string]exportTracksJSON{}
 		for k, t := range chosen {
 			trackChoices[k] = exportTracksJSON{Audio: t.Audio, Subtitles: t.Subtitles}
@@ -309,7 +363,7 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 			MaxAge: p.MaxAge, Categories: p.Categories, Libraries: p.Libraries, BlockedTags: p.BlockedTags,
 			KidsTitles: p.KidsTitles, HasPIN: p.HasPIN, CreatedAt: p.Created.Format(time.RFC3339),
 			Titles: titles, Modules: mods, OutOfContinue: hidden, NotInterested: notInterested,
-			Wishlist: wishlist, WishesOff: wishesOff, WishesArrived: arrived,
+			Wishlist: wishlist, WishesOff: wishesOff, WishesArrived: arrived, Downloads: downloads,
 		})
 	}
 	sessions, err := a.Sessions.Store.Sessions(ctx, c.Account.ID)

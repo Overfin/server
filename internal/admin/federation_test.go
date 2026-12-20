@@ -13,6 +13,7 @@ import (
 
 	"github.com/msfp-io/msfp-go"
 	"github.com/msfp-io/msfp-go/wire"
+	"github.com/overfin/server/internal/playback"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -221,7 +222,7 @@ func TestSharingPanel(t *testing.T) {
 	if rec := a.do("PUT", "/admin/api/federation/peers/"+bOnA.ID+"/sharing", `{"offer":["films"],"want":[],"limits":{"streams":4,"transcodes":2,"downloads":1}}`, nil); rec.Code != 204 {
 		t.Fatalf("A's downloads with no speed: %d %s", rec.Code, rec.Body)
 	}
-	if v, _ := fa.Peer(ctx, bOnA.ID); v.Limits.Downloads != 1 || v.Limits.DownloadKbps != defaultDownloadKbps {
+	if v, _ := fa.Peer(ctx, bOnA.ID); v.Limits.Downloads != 1 || v.Limits.DownloadKbps != playback.DefaultDownloadKbps {
 		t.Fatalf("downloads with no speed: %+v", v.Limits)
 	}
 	if rec := a.do("PUT", "/admin/api/federation/peers/"+bOnA.ID+"/sharing", `{"offer":["films"],"want":[],"limits":{"streams":4,"transcodes":2,"bitrateKbps":0,"downloads":-1}}`, nil); rec.Code != 400 {

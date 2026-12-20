@@ -149,6 +149,12 @@ type meLimitsJSON struct {
 	// when it's off).
 	ReservedStreams bool `json:"reservedStreams"`
 	SharedStreams   int  `json:"sharedStreams"`
+	// MaxDownloads is how many downloads (to watch offline in an app) the
+	// account may make at once, apart from its streams: 0, none;
+	// DownloadsPerDay, how many in any 24 hours (0: no daily cap besides
+	// that).
+	MaxDownloads    int `json:"maxDownloads"`
+	DownloadsPerDay int `json:"downloadsPerDay"`
 }
 
 func (a Account) me(w http.ResponseWriter, r *http.Request) {
@@ -298,7 +304,8 @@ func (s *Sessions) me(r *http.Request, acct *store.Account, prof *store.Profile)
 	}
 	out := meJSON{AccountID: acct.ID, Language: def, Languages: []lang.Choice{}, Offers: s.Offers, Demo: s.Demo,
 		Limits: meLimitsJSON{MaxProfiles: acct.Template.ProfileLimit(), MaxStreams: acct.Template.MaxStreams,
-			ReservedStreams: acct.Template.ReserveStreams, SharedStreams: acct.Template.MaxStreams}}
+			ReservedStreams: acct.Template.ReserveStreams, SharedStreams: acct.Template.MaxStreams,
+			MaxDownloads: acct.Template.MaxDownloads, DownloadsPerDay: acct.Template.DownloadsPerDay}}
 	if acct.Template.ReserveStreams {
 		profiles, err := s.Store.Profiles(ctx, acct.ID)
 		if err != nil {

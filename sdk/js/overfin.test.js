@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   Overfin, OverfinError, Player, deviceEnv, chooseDelivery, audioMenu, subtitleMenu, forcedFor, subtitlesFor,
   copyLabel, audioLabel, subtitleLabel, playRequest, streamUrls, previewSheets, dolbyVisionCodecs,
-  parseVTT, assToVTT, placeCue, nativeControls,
+  parseVTT, assToVTT, placeCue, nativeControls, DownloadsBridge, DownloadsError, appDownloads, PictureSubtitles,
 } from './overfin.js';
 
 // fakeServer answers fetch() from a table of handlers, and records calls.
@@ -2162,4 +2162,200 @@ test('a second pick before the first answered still stops and pauses what it rep
   assert.equal(video.pauses, 1, 'video not paused after the failed restart');
   assert.ok(stops.includes('P0'), 'P0 not stopped after the failed restart');
   clearInterval(p.timer);
+});
+
+// ---- The app's downloads --------------------------------------------------------
+
+// fakeApp is Overfin's app's downloads bridge: it answers each call from a
+// table (method → args → result, or { error }), and records them.
+function fakeApp(answers) {
+  const calls = [];
+  const port = {
+    post(message) {
+      const { id, method, args } = JSON.parse(message);
+      calls.push({ method, args });
+      const answer = answers[method];
+      if (!answer) return; // not taken: no answer
+      const out = answer(args);
+      queueMicrotask(() => globalThis.__overfinDownloads(out.error ? { id, ...out } : { id, result: out }));
+    },
+  };
+  return { port, calls };
+}
+
+test('the downloads bridge: calls by id, answers and refusals, events, and none for a call not taken', async () => {
+  const { port, calls } = fakeApp({
+    info: () => ({ version: 1, wifiOnly: true, freeBytes: 1000 }),
+    held: () => ({ titles: { title_movie_tmdb_1: { state: 'downloaded', percent: 100, bytes: 5, totalBytes: 5, peer: false } } }),
+    download: () => ({ error: 'no-space', needBytes: 2000, freeBytes: 1000 }),
+  });
+  const bridge = new DownloadsBridge(port, { waitMs: 30 });
+  assert.deepEqual(await bridge.info(), { version: 1, wifiOnly: true, freeBytes: 1000 });
+  assert.equal((await bridge.held('p1', ['title_movie_tmdb_1'])).title_movie_tmdb_1.state, 'downloaded');
+  assert.deepEqual(calls[1], { method: 'held', args: { profileId: 'p1', titleIds: ['title_movie_tmdb_1'] } });
+  await assert.rejects(bridge.download('p1', { titleId: 't', versionId: 'v', delivery: 'file', subtitles: [] }), (err) => {
+    assert.ok(err instanceof DownloadsError);
+    assert.equal(err.type, 'no-space');
+    assert.equal(err.details.needBytes, 2000);
+    return true;
+  });
+  // The app answers another page's call with nothing: it fails after a while.
+  await assert.rejects(bridge.open('p1'), (err) => err.type === 'unanswered');
+  const events = [];
+  const stop = bridge.onEvent((e) => events.push(e));
+  globalThis.__overfinDownloads({ event: 'changed' });
+  stop();
+  globalThis.__overfinDownloads({ event: 'changed' });
+  assert.deepEqual(events, ['changed']);
+});
+
+test('appDownloads is the app\'s bridge, or null in a browser', () => {
+  delete globalThis.OverfinDownloads;
+  assert.equal(appDownloads(), null);
+  globalThis.OverfinDownloads = { post() {} };
+  const bridge = appDownloads();
+  assert.ok(bridge instanceof DownloadsBridge);
+  assert.equal(appDownloads(), bridge);
+  delete globalThis.OverfinDownloads;
+});
+
+// storedSetup is a downloaded file of a film: two audio tracks, a text and
+// a picture subtitle track kept on the device; the server knows the title.
+function storedSetup({ delivery = 'file', page = {} } = {}) {
+  const film = {
+    id: 'title_movie_tmdb_9', kind: 'movie', name: 'Film', wishes: { subtitles: 'fr' }, userState: { positionMs: 60_000 },
+    copies: [{
+      id: 'v1', etag: 'e1', durationMs: 7_200_000, mediaType: 'video/x-matroska', size: 4e9,
+      video: { codec: 'h264', width: 1920, height: 1080 }, previewLayout: { tileWidth: 1, tileHeight: 1, columns: 1, rows: 1, intervalMs: 1, tileCount: 1 },
+      audioTracks: [{ id: 'a1', codec: 'aac', language: 'en', channels: 2, default: true }, { id: 'a2', codec: 'aac', language: 'fr', channels: 2 }],
+      subtitleTracks: [{ id: 's3', language: 'fr', format: 'subrip' }, { id: 's4', language: 'en', format: 'hdmv_pgs_subtitle', forced: true }],
+      segments: [{ kind: 'intro', startMs: 0, endMs: 30_000 }],
+    }], ...page,
+  };
+  const calls = fakeServer({ [`GET /api/v1/titles/${film.id}`]: () => [200, film] });
+  const held = {
+    source: 'overfin-store://0123456789abcdef0123456789abcdef/file', titleId: film.id, versionId: 'v1', etag: 'e1', delivery,
+    durationMs: 7_100_000, positionMs: 10_000,
+    audioTracks: delivery === 'file' ? film.copies[0].audioTracks : [{ id: 'a2', codec: 'aac', language: 'fr', channels: 2 }],
+    subtitles: [{ id: 's3', form: 'text', parts: 1, track: film.copies[0].subtitleTracks[0] },
+      { id: 's4', form: 'picture', parts: 2, track: film.copies[0].subtitleTracks[1] }],
+  };
+  const app = fakeApp({
+    report: () => ({}),
+    subtitle: () => ({ vtt: 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nBonjour\n\n' }),
+    pictures: () => ({ data: '' }),
+  });
+  const bridge = new DownloadsBridge(app.port, { waitMs: 100 });
+  const added = [];
+  globalThis.document = { createElement: () => ({ dataset: {}, track: { mode: 'disabled', cues: [], addCue(c) { added.push(c); } }, dispatchEvent() {} }) };
+  globalThis.VTTCue = class { constructor(start, end, text) { Object.assign(this, { start, end, text }); } };
+  const video = fakeVideo();
+  const tracks = [];
+  video.append = (el) => tracks.push(el);
+  video.querySelectorAll = () => tracks;
+  return { film, held, bridge, app, calls, video, added };
+}
+
+test('a stored copy plays from the device: no play to the server, its tracks, subtitles from the app, no previews', async () => {
+  const { film, held, bridge, app, calls, video, added } = storedSetup();
+  const player = await new Overfin().play(video, film.id, { stored: { copy: held, downloads: bridge, profileId: 'p1' }, language: 'fr' });
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
+  const pb = player.playback;
+  assert.equal(video.src, held.source);
+  assert.equal(video.startAt, 60); // where the profile left off, as the server says it
+  assert.equal(pb.delivery.stored, true);
+  assert.equal(pb.trickplay, undefined);
+  assert.deepEqual(pb.audioTracks.map((t) => t.id), ['a1', 'a2']);
+  assert.equal(pb.subtitleTrack, 's3');
+  assert.equal(pb.forcedTracks[0].pictures, true);
+  assert.equal(pb.versions.length, 1);
+  assert.equal(player.segmentAt(1000).kind, 'intro');
+  assert.equal(pb.durationMs, 7_200_000);
+  await settle();
+  // The chosen text track, whole, from the app.
+  assert.deepEqual(app.calls.find((c) => c.method === 'subtitle').args, { profileId: 'p1', titleId: film.id, track: 's3' });
+  assert.equal(added[0].text, 'Bonjour');
+  // Nothing to change on the server's side.
+  assert.equal(await player.setMaxBitrate(2000), pb);
+  video.currentTime = 120;
+  video.emit('timeupdate'); // there: its place is the video's again
+  video.paused = true;
+  video.emit('pause');
+  await settle();
+  assert.deepEqual(app.calls.find((c) => c.method === 'report').args,
+    { profileId: 'p1', titleId: film.id, kind: 'progress', positionMs: 120_000, paused: true });
+  await player.close();
+  assert.deepEqual(app.calls.filter((c) => c.method === 'report').at(-1).args,
+    { profileId: 'p1', titleId: film.id, kind: 'stop', positionMs: 120_000 });
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
+});
+
+test("a stored copy's tracks chosen are kept for the title on its download's playback", async () => {
+  const { film, held, bridge, calls, video } = storedSetup();
+  video.audioTracks = [{ enabled: true }, { enabled: false }];
+  // No subtitles chosen: the forced ones (pictures) shown, on the canvas given.
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
+  const pictureCanvas = { style: {}, width: 0, height: 0, getContext: () => ({ clearRect() {} }) };
+  const player = await new Overfin().play(video, film.id, { stored: { copy: { ...held, playbackId: 'play_dl' }, downloads: bridge, profileId: 'p1' }, pictureCanvas });
+  await settle();
+  await player.setSubtitleTrack(null);
+  await player.setAudioTrack('a2');
+  assert.equal(video.audioTracks[1].enabled, true);
+  await settle();
+  const puts = calls.filter((c) => c.method === 'PUT');
+  assert.deepEqual(puts.map((c) => [c.url.split('?')[0], c.body]), [
+    ['/api/v1/playback/play_dl/tracks', { subtitleTrack: '' }],
+    ['/api/v1/playback/play_dl/tracks', { audioTrack: 'a2' }],
+  ]);
+  await player.close();
+  // An app that gives no playback: nothing told.
+  const other = storedSetup();
+  const quiet = await new Overfin().play(other.video, other.film.id, { stored: { copy: other.held, downloads: other.bridge, profileId: 'p1' }, pictureCanvas });
+  await settle();
+  await quiet.setSubtitleTrack(null);
+  await settle();
+  assert.equal(other.calls.filter((c) => c.method === 'PUT').length, 0);
+  await quiet.close();
+});
+
+test('a stored conversion holds its one audio track; its picture subtitles come from the app, stretch by stretch', async () => {
+  const { film, held, bridge, app, video } = storedSetup({ delivery: 'transcode' });
+  const player = await new Overfin().play(video, film.id, { stored: { copy: held, downloads: bridge, profileId: 'p1' }, startMs: 0 });
+  const pb = player.playback;
+  assert.equal(pb.stream.protocol, 'hls');
+  assert.equal(video.src, held.source);
+  assert.deepEqual(pb.audioTracks.map((t) => t.id), ['a2']);
+  assert.equal(pb.copy.video, undefined);
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
+  const canvas = { style: {}, width: 0, height: 0, getContext: () => ({ clearRect() {} }) };
+  const pictures = new PictureSubtitles(video, canvas);
+  const asked = [];
+  pictures.show('stored:pictures/s4', (n) => { asked.push(n); return bridge.pictures('p1', film.id, 's4', n); });
+  pictures.part(0);
+  await settle();
+  assert.deepEqual(asked, [0]);
+  assert.deepEqual(app.calls.find((c) => c.method === 'pictures').args, { profileId: 'p1', titleId: film.id, track: 's4', part: 0 });
+  pictures.hide();
+  await player.close();
+});
+
+test('a stored episode knows the next one, in its season or the next', async () => {
+  const ep = { id: 'title_episode_1', kind: 'episode', name: 'E2', seasonNumber: 1, season: { id: 'title_season_1' }, series: { id: 'title_series_1', name: 'S' }, copies: [] };
+  const { held, bridge, video } = storedSetup();
+  fakeServer({
+    'GET /api/v1/titles/title_episode_1': () => [200, ep],
+    'GET /api/v1/titles/title_season_1': () => [200, { episodes: [{ id: 'title_episode_0', playable: true }, { id: 'title_episode_1', playable: true }, { id: 'title_episode_x', playable: false }] }],
+    'GET /api/v1/titles/title_series_1': () => [200, { seasons: [{ id: 'title_season_0', seasonNumber: 0 }, { id: 'title_season_1', seasonNumber: 1 }, { id: 'title_season_2', seasonNumber: 2 }] }],
+    'GET /api/v1/titles/title_season_2': () => [200, { episodes: [{ id: 'title_episode_21', playable: true }] }],
+  });
+  // Its forced subtitles (pictures) shown: drawn on the canvas given.
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.cancelAnimationFrame = () => {};
+  const pictureCanvas = { style: {}, width: 0, height: 0, getContext: () => ({ clearRect() {} }) };
+  const player = await new Overfin().play(video, ep.id, { stored: { copy: { ...held, titleId: ep.id }, downloads: bridge, profileId: 'p1' }, startMs: 0, pictureCanvas });
+  assert.equal(player.forcedTrack, 's4');
+  assert.equal(player.playback.next.id, 'title_episode_21');
+  await player.close();
 });

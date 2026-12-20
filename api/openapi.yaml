@@ -900,7 +900,9 @@ paths:
         hashes, keys) are never included. Each profile's watch history is
         what Overfin keeps about each of its titles (`titles`), where it
         stopped, whether it watched it, how many times and when last, its
-        favorites.
+        favorites; its downloads' playbacks (`downloads`), kept 30 days
+        after each play for what it watches offline (each with its `item`
+        here, or the `pairedServer` it came from).
       tags: [account]
       requestBody:
         content:
@@ -3308,6 +3310,53 @@ paths:
         and the answer gives a new ticket: the player starts over.
 
         The answer's `progressSeconds` is how often to report progress.
+
+        A download, for an app to keep a copy and watch it offline (MSFP
+        Media playing 6), is a play with `purpose: download` and
+        `delivery` `file` (the copy as it is) or `transcode` with
+        `maxHeight`, `maxBitrateKbps` or both; any other delivery, none,
+        or `continues`, is `invalid-request`. A paired server's copy is
+        downloaded too: this server asks that server for it (MSFP's play
+        with `purpose: download`) and relays the bytes, the `etag` being
+        that server's. Both sides' limits apply, this server's first: a
+        refusal this server makes carries no `detail`; one the paired
+        server makes, or its silence, carries the `detail` `peer`
+        (`stream-limit-reached` for its pairing's downloads, none unless
+        its operator allows some; `server-busy` when it's busy or doesn't
+        answer in time; `delivery-refused`, `target-refused`,
+        `not-playable`, `gone` or `not-found` as for any play). It is served from
+        its beginning (`startPositionMs` ignored), without seek-bar
+        previews, and counts against the account template's downloads
+        (`limits.maxDownloads` at once and `limits.downloadsPerDay` in any
+        24 hours, in GET /me; none unless the operator allows some:
+        `stream-limit-reached`), never against its streams: a download
+        takes no stream and is never ended to make room for one. A
+        conversion still takes one of the server's transcodes
+        (`server-busy` when none is free). Its ticket lasts 24 hours from
+        the answer, without the idle limit: the app reads by byte ranges
+        (the file) or the playlist's segments, stops and reads again at
+        will, and sends `stop` once it has the copy or gives up, which
+        frees the download at once. The ticket works in the session that
+        made the play, whatever profile the session is on since, or none
+        (in kids mode, for that profile only). Reads are paced at the
+        template's speed cap, never refused for their speed. Not complete
+        in 24 hours: a new play of the same copy (the same `etag`). The
+        playback is kept 30 days after its play for what the profile
+        watches of the copy (`progress` and `stop` with `at`); of a paired
+        server's copy, the reports are passed on to that server too.
+
+        A download may name a profile of the session's account
+        (`profileId`), for an app's downloads to go on whoever holds the
+        copy whatever profile the session is on, or none chosen: the
+        download is then that profile's (what it may see, its records,
+        its title's language), under the account's downloads. Never one
+        switching to which would ask more: from a kids profile or a
+        session in kids mode, only its own profile (another of the
+        account is `kids-mode`); a profile with a PIN, only when it's the
+        session's own (`pin-required` otherwise). For both, the app tries
+        again once that profile is on; a profile not of the account is
+        `not-found`. A play to watch is the session's profile's only
+        (`profileId` with it is `invalid-request`).
       tags: [playback]
       requestBody:
         required: true
@@ -3337,6 +3386,16 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "403":
+          description: >-
+            No profile chosen and none named (`profile-required`), or a
+            download for a profile with a PIN that isn't the session's own
+            (`pin-required`) or, from a kids profile or a session in kids
+            mode, for another profile (`kids-mode`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -3351,7 +3410,10 @@ paths:
             streams, burned subtitles (`burned-subtitles`: never for this
             server's players)), the player then asking for other targets,
             another delivery or the baseline; or the account is at its stream limit and the operator
-            refuses new streams (`stream-limit-reached`), or the item can't be
+            refuses new streams (`stream-limit-reached`; for a download, its
+            template allows none, or its downloads at once or of the day are
+            all used; with the `detail` `peer`, a paired server's pairing
+            allows none, or all are used), or the item can't be
             played (`not-playable`). With a stream reserved for each profile
             (`limits.reservedStreams` in GET /me), a profile whose own stream
             is taken and the shared ones too replaces its own oldest playback,
@@ -3379,7 +3441,8 @@ paths:
             (a remux, or the audio alone converted, takes none)
             (`server-busy`), or the media can't be reached now: the media
             server, or a paired server's, doesn't answer (`unreachable`, or
-            `server-busy`). Try again later.
+            `server-busy`; for a download of a paired server's copy, with the
+            `detail` `peer`). Try again later.
           content:
             application/problem+json:
               schema:
@@ -3514,6 +3577,29 @@ paths:
         (`playback-expired`) and its transcode stopped; so is any playback
         24 hours after it started. Why a playback ended is answered for an
         hour; after that its ID answers `not-found`.
+
+        A download's playback (`purpose: download`) never idles, and its
+        reports are what the profile watched of the copy: offline, sent
+        once back online with `at`, in the order of their `at`; from the
+        device online, with `at` now. They are taken from any session of
+        the account, on whatever profile or none (in kids mode, only for
+        its own profile), and kept for the profile that downloaded. While
+        the download is under way they are live reports; once it ended,
+        a report with `at` is still recorded for 30 days after its play
+        (`204`, the playback staying ended), one without `at` is
+        `playback-stopped`. The latest `at` of the playback wins: an older
+        one changes nothing. A report older than the title's last play (on
+        any device) leaves where the profile is, and when it last played
+        it, as they are.
+
+        Of a paired server's copy, the reports are kept here as above and
+        passed on to that server: with `at`, as late reports, accepted
+        there for 30 days after its own play; a live one without `at` as
+        watching's. When that server is busy or doesn't answer in time,
+        the report is kept here and the answer is `503 server-busy` with
+        the `detail` `peer`: the app sends it again later (here, the same
+        report changes nothing more). Once the pairing ended, or past
+        that server's 30 days, it's kept here only (`204`).
       tags: [playback]
       requestBody:
         required: true
@@ -3528,6 +3614,15 @@ paths:
           $ref: "#/components/responses/NotFound"
         "410":
           $ref: "#/components/responses/PlaybackEnded"
+        "503":
+          description: >-
+            Of a paired server's copy's download, a report kept here that
+            the paired server couldn't be told yet (`server-busy`, the
+            `detail` `peer`): send it again later.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 
   /playback/{playbackId}/tracks:
     parameters:
@@ -3543,6 +3638,14 @@ paths:
         the client's (audio: start again with `audioTrack`; subtitles:
         show them). A track without a known language, a commentary or an
         audio description, changes nothing kept.
+
+        A download's playback (`purpose: download`) takes them as it takes
+        its reports: chosen while watching the copy from the device, from
+        any session of the account, on whatever profile or none (in kids
+        mode, only for its own profile), its play ended or not, for 30
+        days after its play (then `playback-stopped`); kept for the
+        profile that downloaded, by the languages of the copy downloaded.
+        A paired server's copy keeps nothing (`204`).
       tags: [playback]
       requestBody:
         required: true
@@ -3585,6 +3688,15 @@ paths:
         ended, or one this profile doesn't have, still answers 204. A play
         playback is watched by where it stopped: past the copy's final
         credits (its last `outro`), else past 90 % of it.
+
+        A download's `stop` without `at`, while it is under way, ends it
+        (the app has the copy, or gives up) and records nothing. With
+        `at`, it is the end of a viewing of the copy, as for `progress`:
+        taken for 30 days after the play, even once the download ended,
+        the latest `at` winning; past the credits, the title counts as
+        watched once for that `at`, however often the stop is sent again.
+        Without `at` once the download ended, it changes nothing. Of a
+        paired server's copy, a stop is passed on as a progress is.
       tags: [playback]
       requestBody:
         required: true
@@ -3599,6 +3711,15 @@ paths:
           description: |
             Not a playback ID, or the body isn't a progress report
             (`invalid-request`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          description: >-
+            Of a paired server's copy's download, a report kept here that
+            the paired server couldn't be told yet (`server-busy`, the
+            `detail` `peer`): send it again later.
           content:
             application/problem+json:
               schema:
@@ -3717,7 +3838,10 @@ paths:
         ticket comes with the playback and stays the same until the
         playback ends (24 hours at most); it works only in the session and
         for the profile that started it, so a copied URL is useless
-        elsewhere. Any query string, and a playback that ended, answer
+        elsewhere. A download's (`purpose: download`) works in the session
+        that started it whatever profile it is on, or none chosen, except
+        in kids mode (that profile only); its bytes are paced at the
+        account template's speed cap. Any query string, and a playback that ended, answer
         `not-found`; `GET /playback/{id}` says why it ended.
       tags: [playback]
       responses:
@@ -4894,7 +5018,7 @@ components:
           type: object
           description: What the account may have, from its account template
             (0 means no limit), so the site offers only what will work.
-          required: [maxProfiles, maxStreams, reservedStreams, sharedStreams]
+          required: [maxProfiles, maxStreams, reservedStreams, sharedStreams, maxDownloads, downloadsPerDay]
           properties:
             maxProfiles:
               type: integer
@@ -4917,6 +5041,18 @@ components:
                 maxStreams less the number of profiles (0 at least). Without
                 reservedStreams, all of them (maxStreams).
               examples: [1]
+            maxDownloads:
+              type: integer
+              description: How many downloads (copies kept to watch offline
+                in an app) the account may make at once, apart from its
+                streams; 0, none (the default, until the operator allows
+                some).
+              examples: [2]
+            downloadsPerDay:
+              type: integer
+              description: How many downloads the account may make in any 24
+                hours; 0, no daily cap besides maxDownloads.
+              examples: [10]
         home:
           type: object
           description: How the operator set the site's home page.
@@ -5960,8 +6096,9 @@ components:
       description: |
         MSFP Media's play request (playing sections 2.1 and 2.7, video
         section 5.1), read as the language reads it, its `title` replaced
-        by `titleId`, with Overfin's own `device` and `reason`. Only these
-        members (no `purpose`: a play's; no `capabilities`).
+        by `titleId`, with Overfin's own `device`, `reason` and
+        `profileId`. Only these
+        members (no `capabilities`).
       type: object
       additionalProperties: false
       required: [titleId]
@@ -5969,6 +6106,13 @@ components:
         titleId:
           type: string
           maxLength: 126
+        purpose:
+          type: string
+          enum: [play, download]
+          description: >-
+            Absent, `play`. `download`: a copy for an app to keep (MSFP
+            Media playing 6), `delivery` `file`, or `transcode` with
+            `maxHeight` or `maxBitrateKbps` (POST /playback).
         versionId:
           type: string
           description: A copy's `id` from the title's `copies`; without it,
@@ -6032,7 +6176,8 @@ components:
           description: The `id` of the profile's live playback this one
             replaces (another audio track, copy, delivery or quality), which
             ends once this one has started; the two count as one. One
-            naming no live playback of the profile is ignored.
+            naming no live playback of the profile is ignored, and so is
+            a download's.
           pattern: "^[A-Za-z0-9_-]{1,64}$"
         continues:
           type: string
@@ -6058,6 +6203,13 @@ components:
           description: Why the player chose that delivery, for the control
             panel's "Now playing", which translates it. A closed list.
           enum: [as-is, container, audio-track, audio-codec, video-codec, picture-range, bitrate, fallback, quirk, in-doubt]
+        profileId:
+          type: string
+          description: >-
+            With `purpose: download` only: the profile of the session's
+            account the download is for; without it, the session's own
+            (POST /playback).
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
 
     PlayAnswer:
       description: |
@@ -6125,12 +6277,19 @@ components:
     ProgressReport:
       type: object
       additionalProperties: false
-      required: [positionMs]
       properties:
         positionMs:
           $ref: "#/components/schemas/Milliseconds"
         paused:
           type: boolean
+        at:
+          type: integer
+          description: >-
+            When the viewer was there, Unix seconds (MSFP Media playing 3):
+            for a download's reports, at most 30 days before the server's
+            clock and 5 minutes after it (else `invalid-request`). Absent:
+            now. On any other playback, read and bounded, the report
+            counting as now.
 
     # ---- Kind-specific parts -----------------------------------------------
 
