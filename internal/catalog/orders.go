@@ -120,6 +120,7 @@ type SeriesOrder struct {
 // ReadOrders reads a series' orders, TMDB's own first; those that can't be
 // read are left out, TMDB's own apart.
 func (a *Titles) ReadOrders(ctx context.Context, series int) ([]SeriesOrder, error) {
+	ctx = a.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := a.Source()
 	if src == nil {
 		return nil, ErrNoSource
@@ -246,6 +247,7 @@ func storeSeasons(seasons map[int]*tmdb.SeasonFull) []store.Season {
 // order must still be on TMDB. Which episode a file is doesn't change. See
 // store.ArrangeSeries.
 func (a *Titles) ChooseOrder(ctx context.Context, series int, group string) error {
+	ctx = a.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := a.Source()
 	if src == nil {
 		return ErrNoSource

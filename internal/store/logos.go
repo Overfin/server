@@ -37,6 +37,11 @@ func (s *Store) TextLanguages(ctx context.Context, kind, tmdb string) ([]string,
 // artwork is kept gets its logo even if it had none; one whose artwork was
 // deleted meanwhile gets none back.
 func (s *Store) SetCheckedLogo(ctx context.Context, t ArtworkTarget, logo string, others map[string]string) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

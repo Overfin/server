@@ -107,6 +107,11 @@ func (s *Store) MatchSeasonOf(ctx context.Context, series string, season int) ([
 // files are named in English); a specials season's, TMDB's own specials'
 // too (own_specials), as TMDB's season 0 is theirs.
 func (s *Store) SetSeasonEnglishNames(ctx context.Context, series string, season int, names map[int]string) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

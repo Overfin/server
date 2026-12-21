@@ -136,6 +136,7 @@ func (s *Source) EnsureEnglish(ctx context.Context, series, season int) error {
 	if _, asked := s.english.Load([2]int{series, season}); asked {
 		return nil
 	}
+	ctx = s.Store.StampTMDB(ctx) // before the source: rule 80, tmdbstamp.go
 	src := s.Searcher()
 	if src == nil {
 		return nil

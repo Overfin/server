@@ -112,6 +112,11 @@ type episodePeople struct {
 // SetSeason replaces a series' season (by the series' TMDB ID), its
 // episodes included, fetched at at.
 func (s *Store) SetSeason(ctx context.Context, series string, se Season, at time.Time) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

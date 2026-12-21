@@ -44,6 +44,11 @@ func (s *Store) FilmsToFind(ctx context.Context, limit int) ([]string, error) {
 // SetFilmCollection keeps the collection a film belongs to (0 for none),
 // and takes it off the list of films to find.
 func (s *Store) SetFilmCollection(ctx context.Context, tmdb string, collection int) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -85,7 +90,12 @@ func (s *Store) CollectionsToFetch(ctx context.Context, before time.Time, limit 
 // SetCollection keeps a collection fetched at at, and its films as titles
 // (refreshed, keeping their pages).
 func (s *Store) SetCollection(ctx context.Context, c Collection, films []Title, at time.Time) error {
-	if err := s.PutTitles(ctx, films, at); err != nil {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
+	if err := s.putTitles(ctx, films, at); err != nil {
 		return err
 	}
 	parts, err := json.Marshal(c.Parts)
@@ -332,6 +342,11 @@ func (s *Store) ImageCollections(ctx context.Context, typ, path string) ([]int, 
 // AddFilmToFind lists a film whose collection is to be asked of TMDB, as
 // migration 067 lists them (for tests).
 func (s *Store) AddFilmToFind(ctx context.Context, tmdb string) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO collections_to_find (tmdb) VALUES (?)`, tmdb)
 	return err
 }

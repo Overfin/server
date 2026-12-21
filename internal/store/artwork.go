@@ -77,6 +77,11 @@ func splitList(s string) []string {
 // "backdrop", "logo", "still", "textless": a poster without text, kept
 // even empty, which says TMDB has none).
 func (s *Store) SetArtwork(ctx context.Context, t ArtworkTarget, images map[string]map[string]string, at time.Time) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -184,6 +189,11 @@ func (s *Store) TextlessKnown(ctx context.Context, t ArtworkTarget) (known, kept
 // SetTextless keeps a title's text-free poster ("" when TMDB has none):
 // only for a title whose artwork is kept.
 func (s *Store) SetTextless(ctx context.Context, t ArtworkTarget, path string) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

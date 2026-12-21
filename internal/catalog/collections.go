@@ -121,6 +121,7 @@ func (c *Collections) find(ctx context.Context) error {
 			if failed[film] {
 				continue
 			}
+			ctx := c.Store.StampTMDB(ctx) // before the source, each film: rule 80, tmdbstamp.go
 			src := c.Source()
 			if src == nil {
 				return nil // TMDB removed meanwhile
@@ -180,6 +181,7 @@ func (c *Collections) fetch(ctx context.Context) error {
 			if failed[id] {
 				continue
 			}
+			ctx := c.Store.StampTMDB(ctx) // before the source, each film: rule 80, tmdbstamp.go
 			src := c.Source()
 			if src == nil {
 				return nil

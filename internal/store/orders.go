@@ -23,6 +23,11 @@ func (s *Store) SeriesOrder(ctx context.Context, series string) (group, name str
 // of what profiles did with it: own is TMDB's own order, kept with it. The
 // series' translations are fetched again.
 func (s *Store) ArrangeSeries(ctx context.Context, series, group, name string, seasons, own []Season, at time.Time) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

@@ -152,6 +152,11 @@ type PersonHit struct {
 // shown, without their pages (fetched when opened); those kept already
 // stay as they are.
 func (s *Store) PutPeopleHits(ctx context.Context, people []PersonHit, at time.Time) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	for _, p := range people {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO tmdb_people (id, name, biography, birthplace, department, profile,
 				credits, fetched_at) VALUES (?, ?, '', '', ?, ?, '[]', ?) ON CONFLICT (id) DO NOTHING`,
