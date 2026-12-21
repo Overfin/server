@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -225,5 +228,33 @@ func TestDownloadStartsMigrated(t *testing.T) {
 	defer again.Close()
 	if n, err := again.DownloadsSince(ctx, acct.ID, now.Add(-24*time.Hour)); n != 1 || err != nil {
 		t.Errorf("the day's after the migration: %d %v", n, err)
+	}
+}
+
+// Downloads starting at once never take more of the day than it has.
+func TestDownloadDayAtOnce(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	acct, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	now := time.Now().UTC()
+	var wg sync.WaitGroup
+	var kept atomic.Int32
+	for i := range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ok, err := s.AddDownloadPlay(ctx, DownloadPlay{ID: fmt.Sprintf("play_%d", i), AccountID: acct.ID, ProfileID: prof.ID,
+				Title: "movie/tmdb/949", ItemID: "item1", CopyID: "v1", ETag: "e", Method: "direct", DurationMs: 1, PlayedAt: now}, 3)
+			if err != nil {
+				t.Error(err)
+			}
+			if ok {
+				kept.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := kept.Load(); n != 3 {
+		t.Errorf("kept %d of a day of 3", n)
 	}
 }
