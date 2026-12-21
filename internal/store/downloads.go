@@ -87,6 +87,26 @@ func (s *Store) DownloadsSince(ctx context.Context, accountID string, since time
 	return n, err
 }
 
+// DownloadStarts lists when an account's downloads started, oldest
+// first: those of profiles deleted since included (its data download,
+// SECURITY.md rule 75).
+func (s *Store) DownloadStarts(ctx context.Context, accountID string) ([]time.Time, error) {
+	rows, err := s.read.QueryContext(ctx, `SELECT played_at FROM download_starts WHERE account_id = ? ORDER BY played_at, id`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []time.Time
+	for rows.Next() {
+		var at int64
+		if err := rows.Scan(&at); err != nil {
+			return nil, err
+		}
+		out = append(out, time.Unix(at, 0))
+	}
+	return out, rows.Err()
+}
+
 // SetDownloadRemote notes that a paired server's copy's download goes on
 // under another playback there (a file's read cut, read on under a new
 // one): its late reports go to that one.
