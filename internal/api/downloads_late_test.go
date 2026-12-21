@@ -1,10 +1,15 @@
 package api_test
 
 import (
+	"context"
 	"database/sql"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/msfp-io/msfp-go/wire"
+	"github.com/overfin/server/internal/store"
 )
 
 // MSFP Media playing 6: late reports are taken "while now is at most the
@@ -45,5 +50,57 @@ func TestDownloadLateLastSecond(t *testing.T) {
 	}
 	if tcode != 204 {
 		t.Errorf("chooseTracks in the play's last second of 30 days: %d %s", tcode, tbody)
+	}
+}
+
+// Past its 30 days a download's late report is answered as for any ended
+// playback (MSFP Media playing 6): 410 to progress, stop unchanged; once
+// the janitor has trimmed its record, as any playback unknown (404 to
+// progress, stop unchanged), from a session with no profile chosen too
+// (an app on its profile picker, which may report on downloads), never
+// asked to choose one.
+func TestDownloadLateAfterTrim(t *testing.T) {
+	var tmpl, dbPath string
+	p := playedServer(t, options{template: &tmpl, dbPath: &dbPath})
+	downloadsOn(t, p.st, tmpl, 2, 0, 0)
+	ctx := context.Background()
+	acct, _ := p.st.AccountBySubject(ctx, subject)
+	mine := client(p.srv, subject)
+	_, dl, raw := play(t, p.srv, heatDownload)
+	if dl.ID == "" {
+		t.Fatalf("download: %s", raw)
+	}
+	send(t, mine, p.srv, subject, "POST", "/api/v1/playback/"+dl.ID+"/stop", `{}`)
+	db, err := sql.Open("sqlite", "file:"+dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE download_plays SET played_at = played_at - 31 * 86400`); err != nil {
+		t.Fatal(err)
+	}
+	at := strconv.FormatInt(time.Now().Unix(), 10)
+	// From another profile's device (the account's: may report on it).
+	two, _ := p.st.AddProfile(ctx, acct.ID, store.NewProfile{Name: "Two", Kind: "standard"}, 5)
+	other := device(p.srv)
+	send(t, other, p.srv, subject, "POST", "/api/v1/profiles/"+two.ID+"/activate", `{}`)
+	if code, body := send(t, other, p.srv, subject, "POST", "/api/v1/playback/"+dl.ID+"/progress", `{"positionMs":1,"at":`+at+`}`); code != 410 {
+		t.Errorf("past 30 days, before the trim: %d %s", code, body)
+	}
+	// The janitor's trim (overfin.go).
+	if err := p.st.TrimDownloadPlays(ctx, time.Now().Add(-wire.LateReports)); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := send(t, other, p.srv, subject, "POST", "/api/v1/playback/"+dl.ID+"/progress", `{"positionMs":1,"at":`+at+`}`); code != 404 {
+		t.Errorf("past 30 days, after the trim: %d %s", code, body)
+	}
+	// An app on its profile picker: no profile chosen (the owner has a PIN).
+	p.st.SetPIN(ctx, acct.ID, ownerOf(t, p.st, acct.ID), []byte("hash"))
+	picker := device(p.srv)
+	if code, body := send(t, picker, p.srv, subject, "POST", "/api/v1/playback/"+dl.ID+"/stop", `{"positionMs":1,"at":`+at+`}`); code != 204 {
+		t.Errorf("a stop past 30 days, no profile chosen: %d %s", code, body)
+	}
+	if code, body := send(t, picker, p.srv, subject, "POST", "/api/v1/playback/"+dl.ID+"/progress", `{"positionMs":1,"at":`+at+`}`); code != 404 || strings.Contains(body, "profile-required") {
+		t.Errorf("a progress past 30 days, no profile chosen: %d %s", code, body)
 	}
 }
