@@ -521,3 +521,47 @@ func TestPeerDownloadForProfile(t *testing.T) {
 	}
 	post(t, x.srvA, "/api/v1/playback/"+dl.ID+"/stop", `{}`)
 }
+
+// A converted download of a paired server's copy its operator stopped
+// there sticks as a file's does: its playlists' and segments' reads say
+// so (ended-by-admin), the download ends here, and nothing starts again
+// there. A read of something it never had ends nothing.
+func TestPeerConversionDownloadStoppedThereSticks(t *testing.T) {
+	x := pairForPlay(t)
+	x.downloadsOnA(t, 1, 0, 0)
+	x.downloadsOnB(t, 2, 0)
+	c := x.heatOnB(t)
+	code, conv, raw := play(t, x.srvA, `{"titleId":"title_movie_tmdb_949","versionId":"`+c.ID+`","purpose":"download","delivery":"transcode","transcode":{"maxHeight":720}}`)
+	if code != 201 || conv.Protocol != "hls" {
+		t.Fatalf("a converted download: %d %s", code, raw)
+	}
+	if code, body := viewerGet(t, x.srvA, "/api/v1/stream/"+conv.Ticket+"/master.m3u8"); code != 200 || !strings.Contains(body, "v0.m3u8") {
+		t.Fatalf("its playlist: %d %q", code, body)
+	}
+	if code, body := viewerGet(t, x.srvA, "/api/v1/stream/"+conv.Ticket+"/nope.ts"); code != 404 || strings.Contains(body, "ended-by-admin") {
+		t.Errorf("a segment it never had: %d %s", code, body)
+	}
+	if _, ok := x.pbA.Tickets.Find(conv.ID, time.Now()); !ok {
+		t.Fatal("a read of a segment it never had ended the download")
+	}
+	views := x.b.Playbacks()
+	if len(views) != 1 {
+		t.Fatalf("B's playbacks: %+v", views)
+	}
+	if err := x.b.StopPlayback(views[0].ID, msfp.EndOperator); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "B's download after its operator stopped it", func() bool { return len(livePlaybacks(x.onB)) == 0 })
+	for _, name := range []string{"v0.m3u8", "master.m3u8"} {
+		code, body := viewerGet(t, x.srvA, "/api/v1/stream/"+conv.Ticket+"/"+name)
+		if code != 404 || !strings.Contains(body, `"ticket-refused"`) || !strings.Contains(body, `"detail":"ended-by-admin"`) {
+			t.Errorf("%s after B ended it: %d %s", name, code, body)
+		}
+	}
+	if _, ok := x.pbA.Tickets.Find(conv.ID, time.Now()); ok {
+		t.Error("A's download still live")
+	}
+	if n := len(x.b.Playbacks()); n != 0 {
+		t.Errorf("B's playbacks after A's reads: %d", n)
+	}
+}

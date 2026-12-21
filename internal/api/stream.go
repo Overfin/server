@@ -544,9 +544,13 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 	sw := &startedWriter{ResponseWriter: paced(ctx, st, s.Playback.keepInUse(ctx, cancel, st, w))}
 	id := st.Remote.ID()
 	err := eng.Fetch(ctx, id, path, r.Header.Get("Range"), msfp.NewHTTPSink(ctx, sw))
-	cut := err != nil && !sw.started && ctx.Err() == nil && path.Kind == msfp.MediaFile && path.Entry == 0 &&
-		!errors.Is(err, msfp.ErrRangeNotSatisfiable) && !errors.Is(err, msfp.ErrServerBusy)
-	if cut && st.Download() {
+	failed := err != nil && !sw.started && ctx.Err() == nil && !errors.Is(err, msfp.ErrRangeNotSatisfiable) &&
+		!errors.Is(err, msfp.ErrServerBusy)
+	cut := failed && path.Kind == msfp.MediaFile && path.Entry == 0
+	// A download's other reads (a conversion's playlists and segments, its
+	// subtitles) say nothing of why they failed: its playback there is
+	// asked for what it always has (goneThere), and ended there is a cut.
+	if failed && st.Download() && (cut || s.goneThere(ctx, st)) {
 		// A download's playback there never ends by itself before this
 		// one does (no idle limit; its 24 hours began with this one's):
 		// one that ended there was ended by that server (its operator
@@ -615,7 +619,26 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 	}
 }
 
-// downloadCut answers a download's file read that failed on its paired
+// goneThere says whether a paired server's playback no longer serves what
+// it always has: a conversion's master playlist, a file's first byte
+// (a read that failed may have asked for something it never had, which
+// ends nothing). Busy, out of range or cut short, it isn't gone.
+func (s Stream) goneThere(ctx context.Context, st *playback.Stream) bool {
+	anchor, rng := msfp.MediaPath{Kind: msfp.MediaMaster}, ""
+	if st.Remote.Current().Protocol == "file" {
+		anchor, rng = msfp.MediaPath{Kind: msfp.MediaFile}, "bytes=0-0"
+	}
+	err := s.Playback.engine().Fetch(ctx, st.Remote.ID(), anchor, rng, discardSink{})
+	return err != nil && ctx.Err() == nil && !errors.Is(err, msfp.ErrServerBusy) && !errors.Is(err, msfp.ErrRangeNotSatisfiable)
+}
+
+// discardSink takes a fetched answer and keeps nothing of it.
+type discardSink struct{}
+
+func (discardSink) Start(int, string, int64, string) {}
+func (discardSink) Write(b []byte) (int, error)      { return len(b), nil }
+
+// downloadCut answers a download's read that failed on its paired
 // server before anything came: that server, reached now, ended the
 // playback there, and this one ends as an operator's stop does here (the
 // app is told, and makes no new play); out of reach, a busy server's
