@@ -87,7 +87,7 @@
 
   async function stop(pb: Playback, download = false) {
     const question = download
-      ? `Stop downloading ${pb.title || 'this title'} for ${pb.account.name}? Their app makes a new download to finish it.`
+      ? `Stop downloading ${pb.title || 'this title'} for ${pb.account.name}? Their app won't download it again on its own.`
       : `Stop ${pb.title || 'this playback'} for ${pb.account.name}? Their player says the server's administrator stopped it.`;
     if (!(await ask(question, { yes: 'Stop', danger: true }))) return;
     try {
