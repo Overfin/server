@@ -130,3 +130,29 @@ func TestDownloadLateEqualAtAfterStop(t *testing.T) {
 		t.Errorf("after a stop and a progress of the same at: %+v", st)
 	}
 }
+
+// A late report's at may be up to 5 minutes after the server's clock (a
+// device's clock ahead, MSFP Media playing 3). Watching on the site right
+// after, the live playback's reports are the title's latest play: where
+// the profile is follows them, not the download's report "from the
+// future".
+func TestDownloadLateFutureAtVsLive(t *testing.T) {
+	var tmpl string
+	p := playedServer(t, options{template: &tmpl})
+	downloadsOn(t, p.st, tmpl, 2, 0, 0)
+	mine := client(p.srv, subject)
+	_, dl, raw := play(t, p.srv, heatDownload)
+	if dl.ID == "" {
+		t.Fatalf("download: %s", raw)
+	}
+	send(t, mine, p.srv, subject, "POST", "/api/v1/playback/"+dl.ID+"/stop", `{}`)
+	ahead := strconv.FormatInt(time.Now().Unix()+240, 10)
+	if code, body := send(t, mine, p.srv, subject, "POST", "/api/v1/playback/"+dl.ID+"/progress", `{"positionMs":1200000,"at":`+ahead+`}`); code != 204 {
+		t.Fatalf("a late progress, the device's clock ahead: %d %s", code, body)
+	}
+	watch := startDelivery(t, p.srv, "Laptop", `"delivery":"file"`)
+	post(t, p.srv, "/api/v1/playback/"+watch+"/progress", `{"positionMs":2000000}`)
+	if st := heatState(t, mine, p.srv); st.PositionMs != 2_000_000 {
+		t.Errorf("watched on the site after the download's report: %+v", st)
+	}
+}

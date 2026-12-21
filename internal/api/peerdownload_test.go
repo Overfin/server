@@ -287,7 +287,8 @@ func TestPeerDownloadReports(t *testing.T) {
 	if code, body := report("progress", `{"positionMs":3000000,"at":`+at(10)+`}`); code != 204 {
 		t.Fatalf("a late progress: %d %s", code, body)
 	}
-	if st := heatState(t, mine, x.srvA); st.PositionMs != 3_000_000 || st.LastPlayedAt != time.Unix(now+10, 0).UTC().Format(time.RFC3339) {
+	// Kept by the title at now at most (its at is a few seconds ahead).
+	if st := heatState(t, mine, x.srvA); st.PositionMs != 3_000_000 || st.LastPlayedAt > time.Now().UTC().Format(time.RFC3339) {
 		t.Errorf("A after a late progress: %+v", st)
 	}
 	if got := rb.with(`"at":` + at(10)); len(got) != 1 {
