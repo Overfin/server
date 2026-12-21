@@ -69,6 +69,9 @@ type Stream struct {
 	Purpose string
 	Pace    *Pacer
 
+	// served: a segment of its media was served (MarkServed).
+	served atomic.Bool
+
 	// over: see Over; made when the playback starts.
 	over chan struct{}
 
@@ -167,6 +170,12 @@ func (s *Stream) converting() bool {
 // Download says whether the playback is a download (MSFP Media playing
 // 6), this server's own accounts' or a paired server's.
 func (s *Stream) Download() bool { return s.Purpose == wire.PurposeDownload }
+
+// MarkServed notes that a segment of its media was served.
+func (s *Stream) MarkServed() { s.served.Store(true) }
+
+// Served says whether a segment of its media was served (MarkServed).
+func (s *Stream) Served() bool { return s.served.Load() }
 
 // ownDownload says whether it is a download of this server's own
 // accounts (of its own copy, or of a paired server's: counted here too):

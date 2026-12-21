@@ -759,3 +759,44 @@ func TestDownloadConversionFailed(t *testing.T) {
 		t.Error("watching's playback ended by its failed conversion")
 	}
 }
+
+// A converted download whose conversion failed before any of its
+// segments was served counts in no day: the app's new play isn't refused
+// for a download that brought nothing. One that served some counts.
+func TestDownloadConversionFailedFirstCountsInNoDay(t *testing.T) {
+	var tmpl string
+	p := playedServer(t, options{template: &tmpl, maxTranscodes: 1})
+	downloadsOn(t, p.st, tmpl, 2, 1, 0)
+	mine := client(p.srv, subject)
+	body := `{"titleId":"title_movie_tmdb_949","purpose":"download","delivery":"transcode","transcode":{"maxHeight":720}}`
+	setErr := func(err error) {
+		p.maker.mu.Lock()
+		p.maker.segErr = err
+		p.maker.mu.Unlock()
+	}
+	failed := &delivery.Refusal{Status: 503, Problem: wire.ProblemServerBusy, Why: "maker-failed"}
+	code, conv, raw := play(t, p.srv, body)
+	if code != 201 {
+		t.Fatalf("a converted download: %d %s", code, raw)
+	}
+	setErr(failed)
+	if code, _ := send(t, mine, p.srv, subject, "GET", "/api/v1/stream/"+conv.Ticket+"/seg0.ts", ""); code != 404 {
+		t.Fatalf("its conversion failed at once: %d", code)
+	}
+	setErr(nil)
+	code, again, raw := play(t, p.srv, body)
+	if code != 201 {
+		t.Fatalf("the new play, the first having brought nothing: %d %s", code, raw)
+	}
+	if code, _ := send(t, mine, p.srv, subject, "GET", "/api/v1/stream/"+again.Ticket+"/seg0.ts", ""); code != 200 {
+		t.Fatalf("its segment: %d", code)
+	}
+	setErr(failed)
+	if code, _ := send(t, mine, p.srv, subject, "GET", "/api/v1/stream/"+again.Ticket+"/seg0.ts", ""); code != 404 {
+		t.Fatalf("its conversion failed later: %d", code)
+	}
+	setErr(nil)
+	if code, _, raw := play(t, p.srv, body); code == 201 {
+		t.Errorf("a play past the day's one, the one before having served some: %s", raw)
+	}
+}

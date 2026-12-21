@@ -290,6 +290,13 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 				// as of any ended ticket, makes a new play (a new run).
 				pb.Logger.Info("a download's conversion failed: the download ends", "playback", st.ID)
 				pb.end(st, "stopped", "")
+				if !st.Served() {
+					// Nothing of it served: it counts in no day, as one
+					// that didn't start (its start and record go).
+					if err := pb.Library.Provisioner.Store.DeleteDownloadPlay(context.WithoutCancel(r.Context()), st.ID); err != nil {
+						pb.Logger.Warn("could not forget a download that brought nothing", "playback", st.ID, "err", err)
+					}
+				}
 				problem.Send(w, problem.TicketRefused, "")
 				return
 			}
@@ -301,6 +308,9 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 			return
 		}
 		defer f.Close()
+		if segment != "-1.mp4" {
+			st.MarkServed() // the init segment alone is nothing of the media
+		}
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		w = paced(ctx, st, pb.keepInUse(ctx, cancel, st, w))
