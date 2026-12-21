@@ -12,6 +12,9 @@ ffmpeg, on your NVIDIA, Intel or AMD GPU, or the processor.
 on your site beside yours, playable with the sign-in your people already
 have: [federation](#federation).
 
+[Why Overfin](docs/why-overfin.md): your media library is more than the files
+on your disks.
+
 <p>
   <img src="docs/screenshots/home.jpg" alt="The home page: a slideshow of titles over rows of recommendations" width="72%">
   <img src="docs/screenshots/phone.jpg" alt="The home page on a phone" width="24%">
@@ -147,6 +150,8 @@ has reviewed them yet.
 
 ## Guides
 
+- [Why Overfin](docs/why-overfin.md): what it's built around, and how it
+  differs.
 - [Installing and running Overfin](docs/install.md): setup, HTTPS, reverse
   proxies, backups.
 - [How Overfin is built](docs/architecture.md): the gateway and the
