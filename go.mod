@@ -7,7 +7,7 @@ require (
 	github.com/C0PT3R/reelid v0.3.0
 	github.com/C0PT3R/reelmark v0.2.0
 	github.com/msfp-io/msfp-go v0.14.2
-	github.com/overfin/web v0.100.0
+	github.com/overfin/web v0.101.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
