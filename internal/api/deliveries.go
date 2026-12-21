@@ -281,7 +281,19 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 			return
 		case err == nil:
 		case delivery.AsRefusal(err) != nil:
-			pb.Logger.Info("a segment refused: the server is busy", "why", delivery.AsRefusal(err).Why)
+			why := delivery.AsRefusal(err).Why
+			if why == "maker-failed" && st.Download() && !peerTicket(st) {
+				// A download's conversion that failed is made again by
+				// nothing under its ticket (its app reads on from where it
+				// stopped, never far ahead): it ends now, its transcode
+				// freed rather than held its 24 hours, and the app, told
+				// as of any ended ticket, makes a new play (a new run).
+				pb.Logger.Info("a download's conversion failed: the download ends", "playback", st.ID)
+				pb.end(st, "stopped", "")
+				problem.Send(w, problem.TicketRefused, "")
+				return
+			}
+			pb.Logger.Info("a segment refused: the server is busy", "why", why)
 			problem.Send(w, problem.ServerBusy, "")
 			return
 		default:

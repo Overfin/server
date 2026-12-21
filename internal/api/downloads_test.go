@@ -15,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/msfp-io/msfp-go/wire"
 	"github.com/overfin/server/internal/api"
+	"github.com/overfin/server/internal/delivery"
 	"github.com/overfin/server/internal/store"
 )
 
@@ -696,4 +698,64 @@ func kidsSession(t *testing.T, p *played, accountID, kid string) *http.Client {
 	p.st.SetSessionLogin(ctx, id, login.ID)
 	p.st.SetActiveProfile(ctx, id, accountID, kid)
 	return c
+}
+
+// A converted download whose conversion failed (its ffmpeg run ended with
+// an error, made again by nothing under its ticket): it ends, its
+// transcode freed at once rather than after its 24 hours, and its read
+// is refused as an ended ticket's (no detail), for the app to make a new
+// play; a segment only late is busy, the download kept.
+func TestDownloadConversionFailed(t *testing.T) {
+	var tmpl string
+	p := playedServer(t, options{template: &tmpl, maxTranscodes: 1})
+	downloadsOn(t, p.st, tmpl, 2, 0, 0)
+	code, conv, raw := play(t, p.srv, `{"titleId":"title_movie_tmdb_949","purpose":"download","delivery":"transcode","transcode":{"maxHeight":720}}`)
+	if code != 201 || conv.Protocol != "hls" || p.tickets.Transcodes() != 1 {
+		t.Fatalf("a converted download: %d %s", code, raw)
+	}
+	mine := client(p.srv, subject)
+	seg := func() (int, string) {
+		t.Helper()
+		return send(t, mine, p.srv, subject, "GET", "/api/v1/stream/"+conv.Ticket+"/seg0.ts", "")
+	}
+	if code, body := seg(); code != 200 || body != tsSegment {
+		t.Fatalf("its segment: %d %q", code, body)
+	}
+	setErr := func(why string) {
+		p.maker.mu.Lock()
+		p.maker.segErr = &delivery.Refusal{Status: 503, Problem: wire.ProblemServerBusy, Why: why}
+		p.maker.mu.Unlock()
+	}
+	setErr("segment-late")
+	if code, body := seg(); code != 503 || !strings.Contains(body, "server-busy") {
+		t.Errorf("a segment late: %d %s", code, body)
+	}
+	if _, ok := p.tickets.Find(conv.ID, time.Now()); !ok {
+		t.Fatal("a download ended by a segment late")
+	}
+	setErr("maker-failed")
+	if code, body := seg(); code != 404 || !strings.Contains(body, `"ticket-refused"`) || strings.Contains(body, "ended-by-admin") {
+		t.Errorf("its conversion failed: %d %s", code, body)
+	}
+	if _, ok := p.tickets.Find(conv.ID, time.Now()); ok {
+		t.Error("a download whose conversion failed still live")
+	}
+	if n := p.tickets.Transcodes(); n != 0 {
+		t.Errorf("transcodes held: %d", n)
+	}
+	// Watching's conversions are as they were: busy, kept.
+	p.maker.mu.Lock()
+	p.maker.segErr = nil
+	p.maker.mu.Unlock()
+	code, watch, raw := play(t, p.srv, `{"titleId":"title_movie_tmdb_949","delivery":"transcode","transcode":{"videoCodec":"h264"}}`)
+	if code != 201 {
+		t.Fatalf("a conversion to watch: %d %s", code, raw)
+	}
+	setErr("maker-failed")
+	if code, _ := send(t, mine, p.srv, subject, "GET", "/api/v1/stream/"+watch.Ticket+"/seg0.ts", ""); code != 503 {
+		t.Errorf("watching's conversion failed: %d", code)
+	}
+	if _, ok := p.tickets.Find(watch.ID, time.Now()); !ok {
+		t.Error("watching's playback ended by its failed conversion")
+	}
 }
