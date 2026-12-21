@@ -458,10 +458,17 @@ func (t *Tickets) Begin(s *Stream, d *delivery.Started, media []byte, now time.T
 }
 
 // live says whether a playback is within its maximum age: a download's
-// is its 24 hours (MSFP Media playing 6), any other's MaxAge.
+// is its 24 hours (MSFP Media playing 6), any other's MaxAge. A paired
+// server's copy's ends PeerCallTime sooner: its playback there began
+// first, as that server answered the play, and is to outlive this one
+// (one found gone there is taken for that server's stop).
 func (t *Tickets) live(s *Stream, now time.Time) bool {
 	if s.Download() {
-		return now.Sub(s.started) < wire.DownloadLife
+		life := wire.DownloadLife
+		if s.Remote != nil {
+			life -= PeerCallTime
+		}
+		return now.Sub(s.started) < life
 	}
 	return now.Sub(s.started) < t.MaxAge
 }
@@ -970,3 +977,6 @@ func random(n int) string {
 	rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)
 }
+
+// PeerCallTime bounds a call to a paired server (its play among them).
+const PeerCallTime = 30 * time.Second

@@ -127,3 +127,26 @@ func TestPacer(t *testing.T) {
 		t.Errorf("past the cap: %v %v", err, time.Since(start))
 	}
 }
+
+// A download of a paired server's copy ends here before its playback
+// there does: that one's 24 hours began first, while the play there was
+// answered (PeerCallTime at most). Read in its last seconds, it would
+// otherwise be found gone there, as if that server's operator stopped it.
+func TestRemoteDownloadEndsFirst(t *testing.T) {
+	tk := NewTickets(24 * time.Hour)
+	now := time.Now()
+	dl := &Stream{AccountID: "acct_a", ProfileID: "prof_a", SessionID: "sess_a", Purpose: wire.PurposeDownload, Remote: &Remote{}}
+	own := &Stream{AccountID: "acct_a", ProfileID: "prof_a", SessionID: "sess_a", Purpose: wire.PurposeDownload}
+	tk.Add(dl, 0, now)
+	tk.Add(own, 0, now)
+	at := now.Add(wire.DownloadLife - PeerCallTime)
+	if _, ok := tk.ByTicket(dl.Ticket, "sess_a", "prof_a", at); ok {
+		t.Error("a paired copy's download read within the last PeerCallTime of its 24 hours")
+	}
+	if _, ok := tk.ByTicket(dl.Ticket, "sess_a", "prof_a", at.Add(-time.Second)); !ok {
+		t.Error("a paired copy's download refused before that")
+	}
+	if _, ok := tk.ByTicket(own.Ticket, "sess_a", "prof_a", at); !ok {
+		t.Error("an own copy's download refused before its 24 hours")
+	}
+}
