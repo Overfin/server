@@ -63,3 +63,38 @@ func TestRestartWaitsForTheRunBeforeUnlocked(t *testing.T) {
 		t.Errorf("run from %d (%v)", d.runStart, d.cmd)
 	}
 }
+
+// A restart that didn't get to start its run (its request gone while the
+// run before ended, or ffmpeg not started) leaves the delivery with no run
+// and none about to: the next read starts one, rather than take the
+// delivery for a failed run (a download's conversion would end on it).
+func TestNoRunIsStartedAgain(t *testing.T) {
+	m, o := ffmpegSetup(t)
+	ff, pids := fakeFFmpeg(t)
+	m.FFmpeg = ff
+	o.Video = &VideoOrder{Copy: true}
+	made, err := m.Start(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop(context.Background(), made.ID)
+	m.mu.Lock()
+	d := m.runs[made.ID]
+	m.mu.Unlock()
+	// A restart's request gone while the run before ended: that run
+	// killed, none started after it.
+	d.mu.Lock()
+	d.kill()
+	dying := d.dying
+	d.mu.Unlock()
+	<-dying
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	_, err = m.Segment(ctx, made.ID, "1.ts")
+	if rf := AsRefusal(err); rf != nil && rf.Why == "maker-failed" {
+		t.Fatalf("a read with no run taken for a failed run: %v", err)
+	}
+	if live := alive(t, pids); len(live) != 1 {
+		t.Errorf("runs alive after the read: %v", live)
+	}
+}
