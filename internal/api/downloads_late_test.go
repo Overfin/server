@@ -104,3 +104,29 @@ func TestDownloadLateAfterTrim(t *testing.T) {
 		t.Errorf("a progress past 30 days, no profile chosen: %d %s", code, body)
 	}
 }
+
+// Calls may cross (MSFP Media playing 5): a late progress resent after
+// its stop, with the same at, arrives after the stop finished the
+// viewing. The finished viewing stays finished: the title doesn't come
+// back to Continue Watching at the progress's position.
+func TestDownloadLateEqualAtAfterStop(t *testing.T) {
+	var tmpl string
+	p := playedServer(t, options{template: &tmpl})
+	downloadsOn(t, p.st, tmpl, 2, 0, 0)
+	mine := client(p.srv, subject)
+	_, dl, raw := play(t, p.srv, heatDownload)
+	if dl.ID == "" {
+		t.Fatalf("download: %s", raw)
+	}
+	send(t, mine, p.srv, subject, "POST", "/api/v1/playback/"+dl.ID+"/stop", `{}`)
+	at := strconv.FormatInt(time.Now().Unix()-600, 10)
+	if code, body := send(t, mine, p.srv, subject, "POST", "/api/v1/playback/"+dl.ID+"/stop", `{"positionMs":4900000,"at":`+at+`}`); code != 204 {
+		t.Fatalf("a late stop: %d %s", code, body)
+	}
+	if code, body := send(t, mine, p.srv, subject, "POST", "/api/v1/playback/"+dl.ID+"/progress", `{"positionMs":1200000,"at":`+at+`}`); code != 204 {
+		t.Fatalf("the crossing progress: %d %s", code, body)
+	}
+	if st := heatState(t, mine, p.srv); !st.Played || st.PositionMs != 0 {
+		t.Errorf("after a stop and a progress of the same at: %+v", st)
+	}
+}

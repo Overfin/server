@@ -169,7 +169,8 @@ func (s *Store) DownloadPlays(ctx context.Context, profileID string) ([]Download
 
 // DownloadReport keeps a report's at for a download's playback, as the
 // latest (MSFP Media playing 3): kept is false, nothing changed, when it
-// is older than the one kept. finished says the report finishes a
+// is older than the one kept, or of the same at as a finished viewing
+// and not finishing. finished says the report finishes a
 // viewing; count is whether it counts as watched: once per at (a stop
 // sent again with the same at isn't counted twice). One write: two
 // reports crossing can't both pass.
@@ -189,6 +190,11 @@ func (s *Store) DownloadReport(ctx context.Context, id string, at time.Time, fin
 	}
 	t := at.Unix()
 	if last.Valid && t < last.Int64 {
+		return false, false, nil
+	}
+	// A report of the same at as a viewing finished (a progress that
+	// crossed its stop on the way) doesn't undo it.
+	if !finished && done.Valid && done.Int64 == t {
 		return false, false, nil
 	}
 	count = finished && (!done.Valid || done.Int64 != t)
