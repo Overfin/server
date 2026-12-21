@@ -166,6 +166,11 @@ func setSeason(ctx context.Context, tx *sql.Tx, series string, se Season, at tim
 // SetOwnSeasons keeps a series' seasons as TMDB's own order has them,
 // fetched at, while it's shown in another: which episode each file is.
 func (s *Store) SetOwnSeasons(ctx context.Context, series string, seasons []Season, at time.Time) error {
+	done, ok := s.tmdbWrite(ctx)
+	if !ok {
+		return nil // TMDB's token was removed since this was fetched
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
