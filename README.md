@@ -141,12 +141,9 @@ What's next is in [ROADMAP.md](ROADMAP.md).
 
 ## Security
 
-Every browser is untrusted, and so is every file it reads. Every route
-is declared, ffmpeg gets closed values only (never a path or an argument
-from a request), images are re-encoded, and nothing is collected for
-analytics. The rules are in [SECURITY.md](SECURITY.md), the threats they
-answer in [THREAT_MODEL.md](THREAT_MODEL.md). Nobody outside the project
-has reviewed them yet.
+Every browser is untrusted, and so is every file it reads:
+[the rules, in short](docs/features.md#security-in-short). Nobody outside
+the project has reviewed them yet.
 
 ## Guides
 
@@ -171,16 +168,8 @@ has reviewed them yet.
 
 ## Build on it
 
-```
-browser ──▶ the site (overfin-web, or your own)
-   └──▶ /api/v1/*  ──▶  Overfin  ──▶  your files, ffmpeg (private)
-```
-
-- **The API**: [api/openapi.yaml](api/openapi.yaml) (endpoints not served
-  yet are marked `x-status: planned`).
-- **The JavaScript SDK**: [sdk/js](sdk/js), no dependencies, with a player.
-- **The official web app**: [overfin-web](https://github.com/overfin/web),
-  in Svelte, on the public API only.
+The API, the JavaScript SDK and the official web app, which uses nothing
+but that API: [building your own client](docs/features.md#building-your-own-client).
 
 ## Development
 

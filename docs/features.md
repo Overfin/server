@@ -128,12 +128,9 @@ and [Overfin for Android](https://github.com/overfin/android) and
 
 The main gaps (details in [ROADMAP.md](../ROADMAP.md)):
 
-- An iPhone app, apps for TVs other than Android TV and LG's, a desktop
-  app ([Overfin for desktop](https://github.com/overfin/desktop) is being built: Linux
-  first, then Windows), and a sign-in for native apps. On Android phones and Android TV,
-  [Overfin for Android](https://github.com/overfin/android) shows a
-  server's site in an app, and on LG TVs [Overfin for webOS](https://github.com/overfin/webos)
-  does.
+- Apps for the platforms that have none yet (which do:
+  [Where it stands](../README.md#where-it-stands)), and a sign-in for
+  native apps.
 - Emails beyond accounts and federation (confirming an address, a new
   password, invitations, notices about accounts, pairing codes and
   pairing requests are there).

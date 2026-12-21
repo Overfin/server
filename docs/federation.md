@@ -30,7 +30,7 @@ Overfin doesn't tie your friends to Overfin.
   Kids…), their titles go into yours by the same rules: kind, genres,
   language, keywords, age. Search, genres, counts and title pages include
   them.
-- **One title, wherever it is.** A film you both have is one title, not
+- **One title, every copy.** A film you both have is one title, not
   two, with every copy of it: yours and the other server's. The player
   chooses among them for the device, as it does for yours: your copies
   that play as they are first, then a paired server's that does, then

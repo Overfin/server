@@ -80,7 +80,7 @@ Federation isn't limited to Overfin. Any compatible media server can participate
 
 Your media server doesn't need to face the internet.
 
-Overfin separates its public-facing gateway from its private backend. An optional lightweight gateway can run on a separate machine or VPS, while your media, private data, administration and transcoding remain at home.
+Overfin separates its public-facing gateway from its private backend. An optional lightweight gateway can run on a separate machine or VPS, while your media, private data, administration and converting remain at home.
 
 The backend establishes the connection to the remote gateway, eliminating the need for inbound port forwarding.
 
@@ -101,13 +101,7 @@ Through MSFP, Overfin aims to help build an interconnected media ecosystem held 
 
 Overfin is one implementation of that vision, not its boundary.
 
-## Where it stands
-
-Development began in October 2026. Overfin already powers a real, everyday media server, but remains a young, pre-release project.
-
-Explore the [live demo](https://demo.overfin.org/), inspect the [source code](https://github.com/Overfin/server) and experiment with it.
-
-Don't rely on it for anything critical just yet.
+Overfin is young, and a pre-release: [where it stands](../README.md#where-it-stands).
 
 ---
 
