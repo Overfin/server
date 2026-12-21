@@ -1,10 +1,13 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/overfin/server/internal/seal"
 )
 
 // A download's playback is kept for its late reports: within the
@@ -146,5 +149,81 @@ func TestRecordPlayByTime(t *testing.T) {
 	s.RecordPlay(ctx, prof.ID, key, "", 0, true, at.Add(2*time.Hour))
 	if st := state(); st.PositionMs != 0 || !st.LastPlayedAt.Equal(at.Add(2*time.Hour)) || st.PlayCount != 2 {
 		t.Errorf("a newer finished viewing: %+v", st)
+	}
+}
+
+// A download counts in its account's day however its profile goes: its
+// record goes with the profile (rule 58), its start stays, so deleting a
+// profile gives no download back; one that never started counts in no
+// day.
+func TestDownloadDayOutlivesProfile(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	acct, _, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	now := time.Now().UTC().Truncate(time.Second)
+	two, _ := s.AddProfile(ctx, acct.ID, NewProfile{Name: "Two", Kind: "standard"}, 5)
+	d := DownloadPlay{ID: "play_two", AccountID: acct.ID, ProfileID: two.ID, Title: "movie/tmdb/949", ItemID: "item1", CopyID: "v1",
+		ETag: "etag1", Method: "direct", DurationMs: 6_000_000, PlayedAt: now}
+	if ok, err := s.AddDownloadPlay(ctx, d, 1); !ok || err != nil {
+		t.Fatalf("the day's one: %v %v", ok, err)
+	}
+	if err := s.DeleteProfile(ctx, acct.ID, two.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DownloadPlay(ctx, "play_two", acct.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the record, its profile deleted: %v", err)
+	}
+	three, _ := s.AddProfile(ctx, acct.ID, NewProfile{Name: "Three", Kind: "standard"}, 5)
+	d.ID, d.ProfileID = "play_three", three.ID
+	if ok, err := s.AddDownloadPlay(ctx, d, 1); ok || err != nil {
+		t.Errorf("a second of the day, the first's profile deleted: %v %v", ok, err)
+	}
+	if n, err := s.DownloadsSince(ctx, acct.ID, now.Add(-24*time.Hour)); n != 1 || err != nil {
+		t.Errorf("the day's: %d %v", n, err)
+	}
+	// One that never started counts in no day.
+	d.ID = "play_four"
+	if ok, _ := s.AddDownloadPlay(ctx, d, 2); !ok {
+		t.Fatal("the day's second, of two")
+	}
+	if err := s.DeleteDownloadPlay(ctx, "play_four"); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.DownloadsSince(ctx, acct.ID, now.Add(-24*time.Hour)); n != 1 {
+		t.Errorf("after one that didn't start: %d", n)
+	}
+	// Past their 30 days, starts go with the records.
+	if err := s.TrimDownloadPlays(ctx, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.DownloadsSince(ctx, acct.ID, now.Add(-24*time.Hour)); n != 0 {
+		t.Errorf("trimmed: %d", n)
+	}
+}
+
+// Migration 187 on a database that kept downloads already: the day's so
+// far keep counting.
+func TestDownloadStartsMigrated(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	acct, prof, _ := s.CreateAccount(ctx, "subject-1", owner("1"))
+	now := time.Now().UTC().Truncate(time.Second)
+	if ok, err := s.AddDownloadPlay(ctx, DownloadPlay{ID: "play_one", AccountID: acct.ID, ProfileID: prof.ID, Title: "movie/tmdb/949",
+		ItemID: "item1", CopyID: "v1", ETag: "etag1", Method: "direct", DurationMs: 1, PlayedAt: now}, 0); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	path := s.path
+	if _, err := s.db.ExecContext(ctx, `DROP TABLE download_starts; PRAGMA user_version = 186`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	box, _ := seal.New(bytes.Repeat([]byte{9}, 32))
+	again, err := Open(ctx, path, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if n, err := again.DownloadsSince(ctx, acct.ID, now.Add(-24*time.Hour)); n != 1 || err != nil {
+		t.Errorf("the day's after the migration: %d %v", n, err)
 	}
 }
