@@ -304,7 +304,9 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     browser says another site asked.
     - A download's ticket (`purpose: download`, MSFP Media's downloads,
       for an app to keep a copy) lasts 24 hours from its play, without
-      the idle limit or the pause limit, ends at its stop, an
+      the idle limit or the pause limit (a conversion's ends once
+      nothing has read it for 10 minutes: its run holds a transcode),
+      ends at its stop, an
       administrator's or the end of its session or access, and is never
       renewed. It works only in the session that started it, whatever
       profile that session is on since, or none chosen, except in kids

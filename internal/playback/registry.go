@@ -167,6 +167,19 @@ func (s *Stream) converting() bool {
 	return false
 }
 
+// DownloadMadeIdle ends a conversion download of this server's own
+// accounts read by nothing for this long (decided 2026-12-22): its run
+// holds a transcode others wait for, and a phone gone silent would keep
+// it its 24 hours. The app's resume makes a new play. A file's download
+// never idles (MSFP Media playing 6).
+const DownloadMadeIdle = 10 * time.Minute
+
+// idleConversion says whether a download is a conversion (made as HLS)
+// unread for DownloadMadeIdle. The registry's lock is held.
+func (s *Stream) idleConversion(now time.Time) bool {
+	return s.Delivery != nil && s.Delivery.Protocol == wire.ProtocolHLS && now.Sub(s.lastSeen) > DownloadMadeIdle
+}
+
 // Download says whether the playback is a download (MSFP Media playing
 // 6), this server's own accounts' or a paired server's.
 func (s *Stream) Download() bool { return s.Purpose == wire.PurposeDownload }
@@ -484,16 +497,19 @@ func (t *Tickets) live(s *Stream, now time.Time) bool {
 
 // expired says whether a playback is over by time though not yet removed:
 // past its maximum age, or, for this server's own, idle past the idle
-// limit or paused past the pause limit (rule 45), never a download (MSFP
-// Media playing 6: read, stop reading and read again within its 24
-// hours). The janitor removes it (Idle); until then it is refused as
+// limit or paused past the pause limit (rule 45); a download only as a
+// conversion unread for DownloadMadeIdle (a file's, MSFP Media playing 6:
+// read, stop reading and read again within its 24 hours). The janitor removes it (Idle); until then it is refused as
 // ended. The registry's lock is held.
 func (t *Tickets) expired(s *Stream, now time.Time) bool {
 	if !t.live(s, now) {
 		return true
 	}
-	if strings.HasPrefix(s.SessionID, PeerPrefix) || s.Download() {
+	if strings.HasPrefix(s.SessionID, PeerPrefix) {
 		return false
+	}
+	if s.Download() {
+		return s.idleConversion(now)
 	}
 	return (t.IdleLimit > 0 && now.Sub(s.lastSeen) > t.IdleLimit) || t.pausedTooLong(s, now)
 }
@@ -957,7 +973,8 @@ func (t *Tickets) Latest(sessionID, profileID string, now time.Time) (*Stream, b
 
 // Idle lists this server's own playbacks with no activity for longer than
 // idle, those paused past the pause limit, and those past their maximum
-// age; a download only past its 24 hours. A paired server's viewer's are
+// age; a download only past its 24 hours, or as a conversion unread for
+// DownloadMadeIdle. A paired server's viewer's are
 // never listed: the MSFP engine ends them as MSFP says (MSFP playback
 // section 6.3: a download never idles, a scan has a life of its own), and
 // stops them here (PeerHost.Stop).
@@ -969,7 +986,8 @@ func (t *Tickets) Idle(now time.Time, idle time.Duration) []*Stream {
 		if strings.HasPrefix(s.SessionID, PeerPrefix) {
 			continue
 		}
-		if !t.live(s, now) || !s.Download() && (now.Sub(s.lastSeen) > idle || t.pausedTooLong(s, now)) {
+		if !t.live(s, now) || s.Download() && s.idleConversion(now) ||
+			!s.Download() && (now.Sub(s.lastSeen) > idle || t.pausedTooLong(s, now)) {
 			out = append(out, s)
 		}
 	}
