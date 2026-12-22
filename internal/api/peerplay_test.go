@@ -727,10 +727,14 @@ func TestPeerDownloadsWithinLimits(t *testing.T) {
 	if err := x.b.SetLimits(ctx, x.aOnB.ID, msfp.Limits{Streams: 2, Transcodes: 1, Downloads: 1, ScansPerDay: 5}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "A told of B's limits", func() bool {
-		v, err := x.a.Check(ctx, x.bOnA.ID)
-		return err == nil && v.TheirLimits != nil && v.TheirLimits.Downloads == 1
-	})
+	// A learns B's limits from B's libraries answer (MSFP catalog), at its
+	// next reading of B: read now (a hello carries none).
+	if _, err := x.a.TheirLibraries(ctx, x.bOnA.ID); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := x.a.Peer(ctx, x.bOnA.ID); err != nil || v.TheirLimits == nil || v.TheirLimits.Downloads != 1 {
+		t.Fatalf("A told of B's limits: %+v %v", v.TheirLimits, err)
+	}
 	rp, err := x.a.Play(ctx, x.bOnA.ID, msfp.PlayRequest{Title: key, Purpose: msfp.PurposeDownload, Delivery: msfp.DeliveryFile})
 	if err != nil || rp.Protocol != "file" || rp.Size != int64(len(x.played.file)) {
 		t.Fatalf("a download: %+v %v", rp, err)

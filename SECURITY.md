@@ -304,7 +304,9 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     browser says another site asked.
     - A download's ticket (`purpose: download`, MSFP Media's downloads,
       for an app to keep a copy) lasts 24 hours from its play, without
-      the idle limit or the pause limit, ends at its stop, an
+      the idle limit or the pause limit (a conversion's ends once
+      nothing has read it for 10 minutes: its run holds a transcode),
+      ends at its stop, an
       administrator's or the end of its session or access, and is never
       renewed. It works only in the session that started it, whatever
       profile that session is on since, or none chosen, except in kids
@@ -433,8 +435,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     - per account: what it said it likes (when the operator asks), and,
       with Overfin's own sign-in, the email, a hash of the password
       (PBKDF2-SHA256, 600,000 rounds), keyed hashes of the links sent or
-      copied for it, whether it waits for setup or confirmation, and until
-      a registration is confirmed, its invitation, sealed;
+      copied for it, whether it waits for setup or confirmation, until
+      a registration is confirmed, its invitation, sealed, and when each
+      of its downloads started (nothing of the profile, title or copy),
+      30 days, so a profile deleted gives none of the day's back;
     - for the admin side: invitations, account expiry and limits, labels
       the operator sets, notices sent, screens' codes (hashed), history
       copies (the other server's user ID);

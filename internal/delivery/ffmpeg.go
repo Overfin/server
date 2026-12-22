@@ -920,7 +920,11 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 	if n >= 0 {
 		d.asked = n
 		high := d.refresh()
-		if !d.done[n] && (n < d.runStart || n > high+farAhead) {
+		// No run, and none about to (a restart whose request went away
+		// while the run before ended, or whose ffmpeg didn't start): one
+		// starts here, as for a segment out of the run's reach.
+		noRun := func() bool { return d.cmd == nil && d.switching == 0 }
+		if !d.done[n] && (n < d.runStart || n > high+farAhead || noRun()) {
 			from, err := d.startFor(ctx, n)
 			if err != nil {
 				return nil, err
@@ -929,7 +933,7 @@ func (m *FFmpegMaker) Segment(ctx context.Context, id, name string) (*os.File, e
 			high = d.refresh()
 			// Unless the run makes the segment it would start at soon,
 			// and goes on to n (another request may have started it).
-			if !d.done[n] && (from < d.runStart || from > high+farAhead) {
+			if !d.done[n] && (from < d.runStart || from > high+farAhead || noRun()) {
 				if err := d.run(ctx, from); errors.Is(err, ErrGone) || ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 					return nil, err
 				} else if err != nil {

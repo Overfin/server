@@ -68,6 +68,9 @@ type exportAccountJSON struct {
 	Limits    exportLimitsJSON `json:"limits"`
 	// Tastes are what the account said it likes, when it was asked.
 	Tastes *tastesJSON `json:"tastes,omitempty"`
+	// DownloadStarts are when its downloads started, 30 days, kept for
+	// its downloads of the day (those of profiles deleted since too).
+	DownloadStarts []string `json:"downloadStarts,omitempty"`
 }
 
 type exportLimitsJSON struct {
@@ -233,6 +236,15 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 		case t != nil:
 			tj := tastesOf(t)
 			out.Account.Tastes = &tj
+		}
+		starts, err := a.Sessions.Store.DownloadStarts(ctx, acct.ID)
+		if err != nil {
+			a.Logger.Error("reading the account's downloads started for an export failed", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
+		for _, at := range starts {
+			out.Account.DownloadStarts = append(out.Account.DownloadStarts, at.UTC().Format(time.RFC3339))
 		}
 		switch u, err := a.Sessions.Store.UserBySubject(ctx, acct.Subject); {
 		case err == nil:

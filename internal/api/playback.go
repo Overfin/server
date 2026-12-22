@@ -373,7 +373,10 @@ func (pb Playback) progress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Profile == nil {
-		problem.Send(w, problem.ProfileRequired, "")
+		// No playback but a download's is reported on with no profile (an
+		// app on its profile picker): one past its 30 days, forgotten, is
+		// unknown as any other.
+		problem.Send(w, problem.NotFound, "")
 		return
 	}
 	id := r.PathValue("id")
@@ -430,7 +433,9 @@ func (pb Playback) stop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Profile == nil {
-		problem.Send(w, problem.ProfileRequired, "")
+		// Unknown with no profile (a download's past its 30 days, from an
+		// app on its profile picker): already stopped.
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if s, ended, ok := pb.Tickets.ByID(r.PathValue("id"), c.Profile.ID, time.Now()); ok && ended == nil {

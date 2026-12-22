@@ -94,7 +94,9 @@ func (pb Playback) downloadReport(w http.ResponseWriter, r *http.Request, c *Cal
 	if req.At != nil {
 		rep.At, rep.AtSaid = time.Unix(*req.At, 0), true
 	}
-	out, err := state.Apply(call, rep, now)
+	// Its play is kept in whole seconds: the 30 days' last second is
+	// taken whole (MSFP Media playing 6: "that last second included").
+	out, err := state.Apply(call, rep, now.Truncate(time.Second))
 	if err != nil {
 		var rf *wire.PlayRefusal
 		if errors.As(err, &rf) && rf.Status == http.StatusGone {
@@ -106,7 +108,14 @@ func (pb Playback) downloadReport(w http.ResponseWriter, r *http.Request, c *Cal
 	}
 	recorded := out.Effect == wire.EffectRecorded || out.Effect == wire.EffectRecordedAndEnded
 	if recorded && out.HasPosition {
-		pb.recordDownload(ctx, d, out.PositionMs, out.At, call == wire.CallStop)
+		// The playback's order is by its at as sent; what the title keeps,
+		// at most now: a device's clock ahead (at up to 5 minutes after
+		// the server's) would leave the title's live reports older.
+		played := out.At
+		if played.After(now) {
+			played = now
+		}
+		pb.recordDownload(ctx, d, out.PositionMs, out.At, played, call == wire.CallStop)
 	}
 	// A paired server's copy: the report goes on to it (passReport),
 	// before the download ends here (which stops it there).
@@ -150,7 +159,7 @@ func (pb Playback) downloadTracks(w http.ResponseWriter, r *http.Request, c *Cal
 	if c.Session.LoginKids && (c.Profile == nil || c.Profile.ID != d.ProfileID) {
 		return false // kids mode: another profile's is as unknown
 	}
-	if time.Now().After(d.PlayedAt.Add(wire.LateReports)) {
+	if time.Now().Truncate(time.Second).After(d.PlayedAt.Add(wire.LateReports)) {
 		problem.Send(w, problem.PlaybackStopped, "")
 		return true
 	}
@@ -178,13 +187,13 @@ func (pb Playback) downloadTracks(w http.ResponseWriter, r *http.Request, c *Cal
 }
 
 // recordDownload keeps where a download's report says its profile is in
-// the title, at its time: the latest at of the playback only
+// the title, at its time (at; played, the time the title keeps): the latest at of the playback only
 // (store.DownloadReport), and by the same marks as a live playback's
 // (record): under resumeFrom, a peek, nothing; past the title's watched
 // mark, nothing until the viewing ends (stop), then watched once more,
 // once for that at. A download's reports say nothing of where a viewing
 // began: one that stops past the mark is a viewing finished.
-func (pb Playback) recordDownload(ctx context.Context, d *store.DownloadPlay, positionMs int64, at time.Time, ending bool) {
+func (pb Playback) recordDownload(ctx context.Context, d *store.DownloadPlay, positionMs int64, at, played time.Time, ending bool) {
 	// The report is answered: a client leaving now doesn't undo it.
 	ctx = context.WithoutCancel(ctx)
 	st := pb.Library.Provisioner.Store
@@ -204,7 +213,7 @@ func (pb Playback) recordDownload(ctx context.Context, d *store.DownloadPlay, po
 	}
 	if d.Peer != "" {
 		// A paired server's copy: the title, without a copy here.
-		if err := pb.recordPeer(ctx, d.ProfileID, d.Peer, d.Title, positionMs, finished, at); err != nil {
+		if err := pb.recordPeer(ctx, d.ProfileID, d.Peer, d.Title, positionMs, finished, played); err != nil {
 			pb.Logger.Error("recording where a profile is in a title failed", "playback", d.ID, "err", err)
 		}
 		return
@@ -218,7 +227,7 @@ func (pb Playback) recordDownload(ctx context.Context, d *store.DownloadPlay, po
 		}
 		title = keys[d.ItemID]
 	}
-	if err := pb.recordItem(ctx, d.ProfileID, title, d.ItemID, positionMs, finished, at); err != nil {
+	if err := pb.recordItem(ctx, d.ProfileID, title, d.ItemID, positionMs, finished, played); err != nil {
 		pb.Logger.Error("recording where a profile is in a title failed", "playback", d.ID, "err", err)
 	}
 }

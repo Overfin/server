@@ -32,7 +32,7 @@ import (
 
 // peerCallTime bounds a call to a paired server made while the app
 // waits: a download's play, a report passed on.
-const peerCallTime = 30 * time.Second
+const peerCallTime = playback.PeerCallTime
 
 // downloadPeerCopy starts a download of a paired server's copy of t: the
 // one the request names, else the first (when this server has none). Not

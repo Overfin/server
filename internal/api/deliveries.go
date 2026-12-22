@@ -281,7 +281,26 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 			return
 		case err == nil:
 		case delivery.AsRefusal(err) != nil:
-			pb.Logger.Info("a segment refused: the server is busy", "why", delivery.AsRefusal(err).Why)
+			why := delivery.AsRefusal(err).Why
+			if why == "maker-failed" && st.Download() && !peerTicket(st) {
+				// A download's conversion that failed is made again by
+				// nothing under its ticket (its app reads on from where it
+				// stopped, never far ahead): it ends now, its transcode
+				// freed rather than held its 24 hours, and the app, told
+				// as of any ended ticket, makes a new play (a new run).
+				pb.Logger.Info("a download's conversion failed: the download ends", "playback", st.ID)
+				pb.end(st, "stopped", "")
+				if !st.Served() {
+					// Nothing of it served: it counts in no day, as one
+					// that didn't start (its start and record go).
+					if err := pb.Library.Provisioner.Store.DeleteDownloadPlay(context.WithoutCancel(r.Context()), st.ID); err != nil {
+						pb.Logger.Warn("could not forget a download that brought nothing", "playback", st.ID, "err", err)
+					}
+				}
+				problem.Send(w, problem.TicketRefused, "")
+				return
+			}
+			pb.Logger.Info("a segment refused: the server is busy", "why", why)
 			problem.Send(w, problem.ServerBusy, "")
 			return
 		default:
@@ -289,6 +308,9 @@ func (s Stream) serveDelivery(w http.ResponseWriter, r *http.Request, st *playba
 			return
 		}
 		defer f.Close()
+		if segment != "-1.mp4" {
+			st.MarkServed() // the init segment alone is nothing of the media
+		}
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		w = paced(ctx, st, pb.keepInUse(ctx, cancel, st, w))
