@@ -95,7 +95,7 @@ internet: [how it's built, and why](docs/architecture.md).
 ## Federation
 
 Two servers whose operators trust each other can pair, and share
-libraries both ways. Federation is [MSFP](https://github.com/msfp-io/msfp-spec),
+libraries both ways. Federation is [MSFP](https://github.com/oshsp/msfp-spec),
 an open protocol: the other server doesn't have to be Overfin, only to
 speak MSFP (today, other Overfin servers do, and Jellyfin with the
 [MSFP plugin](https://github.com/C0PT3R/jellyfin-plugin-msfp)).

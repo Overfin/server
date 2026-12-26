@@ -4290,7 +4290,7 @@ paths:
       summary: Another server uses this server's pairing code
       description: |
         Server to server, never for apps (ROADMAP.md milestone 6, SECURITY.md
-        rules 94 and 95), in MSFP version 1 (github.com/msfp-io/msfp-spec),
+        rules 94 and 95), in MSFP version 1 (github.com/oshsp/msfp-spec),
         over HTTPS only. Every federation route is the MSFP engine's (package
         msfp), Overfin its host; Overfin speaks the core, catalog, playback,
         media and video, never music. The caller signs the request with its federation

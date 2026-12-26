@@ -12,7 +12,7 @@ made by hand, one server with one other, or among friends through a
 shared until both of you say so.
 
 **The other server doesn't have to be Overfin.** Federation in Overfin is
-[MSFP](https://github.com/msfp-io/msfp-spec), the Media Server Federation
+[MSFP](https://github.com/oshsp/msfp-spec), the Media Server Federation
 Protocol: an open protocol of its own, with a public specification, test
 vectors and a conformance suite. Any media server that implements it
 can pair with yours. Today that's other Overfin servers, and Jellyfin
@@ -469,10 +469,10 @@ Building your own server that pairs with Overfin? Servers speak MSFP, the
 Media Server Federation Protocol, version 0 (its core, and the parts
 catalog, playback, media, video and groups; Overfin has no music): its
 specification and test vectors are at
-[github.com/msfp-io/msfp-spec](https://github.com/msfp-io/msfp-spec).
+[github.com/oshsp/msfp-spec](https://github.com/oshsp/msfp-spec).
 What a title and a copy are, and how a copy is listed, asked for,
 fetched and played, is MSFP Media version 0
-([github.com/msfp-io/msfp-media](https://github.com/msfp-io/msfp-media)),
+([github.com/oshsp/msfp-media](https://github.com/oshsp/msfp-media)),
 which MSFP carries between servers; Overfin's own players speak it too,
 through Overfin's API.
 Overfin follows version 0 (a draft; numbered 1 before 2026-11-20). It does key rotation and revocation
@@ -501,7 +501,7 @@ discovery = true
 ```
 
 Overfin's federation is the MSFP engine for Go,
-[msfp-io/msfp-go](https://github.com/msfp-io/msfp-go) (package `msfp`,
+[oshsp/msfp-go](https://github.com/oshsp/msfp-go) (package `msfp`,
 with `wire`, the protocol's toolkit): Overfin
 hosts it, with its records in Overfin's database, its own libraries and
 titles, its playback and media, and its connections to other servers

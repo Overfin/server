@@ -70,7 +70,7 @@ Their titles appear alongside yours in categories, search results and title page
 
 Playback happens through your own server. Your profiles, history, playback positions and kids limits remain yours. The paired server never learns who is watching.
 
-This is made possible by [MSFP](https://github.com/msfp-io/msfp-spec), the Media Server Federation Protocol.
+This is made possible by [MSFP](https://github.com/oshsp/msfp-spec), the Media Server Federation Protocol.
 
 **An open protocol, not a closed ecosystem.**
 

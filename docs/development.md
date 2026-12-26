@@ -31,7 +31,7 @@ and `docker compose up -d`.
 Go with the standard library and seven dependencies (a TOML parser, a
 pure-Go SQLite, the Go team's golang.org/x/crypto for the gateway's
 certificates from Let's Encrypt and golang.org/x/sys for Linux's file
-events, [msfp-go](https://github.com/msfp-io/msfp-go),
+events, [msfp-go](https://github.com/oshsp/msfp-go),
 MSFP's engine, which brings filippo.io/edwards25519, the group arithmetic
 inside the standard library's Ed25519, for MSFP's strict key and signature
 checks, [reelmark](https://github.com/C0PT3R/reelmark), which finds

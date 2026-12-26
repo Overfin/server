@@ -459,7 +459,7 @@ What media server users have asked for since 2019 under that name (the
 "Federated servers" feature request, among the most voted, which was
 declined) is what Plex calls shared servers: a friend's libraries appear
 next to yours, in the same site and apps, with one login. Overfin does it
-server to server, over [MSFP](https://github.com/msfp-io/msfp-spec), the
+server to server, over [MSFP](https://github.com/oshsp/msfp-spec), the
 Media Server Federation Protocol: an open protocol with a public
 specification, test vectors and a conformance suite, so servers other than
 Overfin can pair too (Jellyfin does, with the
