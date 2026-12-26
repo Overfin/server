@@ -170,7 +170,8 @@ func (s *Store) ownKeys(ctx context.Context, states []Personal) ([]Personal, err
 	return states, nil
 }
 
-// mergePersonal merges states, already under the keys kept here, in tx.
+// mergePersonal merges states, already under the keys kept here, in tx,
+// each film's and episode's last play an event (copiedEvents).
 func mergePersonal(ctx context.Context, tx *sql.Tx, profileID string, states []Personal) error {
 	// Plays brought in are real plays (played_at).
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO profile_titles (profile_id, title, item_id, position_ms,
@@ -199,7 +200,7 @@ func mergePersonal(ctx context.Context, tx *sql.Tx, profileID string, states []P
 			return err
 		}
 	}
-	return nil
+	return copiedEvents(ctx, tx, profileID, states)
 }
 
 // PersonalStates returns what a profile did with these titles, by title
@@ -422,19 +423,6 @@ func (s *Store) NextUp(ctx context.Context, profileID, seriesID string, offset, 
 	return s.ids(ctx, q, append(args, limit, offset)...)
 }
 
-// History lists, by title key, the films and episodes a profile played,
-// the last played first: one line each, at its last play (only the last is
-// kept, so a title watched again moves up; one marked watched by hand
-// counts from then). Series and seasons aren't lines of their own; a
-// title without a date (a history copied without one) isn't listed, nor
-// one that merges wrote 0 for (before they kept no date as none).
-func (s *Store) History(ctx context.Context, profileID string, offset, limit int) ([]string, error) {
-	return s.ids(ctx, `SELECT title FROM profile_titles
-		WHERE profile_id = ? AND last_played_at > 0
-			AND (title LIKE 'movie/%' OR title GLOB 'series/*/*/e*' OR title GLOB 'series/*/*/s*/e*' OR title LIKE 'item/%')
-		ORDER BY last_played_at DESC, title LIMIT ? OFFSET ?`, profileID, limit, offset)
-}
-
 func (s *Store) ids(ctx context.Context, q string, args ...any) ([]string, error) {
 	rows, err := s.read.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -470,7 +458,7 @@ func (s *Store) ForgetProgress(ctx context.Context, profileID, title string) err
 
 // ClearPersonal forgets everything kept about a profile's titles, the
 // audio and subtitles it chose for each included (they'd still show what
-// it watched).
+// it watched), and its playback events.
 func (s *Store) ClearPersonal(ctx context.Context, profileID string) error {
 	// All or nothing: a clearing cut short isn't half done.
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -478,7 +466,7 @@ func (s *Store) ClearPersonal(ctx context.Context, profileID string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"continue_dismissed", "not_interested", "title_tracks", "profile_titles"} {
+	for _, table := range []string{"continue_dismissed", "not_interested", "title_tracks", "profile_titles", "playback_events"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE profile_id = ?`, profileID); err != nil {
 			return err
 		}

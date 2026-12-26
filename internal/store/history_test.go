@@ -119,7 +119,7 @@ func TestHistoryFilmCopies(t *testing.T) {
 }
 
 // A favorite never played, merged with a copied history's favorite that
-// has no date either, stays undated: it isn't a line of History.
+// has no date either, stays undated: it makes no event.
 func TestHistoryUndatedMerge(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
@@ -139,7 +139,7 @@ func TestHistoryUndatedMerge(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `UPDATE profile_titles SET last_played_at = 0 WHERE profile_id = ?`, prof.ID); err != nil {
 		t.Fatal(err)
 	}
-	if titles, err := s.History(ctx, prof.ID, 0, 10); err != nil || len(titles) != 0 {
-		t.Errorf("history: %v %v, want none", titles, err)
+	if titles := eventTitles(t, s, prof.ID); len(titles) != 0 {
+		t.Errorf("events: %v, want none", titles)
 	}
 }

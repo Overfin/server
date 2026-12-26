@@ -458,6 +458,19 @@ export interface Person {
   credits: { title: TitleSummary; roles?: string[] }[];
 }
 
+/** One of the profile's playback events: when it was last watched, the title; linked false, a title the profile may no longer see (no page, no userState). */
+export interface PlaybackEvent {
+  id: string;
+  at: string;
+  title: TitleSummary;
+  linked: boolean;
+}
+
+export interface PlaybackPage {
+  items: PlaybackEvent[];
+  nextCursor?: string;
+}
+
 export interface TitlePage {
   items: TitleSummary[];
   nextCursor?: string;
@@ -916,8 +929,10 @@ export class Overfin {
   pages(query?: TitleQuery): AsyncGenerator<TitlePage>;
   /** Started titles and each followed series' next episode, a library's or not. */
   continueWatching(limit?: number): Promise<TitleSummary[]>;
-  /** The profile's history: each film and episode played, the last played first, with its date (userState.lastPlayedAt). */
-  history(options?: { limit?: number; cursor?: string }): Promise<TitlePage>;
+  /** The profile's playback events, its History page: each playback of 15 seconds at least, the last watched first (since 0.16). */
+  playbacks(options?: { limit?: number; cursor?: string }): Promise<PlaybackPage>;
+  /** Removes one of the profile's playback events, or all (no id); nothing else changes. Not for kids profiles (since 0.16). */
+  removePlaybacks(id?: string): Promise<null>;
   /** What leaves the server soon for the profile, the first to leave first. */
   leaving(): Promise<TitleSummary[]>;
   /** A library's genres (every library's without one), or a category's, for filters. */

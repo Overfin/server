@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -237,8 +238,14 @@ func showFiles(ctx context.Context, tx *sql.Tx, series string) error {
 
 // mergeMarks adds what profiles did under one key to what they did under
 // another, the way two copies of one title add up (MergePersonal), then drops
-// the first: from selects (profile_id, title, new) from profile_titles p.
+// the first: from selects (profile_id, title, new) from profile_titles p,
+// naming no other table profile_titles.
 func mergeMarks(ctx context.Context, tx *sql.Tx, from string, args ...any) error {
+	// The profiles' events move the same way (moveEvents), whether the
+	// title has a state or not.
+	if err := moveEvents(ctx, tx, strings.ReplaceAll(from, "profile_titles", "playback_events"), args...); err != nil {
+		return err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT p.profile_id, p.title, n.new `+from, args...)
 	if err != nil {
 		return err

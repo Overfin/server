@@ -198,6 +198,7 @@ func (pb Playback) stopped(s *playback.Stream, reason string) {
 			if !s.Download() {
 				s.Recording.Lock()
 				pb.record(ctx, s, snap.PositionTicks/10_000, true)
+				pb.streamEvent(ctx, s)
 				s.Recording.Unlock()
 			}
 			if eng != nil && !rm.Replaced.Load() {
@@ -228,6 +229,7 @@ func (pb Playback) stopped(s *playback.Stream, reason string) {
 			if !s.Download() {
 				s.Recording.Lock()
 				pb.record(ctx, s, snap.PositionTicks/10_000, true)
+				pb.streamEvent(ctx, s)
 				s.Recording.Unlock()
 			}
 			if pb.Delivery != nil {
@@ -416,6 +418,7 @@ func (pb Playback) progressed(ctx context.Context, s *playback.Stream, positionM
 	defer s.Recording.Unlock()
 	if pb.Tickets.Current(s) {
 		pb.record(ctx, s, positionMs, false)
+		pb.streamEvent(ctx, s)
 	}
 }
 

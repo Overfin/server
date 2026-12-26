@@ -242,11 +242,15 @@ export class Overfin {
   async continueWatching(limit = 20) { return (await this.request('GET', `/titles/continue${toQuery({ limit })}`)).items; }
   async leaving() { return (await this.request('GET', '/titles/leaving')).items; }
   /**
-   * The profile's history: each film and episode it played, the last
-   * played first, each with its date (userState.lastPlayedAt). One page:
-   * { items, nextCursor? }; give nextCursor back for the next.
+   * The profile's playback events, its History page: each playback of a
+   * film or an episode, 15 seconds at least, the last watched first. One
+   * page: { items: [{ id, at, title, linked }], nextCursor? }; give
+   * nextCursor back for the next. linked false: a title the profile may
+   * no longer see, without its page (since 0.16).
    */
-  history({ limit, cursor } = {}) { return this.request('GET', `/titles/history${toQuery({ limit, cursor })}`); }
+  playbacks({ limit, cursor } = {}) { return this.request('GET', `/me/playbacks${toQuery({ limit, cursor })}`); }
+  /** Removes one of the profile's playback events, or all of them (no id); nothing else changes. Not for kids profiles (since 0.16). */
+  removePlaybacks(id) { return this.request('DELETE', id ? `/me/playbacks/${enc(id)}` : '/me/playbacks'); }
   async genres(libraryId, categoryId) { return (await this.request('GET', `/genres${toQuery({ library: libraryId, category: categoryId })}`)).items; }
   /** The operator's categories, and whether the menu shows the libraries. */
   categories() { return this.request('GET', '/categories'); }
@@ -269,7 +273,7 @@ export class Overfin {
   forgetProgress(id) { return this.request('DELETE', `/titles/${enc(id)}/progress`); }
   /** What playing a series plays: { title (an episode), positionMs }. */
   upNext(seriesId) { return this.request('GET', `/titles/${enc(seriesId)}/up-next`); }
-  /** Forgets what the active profile watched. Not for kids profiles. */
+  /** Forgets what the active profile watched, its playback events with it. Not for kids profiles. */
   clearHistory() { return this.request('DELETE', '/me/history'); }
 
   // ---- Watchlist (the watchlist plugin) -------------------------------------

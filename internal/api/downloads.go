@@ -204,7 +204,21 @@ func (pb Playback) recordDownload(ctx context.Context, d *store.DownloadPlay, po
 	case err != nil:
 		pb.Logger.Error("keeping a download's report failed", "playback", d.ID, "err", err)
 		return
-	case !kept, !ok:
+	case !kept:
+		return
+	}
+	title := d.Title
+	if title == "" {
+		keys, err := st.TitleKeys(ctx, []string{d.ItemID})
+		if err != nil {
+			pb.Logger.Error("reading a download's title failed", "playback", d.ID, "err", err)
+			return
+		}
+		title = keys[d.ItemID]
+	}
+	pb.downloadEvent(ctx, d, title, positionMs, played, ending)
+	switch {
+	case !ok:
 		return
 	case finished && !count:
 		return // that viewing counted already
@@ -217,15 +231,6 @@ func (pb Playback) recordDownload(ctx context.Context, d *store.DownloadPlay, po
 			pb.Logger.Error("recording where a profile is in a title failed", "playback", d.ID, "err", err)
 		}
 		return
-	}
-	title := d.Title
-	if title == "" {
-		keys, err := st.TitleKeys(ctx, []string{d.ItemID})
-		if err != nil {
-			pb.Logger.Error("reading a download's title failed", "playback", d.ID, "err", err)
-			return
-		}
-		title = keys[d.ItemID]
 	}
 	if err := pb.recordItem(ctx, d.ProfileID, title, d.ItemID, positionMs, finished, played); err != nil {
 		pb.Logger.Error("recording where a profile is in a title failed", "playback", d.ID, "err", err)

@@ -743,7 +743,7 @@ paths:
       summary: Forget what the active profile watched
       description: Clears what Overfin keeps about the active profile's
         titles (where it stopped, what it watched, how many times, its
-        favorites). Kids profiles get
+        favorites) and its playback events. Kids profiles get
         `owner-only`.
       tags: [account]
       responses:
@@ -751,6 +751,71 @@ paths:
           description: Cleared.
         "403":
           $ref: "#/components/responses/OwnerOnly"
+
+  /me/playbacks:
+    get:
+      operationId: listPlaybacks
+      summary: The active profile's playback events (its History page)
+      description: >-
+        Each playback of a film or an episode that played 15 seconds at
+        least, the last watched first, at when it was last watched: a
+        title played twice is two lines. A playback paused and resumed
+        later is one, so is one replaced by another version or track; a
+        download's viewings are one each. Marking a title watched by hand
+        makes none. Every one is listed, a title the profile may no longer
+        see too (its age or categories changed, or it left the libraries),
+        without its page: `linked` false, and the title without
+        `userState`. The cursor is the page's last event, so a removal
+        meanwhile skips none. Since 0.16.
+      tags: [account]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: The last watched first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybackPage"
+    delete:
+      operationId: removePlaybacks
+      summary: Remove all the active profile's playback events
+      description: >-
+        Removes them only: what the profile did with each title (where it
+        stopped, whether it watched it, its favorites) stays; DELETE
+        /me/history clears that, and the events with it. Kids profiles get
+        `owner-only`, so an account's owner can check what they watched.
+        Since 0.16.
+      tags: [account]
+      responses:
+        "204":
+          description: Removed.
+        "403":
+          $ref: "#/components/responses/OwnerOnly"
+
+  /me/playbacks/{id}:
+    delete:
+      operationId: removePlayback
+      summary: Remove one of the active profile's playback events
+      description: >-
+        As DELETE /me/playbacks, for one. A title played again later is a
+        new event. Kids profiles get `owner-only`. Since 0.16.
+      tags: [account]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: event_42
+      responses:
+        "204":
+          description: Removed.
+        "403":
+          $ref: "#/components/responses/OwnerOnly"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /me/subtitles:
     put:
@@ -2558,29 +2623,6 @@ paths:
       responses:
         "200":
           description: Most recently watched first.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TitlePage"
-
-  /titles/history:
-    get:
-      operationId: listHistory
-      summary: The profile's history
-      description: >-
-        Each film and episode the profile played, the last played first,
-        each with its date (`userState.lastPlayedAt`): one line each, at its
-        last play, so a title watched again moves up. A title marked watched
-        by hand counts from then. Series and seasons are no lines of their
-        own, and a title the profile may no longer see is left out. Since
-        0.12.
-      tags: [titles]
-      parameters:
-        - $ref: "#/components/parameters/Limit"
-        - $ref: "#/components/parameters/Cursor"
-      responses:
-        "200":
-          description: The last played first.
           content:
             application/json:
               schema:
@@ -5828,6 +5870,33 @@ components:
                               type: string
                             overview:
                               type: string
+
+    PlaybackPage:
+      allOf:
+        - $ref: "#/components/schemas/PageInfo"
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                required: [id, at, title, linked]
+                properties:
+                  id:
+                    type: string
+                    example: event_42
+                  at:
+                    type: string
+                    format: date-time
+                    description: When it was last watched.
+                  title:
+                    $ref: "#/components/schemas/TitleSummary"
+                  linked:
+                    type: boolean
+                    description: >-
+                      Whether the profile may see the title, and so open
+                      its page.
 
     TitlePage:
       allOf:

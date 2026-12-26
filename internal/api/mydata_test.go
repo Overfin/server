@@ -43,6 +43,8 @@ func TestExportMyData(t *testing.T) {
 	st.SetTitleAudio(ctx, owner, "series/tmdb/1399", "fr")
 	st.SetTitleSubtitles(ctx, owner, "series/tmdb/1399", "")
 	st.DismissContinue(ctx, owner, store.TitleRef{Kind: "series", Source: "tmdb", ID: "70523"}, at)
+	// A playback event, its History page's line.
+	st.StreamEvent(ctx, owner, "play_e", "movie/tmdb/14160", "i2", 60_000, at)
 	// A download's playback, kept for its late reports.
 	acct, _ := st.AccountBySubject(ctx, subject)
 	st.AddDownloadPlay(ctx, store.DownloadPlay{ID: "play_" + strings.Repeat("a", 26), AccountID: acct.ID, ProfileID: owner,
@@ -71,6 +73,7 @@ func TestExportMyData(t *testing.T) {
 		`"series/tmdb/1399":{"audio":"fr","subtitles":""}`, `"series/tmdb/70523":"2026-11-20T20:00:00Z"`,
 		`"downloads":[{"id":"play_aaaaaaaaaaaaaaaaaaaaaaaaaa","title":"movie/tmdb/949","item":"item_i1","versionId":"v1","etag":"e1","method":"direct","playedAt":"2026-11-20T20:00:00Z"},` +
 			`{"id":"play_bbbbbbbbbbbbbbbbbbbbbbbbbb","title":"movie/tmdb/680","pairedServer":"Paired server","versionId":"v2","etag":"e2","method":"transcode","playedAt":"2026-11-20T19:00:00Z"}]`,
+		`"playbacks":[{"title":"movie/tmdb/14160","item":"item_i2","at":"2026-11-20T20:00:00Z"}]`,
 		`"maxDownloads":0,"downloadsPerDay":0,"downloadKbps":0`,
 		// When the account's downloads started (account data, rule 58).
 		`"downloadStarts":["2026-11-20T19:00:00Z","2026-11-20T20:00:00Z"]`} {

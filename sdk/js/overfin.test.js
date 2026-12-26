@@ -140,16 +140,22 @@ test('recommendations come page by page', async () => {
   assert.match(calls[0].url, /cursor=c1/);
 });
 
-test('the history comes page by page', async () => {
+test('the playback events come page by page, and go one or all', async () => {
   const calls = fakeServer({
-    'GET /api/v1/titles/history': () => [200, { items: [{ id: 'title_series_tmdb_1_s1_e2', userState: { played: true, lastPlayedAt: '2026-12-07T20:00:00Z' } }], nextCursor: 'c2' }],
+    'GET /api/v1/me/playbacks': () => [200, { items: [{ id: 'event_7', at: '2026-12-07T20:00:00Z', linked: true, title: { id: 'title_series_tmdb_1_s1_e2' } }], nextCursor: 'c2' }],
+    'DELETE /api/v1/me/playbacks/event_7': () => [204, null],
+    'DELETE /api/v1/me/playbacks': () => [204, null],
   });
   const overfin = new Overfin();
-  const page = await overfin.history({ limit: 30, cursor: 'c1' });
-  assert.equal(page.items[0].userState.lastPlayedAt, '2026-12-07T20:00:00Z');
+  const page = await overfin.playbacks({ limit: 30, cursor: 'c1' });
+  assert.equal(page.items[0].at, '2026-12-07T20:00:00Z');
   assert.equal(page.nextCursor, 'c2');
   assert.match(calls[0].url, /limit=30/);
   assert.match(calls[0].url, /cursor=c1/);
+  assert.equal(await overfin.removePlaybacks('event_7'), null);
+  assert.equal(await overfin.removePlaybacks(), null);
+  assert.deepEqual(calls.slice(1).map((c) => c.method + ' ' + c.url.replace(/^.*\/api\/v1/, '')),
+    ['DELETE /me/playbacks/event_7', 'DELETE /me/playbacks']);
 });
 
 test('marks are PUT or DELETE on the title', async () => {
