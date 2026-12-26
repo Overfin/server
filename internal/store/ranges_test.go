@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // A file holding two episodes (S01E01-E02) is one item; the index keeps a

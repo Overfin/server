@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 )
 
 // sink is the engine's side of an answer: how it was started, and its

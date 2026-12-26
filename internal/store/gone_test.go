@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 )
 
 // When TMDB merges a title into another, what's kept under its old ID

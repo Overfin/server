@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 )
 
 // Groups (MSFP groups part): servers whose operators know each other join

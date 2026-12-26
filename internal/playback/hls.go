@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // A delivery's media playlist, made by a Maker, is parsed, never searched

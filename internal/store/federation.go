@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // Paired servers' titles, as this server's pages read them beside its

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 )
 
 // Groups are kept as given, and so are a code's uses and group.

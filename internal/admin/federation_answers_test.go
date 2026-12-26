@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/msfp-io/msfp-go"
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // A pairing code withdrawn: listed no more; again, or one that isn't, not

@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/msfp-io/msfp-go"
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // Peers as the engine writes them (store/msfp.go), for the tests of what

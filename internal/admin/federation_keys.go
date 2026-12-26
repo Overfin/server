@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 )
 
 // Federation keys (MSFP core section 12, SECURITY.md rules 137 and 138):

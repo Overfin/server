@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 )
 
 func peerKeys(t *testing.T, s *Store, peer string) []string {

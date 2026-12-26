@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/C0PT3R/reelmark"
-	"github.com/msfp-io/msfp-go/describe"
+	"github.com/oshsp/msfp-go/describe"
 
 	"github.com/overfin/server/internal/fflog"
 )

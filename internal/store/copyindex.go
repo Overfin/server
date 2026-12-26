@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // IndexedCopy is a version of a film or an episode (an index item and

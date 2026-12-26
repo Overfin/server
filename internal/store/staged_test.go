@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 )
 
 // A whole-list reading staged page by page (msfp.ReadingTx): what was

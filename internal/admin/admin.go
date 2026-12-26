@@ -26,7 +26,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 
 	"github.com/overfin/server/internal/catalog"
 	"github.com/overfin/server/internal/config"

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 )
 
 // Using a pairing code: each of the engine's refusals said plainly (400,

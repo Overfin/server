@@ -18,7 +18,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/msfp-io/msfp-go/describe"
+	"github.com/oshsp/msfp-go/describe"
 )
 
 // MaxLength is the longest stretch one read may cover, in seconds.

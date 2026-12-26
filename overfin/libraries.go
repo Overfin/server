@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 	"github.com/overfin/server/internal/admin"
 	"github.com/overfin/server/internal/files"
 	"github.com/overfin/server/internal/store"

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // Previews tickets (MSFP video section 5.6, Overfin's players' previews

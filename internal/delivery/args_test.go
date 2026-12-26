@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 func intp(n int) *int { return &n }

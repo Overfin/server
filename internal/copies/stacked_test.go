@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/msfp-io/msfp-go/describe"
+	"github.com/oshsp/msfp-go/describe"
 	"github.com/overfin/server/internal/files"
 )
 

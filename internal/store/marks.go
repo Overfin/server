@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // Marks is whether Overfin marks intros, recaps and end credits itself

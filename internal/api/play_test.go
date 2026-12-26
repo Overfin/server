@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go/wire"
 	"github.com/overfin/server/internal/api"
 	"github.com/overfin/server/internal/delivery"
 	"github.com/overfin/server/internal/files"

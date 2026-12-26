@@ -5,7 +5,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 )
 
 // A group member's libraries are read because the group shows them

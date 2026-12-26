@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/msfp-io/msfp-go"
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go"
+	"github.com/oshsp/msfp-go/wire"
 
 	ofmail "github.com/overfin/server/internal/mail"
 	"github.com/overfin/server/internal/playback"

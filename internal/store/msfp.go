@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/msfp-io/msfp-go"
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // Federation's records, as the MSFP engine keeps them (msfp.Store): in

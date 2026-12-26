@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 )
 
 // Housekeeping that keeps old credentials from lingering: expired logins

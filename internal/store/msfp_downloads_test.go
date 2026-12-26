@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/msfp-io/msfp-go"
+	"github.com/oshsp/msfp-go"
 )
 
 // The engine's download records here, as msfp-go's own stores keep them

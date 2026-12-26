@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/msfp-io/msfp-go/describe"
+	"github.com/oshsp/msfp-go/describe"
 )
 
 // FrameMaxWidth is the widest frame Frame gives; narrower videos keep

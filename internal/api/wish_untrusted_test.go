@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/msfp-io/msfp-go"
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go"
+	"github.com/oshsp/msfp-go/wire"
 	"github.com/overfin/server/internal/api"
 	"github.com/overfin/server/internal/store"
 )

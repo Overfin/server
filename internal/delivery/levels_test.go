@@ -3,7 +3,7 @@ package delivery
 import (
 	"testing"
 
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // A converted picture's level counts its frame rate: 720p60 and 1080p60

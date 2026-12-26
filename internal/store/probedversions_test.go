@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // Marks read only files the copy index found a video in, each with the

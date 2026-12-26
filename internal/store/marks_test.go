@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/msfp-io/msfp-go/wire"
+	"github.com/oshsp/msfp-go/wire"
 )
 
 // Marks are on by default; a file's marks replace those its versions had
