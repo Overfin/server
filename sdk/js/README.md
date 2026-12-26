@@ -22,7 +22,7 @@ carries the behavior every client needs, so your site only handles screens:
   refused address isn't the device's failure. `copyLabel()`, `audioLabel()` and `subtitleLabel()` name
   copies and tracks in English or French, from their facts.
 - **Playback:** `play()` chooses as above and asks for exactly that with
-  MSFP Media's play request (`playRequest()`; Overfin makes it or refuses
+  OMLP's play request (`playRequest()`; Overfin makes it or refuses
   it, and a refused delivery or target steps down a level), builds the stream's
   addresses from the answer's ticket (`streamUrls()`), attaches the
   stream (with [hls.js](https://github.com/video-dev/hls.js), which your page

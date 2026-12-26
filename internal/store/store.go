@@ -276,7 +276,7 @@ type Template struct {
 	// profiles see (any of them), by ID; empty, none.
 	Categories []string
 	// MaxDownloads is how many downloads its accounts may make at once
-	// (MSFP Media playing 6), apart from their streams: 0, none (the
+	// (OMLP playing 6), apart from their streams: 0, none (the
 	// default); DownloadsPerDay, how many in any 24 hours (0: no daily
 	// cap besides that); DownloadKbps, each download's speed cap in kbit/s
 	// (0: playback.DefaultDownloadKbps).

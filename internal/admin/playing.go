@@ -12,7 +12,7 @@ import (
 )
 
 // Now playing: the live view. Who's watching what, how it's served, and a
-// way to stop it; the downloads under way apart (MSFP Media playing 6:
+// way to stop it; the downloads under way apart (OMLP playing 6:
 // this server's own accounts' and paired servers'). Read from memory when
 // the page asks, never kept (rule 60).
 

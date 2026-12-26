@@ -13,7 +13,7 @@ import (
 // streams and still saves an 8 GB film in under two hours.
 const DefaultDownloadKbps = 10_000
 
-// Pacer paces a download's bytes at its speed cap (MSFP Media playing 6,
+// Pacer paces a download's bytes at its speed cap (OMLP playing 6,
 // fetching 4.3), as the MSFP engine paces paired servers' downloads: over
 // any 10 seconds, never more than the cap allows, all the ticket's reads
 // together; it slows the body, never refuses. It lets a second's worth

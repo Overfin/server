@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Downloads' playbacks (MSFP Media playing 6): each kept from its play
+// Downloads' playbacks (OMLP playing 6): each kept from its play
 // for 30 days, across restarts, so that its late reports (progress and
 // stop with at, for what was watched offline) still count; the profile's
 // that downloaded (SECURITY.md rule 58), deleted with it, in its data
@@ -188,7 +188,7 @@ func (s *Store) DownloadPlays(ctx context.Context, profileID string) ([]Download
 }
 
 // DownloadReport keeps a report's at for a download's playback, as the
-// latest (MSFP Media playing 3): kept is false, nothing changed, when it
+// latest (OMLP playing 3): kept is false, nothing changed, when it
 // is older than the one kept, or of the same at as a finished viewing
 // and not finishing. finished says the report finishes a
 // viewing; count is whether it counts as watched: once per at (a stop

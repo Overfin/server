@@ -447,7 +447,7 @@ func TestPlayRequest(t *testing.T) {
 
 // What's refused, and how: 400 only for what's malformed; 409
 // delivery-refused, with a closed code, for a delivery not made, 409
-// target-refused for a target not made (MSFP Media playing 2.2); 503 when
+// target-refused for a target not made (OMLP playing 2.2); 503 when
 // every transcode is taken; 404 for a copy the title hasn't.
 func TestPlayRefusals(t *testing.T) {
 	p := playedServer(t, options{maxTranscodes: 1, maxBitrateKbps: 40_000})
@@ -834,7 +834,7 @@ func TestDeliveriesPinged(t *testing.T) {
 	}
 }
 
-// A play that replaces another (MSFP Media playing 2.3: replaces) counts
+// A play that replaces another (OMLP playing 2.3: replaces) counts
 // as it: with every transcode taken by the old one, it starts, and the
 // old one ends (playback-stopped) once it has; refused, the old one goes
 // on; one naming no playback of the caller's is as if it named none. The

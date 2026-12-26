@@ -103,7 +103,7 @@ func hasPicture(c wire.Copy) bool {
 	return c.Video != nil || strings.HasPrefix(c.MediaType, "video/")
 }
 
-// Plan decides what a play makes of c, or refuses it: MSFP Media's
+// Plan decides what a play makes of c, or refuses it: OMLP's
 // refusals (wire.Serve: 409 delivery-refused for the delivery, 409
 // target-refused for a target), and Overfin's own (targets refused as
 // target-refused, the rest as delivery-refused): a file Overfin

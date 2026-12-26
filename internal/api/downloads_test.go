@@ -67,7 +67,7 @@ func send(t *testing.T, c *http.Client, srv *httptest.Server, who, method, path,
 
 const heatDownload = `{"titleId":"title_movie_tmdb_949","purpose":"download","delivery":"file"}`
 
-// A download (MSFP Media playing 6) for the server's own accounts: none
+// A download (OMLP playing 6) for the server's own accounts: none
 // unless the template allows some; only the file or a conversion to a
 // size; served from the start; counted against the account's downloads
 // (at once, a day), never its streams: a stream never takes a download's
@@ -334,7 +334,7 @@ func heatState(t *testing.T, c *http.Client, srv *httptest.Server) (state struct
 	return state
 }
 
-// A download's reports (MSFP Media playing 3, 4 and 6): its own stop
+// A download's reports (OMLP playing 3, 4 and 6): its own stop
 // records nothing; once it ended, progress and stop with at, for what was
 // watched offline, are kept for 30 days after its play, from any session
 // of the account, for the profile that downloaded; the latest at wins

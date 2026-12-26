@@ -12,7 +12,7 @@ import (
 	"github.com/overfin/server/internal/store"
 )
 
-// MSFP Media playing 6: late reports are taken "while now is at most the
+// OMLP playing 6: late reports are taken "while now is at most the
 // time of the play plus 30 days, that last second included". The play is
 // kept in whole seconds: in the second that is its play plus 30 days, a
 // late report (and a chooseTracks) is still taken.
@@ -54,7 +54,7 @@ func TestDownloadLateLastSecond(t *testing.T) {
 }
 
 // Past its 30 days a download's late report is answered as for any ended
-// playback (MSFP Media playing 6): 410 to progress, stop unchanged; once
+// playback (OMLP playing 6): 410 to progress, stop unchanged; once
 // the janitor has trimmed its record, as any playback unknown (404 to
 // progress, stop unchanged), from a session with no profile chosen too
 // (an app on its profile picker, which may report on downloads), never
@@ -105,7 +105,7 @@ func TestDownloadLateAfterTrim(t *testing.T) {
 	}
 }
 
-// Calls may cross (MSFP Media playing 5): a late progress resent after
+// Calls may cross (OMLP playing 5): a late progress resent after
 // its stop, with the same at, arrives after the stop finished the
 // viewing. The finished viewing stays finished: the title doesn't come
 // back to Continue Watching at the progress's position.
@@ -132,7 +132,7 @@ func TestDownloadLateEqualAtAfterStop(t *testing.T) {
 }
 
 // A late report's at may be up to 5 minutes after the server's clock (a
-// device's clock ahead, MSFP Media playing 3). Watching on the site right
+// device's clock ahead, OMLP playing 3). Watching on the site right
 // after, the live playback's reports are the title's latest play: where
 // the profile is follows them, not the download's report "from the
 // future".

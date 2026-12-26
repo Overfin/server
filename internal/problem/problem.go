@@ -53,7 +53,7 @@ const (
 	// DeliveryRefused: the version can't be served the way asked (MSFP
 	// playback section 2.5): the player asks for another.
 	DeliveryRefused Type = wire.ProblemDeliveryRefused
-	// TargetRefused: a target the request names isn't made (MSFP Media
+	// TargetRefused: a target the request names isn't made (OMLP
 	// playing 2.5: the media type, a codec, the range, a subtitle to
 	// burn): the player asks for other targets, another delivery, or
 	// none.
@@ -61,10 +61,10 @@ const (
 	// Gone: a title or a copy held for the caller, and no longer (MSFP
 	// Media base 4): the player drops it and reads the title again.
 	Gone Type = wire.ProblemGone
-	// Unreachable: the media can't be reached now (MSFP Media playing
+	// Unreachable: the media can't be reached now (OMLP playing
 	// 2.2, step 8): busy now, temporary.
 	Unreachable Type = wire.ProblemUnreachable
-	// TicketRefused: a ticket refused (MSFP Media base 4).
+	// TicketRefused: a ticket refused (OMLP base 4).
 	TicketRefused       Type = wire.ProblemTicketRefused
 	StreamLimitReached  Type = wire.ProblemStreamLimit
 	NameTaken           Type = "name-taken"

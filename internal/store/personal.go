@@ -284,7 +284,7 @@ func (s *Store) AllPersonal(ctx context.Context, profileID string) ([]Personal, 
 // RecordPlay records where a profile is in a title at a time: at
 // positionMs, or finished (watched once more: its position goes back to
 // the start). A report older than the title's last play (a download's
-// late report, MSFP Media playing 6: the latest at wins) leaves where it
+// late report, OMLP playing 6: the latest at wins) leaves where it
 // is and when it was last played as they are; finished, it still counts
 // as watched once more. Live playbacks report now, never older but when
 // the clock went back. itemID is "" for a title played without a copy

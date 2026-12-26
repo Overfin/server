@@ -3339,7 +3339,7 @@ paths:
 
         To change the audio track, the copy, the delivery or the quality,
         the player starts a new playback naming the old one in `replaces`
-        (MSFP Media playing 2.3): the two count as one against the
+        (OMLP playing 2.3): the two count as one against the
         account's streams and the server's transcodes, and the old one
         ends (`playback-stopped`) once the new one has started. When the
         new one is refused, the old one goes on. A `replaces` naming no
@@ -3613,7 +3613,7 @@ paths:
       operationId: reportProgress
       summary: Report the position, every few seconds while playing
       description: |
-        Keeps the playback alive and saves progress (MSFP Media playing 3).
+        Keeps the playback alive and saves progress (OMLP playing 3).
         Report about every `progressSeconds` of the play's answer (60),
         never more often than every 45 seconds but at once on a pause and
         a resume (`paused`: "Now playing" shows it). A playback with neither progress
@@ -6165,7 +6165,7 @@ components:
 
     PlayRequest:
       description: |
-        MSFP Media's play request (playing sections 2.1 and 2.7, video
+        OMLP's play request (playing sections 2.1 and 2.7, video
         section 5.1), read as the language reads it, its `title` replaced
         by `titleId`, with Overfin's own `device`, `reason` and
         `profileId`. Only these
@@ -6284,7 +6284,7 @@ components:
 
     PlayAnswer:
       description: |
-        MSFP Media's playback object (playing section 2.3, video section
+        OMLP's playback object (playing section 2.3, video section
         5.3) as it is, with Overfin's `title` and `next`. No URL: the
         player builds them from `ticket` (`/stream/{ticket}/master.m3u8`
         or `/stream/{ticket}/file`; each of `subtitles` under
@@ -6356,7 +6356,7 @@ components:
         at:
           type: integer
           description: >-
-            When the viewer was there, Unix seconds (MSFP Media playing 3):
+            When the viewer was there, Unix seconds (OMLP playing 3):
             for a download's reports, at most 30 days before the server's
             clock and 5 minutes after it (else `invalid-request`). Absent:
             now. On any other playback, read and bounded, the report

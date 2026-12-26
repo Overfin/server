@@ -64,12 +64,12 @@ func (pb Playback) Register(r *routes.Registrar) error {
 }
 
 // ProgressSeconds is how often this server's own players report a
-// playback's progress, its play answer's progressSeconds (MSFP Media
+// playback's progress, its play answer's progressSeconds (OMLP
 // playing 2.3 and 3): the language's default.
 const ProgressSeconds = wire.DefaultProgressSeconds
 
 // IdleTimeout ends a playback with neither progress reports nor stream
-// requests for this long: the idle limit of MSFP Media playing 3, twice
+// requests for this long: the idle limit of OMLP playing 3, twice
 // ProgressSeconds, for this server's own players as the engine ends its
 // peers': a player gone silent (a tab closed, the connection lost). The
 // site's player reports while paused too, so a pause keeps the playback

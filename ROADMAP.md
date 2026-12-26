@@ -846,7 +846,7 @@ nothing beyond what that needs.
   request status.
 - **Casting** to Chromecast and similar devices, using stream tickets.
 - **Downloads** for offline viewing in apps. The server's part is built:
-  MSFP Media's downloads for the server's own accounts (`purpose:
+  OMLP's downloads for the server's own accounts (`purpose:
   download`), limited per account template (none by default), paced,
   their tickets 24 hours, and the late reports of what was watched
   offline for 30 days; a paired server's copy too, asked of that server

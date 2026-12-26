@@ -37,12 +37,12 @@ type deliveryArgs struct {
 	// admit, for a paired server's playback, counts it by the pairing's
 	// limits (msfp.StartRequest.Admit) before this server's own.
 	admit func(method string) (msfp.Slot, error)
-	// replaces is the live playback this one replaces (MSFP Media
+	// replaces is the live playback this one replaces (OMLP
 	// playing 2.3), nil for none: counted as this one's (Limits.Replaces),
 	// kept as it was when this one fails; ending it once this one has
 	// started is the caller's.
 	replaces *playback.Stream
-	// download, for a download of this server's own accounts (MSFP Media
+	// download, for a download of this server's own accounts (OMLP
 	// playing 6), is what it is kept and paced by; nil for any other.
 	download *downloadArgs
 }
@@ -201,7 +201,7 @@ func (pb Playback) startDelivery(ctx context.Context, c store.IndexedCopy, req d
 	return s, nil
 }
 
-// sendRefusal answers a refused delivery as MSFP Media does: 409
+// sendRefusal answers a refused delivery as OMLP does: 409
 // delivery-refused (the delivery as such) or target-refused (a target
 // not made), 503 server-busy or unreachable; anything else, as any
 // error.
@@ -332,7 +332,7 @@ func writePlaylist(w http.ResponseWriter, body []byte) {
 	_, _ = w.Write(body)
 }
 
-// paced is w paced at a download's speed cap (st.Pace, MSFP Media
+// paced is w paced at a download's speed cap (st.Pace, OMLP
 // fetching 4.3), all its reads together; w itself for any other
 // playback. The body slows, never fails for its speed; it ends with ctx
 // (the request, or the playback, ending).

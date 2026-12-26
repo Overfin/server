@@ -633,7 +633,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 
 // A's viewer's progress reaches B at the first report: B's live view
 // (the control panel's Now playing) shows where the paired server's
-// viewer is, and its pause (MSFP Media's progress carries paused, sent
+// viewer is, and its pause (OMLP's progress carries paused, sent
 // at once).
 func TestPeerProgressShownByOwner(t *testing.T) {
 	x := pairForPlay(t)

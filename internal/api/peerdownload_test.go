@@ -102,7 +102,7 @@ func (x *twoServers) downloadFromB(t *testing.T) (int, playAnswer, string) {
 	return play(t, x.srvA, `{"titleId":"title_movie_tmdb_949","versionId":"`+x.heatOnB(t).ID+`","purpose":"download","delivery":"file"}`)
 }
 
-// A download of a paired server's copy (MSFP Media playing 6): asked of
+// A download of a paired server's copy (OMLP playing 6): asked of
 // it as a play with purpose download, its bytes relayed by this server,
 // with the paired server's etag. Both sides' limits apply, this server's
 // first: its own refusals carry no detail, the paired server's "peer". A

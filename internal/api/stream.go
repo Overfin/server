@@ -192,7 +192,7 @@ func (s Stream) find(w http.ResponseWriter, r *http.Request) (*playback.Stream, 
 		problem.Send(w, problem.ProfileRequired, "")
 		return nil, nil
 	case !ok:
-		// A 404 as any other; its type names it (MSFP Media base 4).
+		// A 404 as any other; its type names it (OMLP base 4).
 		problem.Send(w, problem.TicketRefused, "")
 		return nil, nil
 	}
@@ -556,7 +556,7 @@ func (s Stream) fetchRemote(w http.ResponseWriter, r *http.Request, st *playback
 		// one that ended there was ended by that server (its operator
 		// stopped it, its limits or the pairing changed), and isn't
 		// restarted, which would count another download there and undo
-		// the stop (MSFP Media playing 2.7 and 6). Unless the server
+		// the stop (OMLP playing 2.7 and 6). Unless the server
 		// can't be reached now: then it's busy, and read again later.
 		s.downloadCut(ctx, w, st)
 		return

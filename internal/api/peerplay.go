@@ -236,7 +236,7 @@ func (pb Playback) playRemote(w http.ResponseWriter, r *http.Request, caller *Ca
 		return nil, msfp.RemotePlayback{}, false
 	}
 	peer, pc := rp.copy.Source.Peer, rp.copy
-	// The playback this one replaces (MSFP Media playing 2.3): the one
+	// The playback this one replaces (OMLP playing 2.3): the one
 	// the player names, else, for a player that names none, this
 	// browser's of the title there (another audio track or a quality
 	// restarts a playback, and the browser's stop of the old one may come

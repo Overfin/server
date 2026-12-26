@@ -1,4 +1,4 @@
--- Downloads' playbacks (MSFP Media playing 6), kept so that their late
+-- Downloads' playbacks (OMLP playing 6), kept so that their late
 -- reports (progress and stop with at, for what was watched offline) count
 -- for 30 days after the play, across restarts, then deleted. The ticket
 -- is never kept: a restart ends a download under way. Each is the

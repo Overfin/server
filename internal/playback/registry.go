@@ -60,7 +60,7 @@ type Stream struct {
 	// CreditsMs is where the copy's final credits start (its last outro);
 	// 0 when not known: then it's watched past watchedFrom of its length.
 	CreditsMs int64
-	// Purpose is the play's (MSFP Media playing 2.1): "" or play, download
+	// Purpose is the play's (OMLP playing 2.1): "" or play, download
 	// or scan (a paired server's). A download of this server's own
 	// accounts lives its 24 hours without the idle or pause limits, its
 	// ticket in its session for any of the account's profiles (rule 45),
@@ -180,7 +180,7 @@ func (s *Stream) converting() bool {
 // accounts read by nothing for this long (decided 2026-12-22): its run
 // holds a transcode others wait for, and a phone gone silent would keep
 // it its 24 hours. The app's resume makes a new play. A file's download
-// never idles (MSFP Media playing 6).
+// never idles (OMLP playing 6).
 const DownloadMadeIdle = 10 * time.Minute
 
 // idleConversion says whether a download is a conversion (made as HLS)
@@ -189,7 +189,7 @@ func (s *Stream) idleConversion(now time.Time) bool {
 	return s.Delivery != nil && s.Delivery.Protocol == wire.ProtocolHLS && now.Sub(s.lastSeen) > DownloadMadeIdle
 }
 
-// Download says whether the playback is a download (MSFP Media playing
+// Download says whether the playback is a download (OMLP playing
 // 6), this server's own accounts' or a paired server's.
 func (s *Stream) Download() bool { return s.Purpose == wire.PurposeDownload }
 
@@ -287,7 +287,7 @@ func NewTickets(maxAge time.Duration) *Tickets {
 // player starts a new playback.
 const DefaultPauseLimit = 15 * time.Minute
 
-// DefaultIdleLimit is MSFP Media's idle limit (playing 3) for players
+// DefaultIdleLimit is OMLP's idle limit (playing 3) for players
 // reporting at the language's default interval: twice that interval.
 var DefaultIdleLimit = wire.IdleLimit(wire.DefaultProgressSeconds)
 
@@ -325,7 +325,7 @@ type Limits struct {
 	// server's); nil: no cap of its own.
 	AccountTranscodes *int
 	// Replaces is a live playback of the same account the new one
-	// replaces (MSFP Media playing 2.3: replaces): the limits are checked
+	// replaces (OMLP playing 2.3: replaces): the limits are checked
 	// as if it had ended, its stream and its transcode the new one's. It
 	// goes on until the caller ends it, once the new one has started, and
 	// counts as itself again when the new one ends without starting
@@ -494,7 +494,7 @@ func (t *Tickets) Begin(s *Stream, d *delivery.Started, media []byte, now time.T
 }
 
 // live says whether a playback is within its maximum age: a download's
-// is its 24 hours (MSFP Media playing 6), any other's MaxAge. A paired
+// is its 24 hours (OMLP playing 6), any other's MaxAge. A paired
 // server's copy's ends PeerCallTime sooner: its playback there began
 // first, as that server answered the play, and is to outlive this one
 // (one found gone there is taken for that server's stop).
@@ -512,7 +512,7 @@ func (t *Tickets) live(s *Stream, now time.Time) bool {
 // expired says whether a playback is over by time though not yet removed:
 // past its maximum age, or, for this server's own, idle past the idle
 // limit or paused past the pause limit (rule 45); a download only as a
-// conversion unread for DownloadMadeIdle (a file's, MSFP Media playing 6:
+// conversion unread for DownloadMadeIdle (a file's, OMLP playing 6:
 // read, stop reading and read again within its 24 hours). The janitor removes it (Idle); until then it is refused as
 // ended. The registry's lock is held.
 func (t *Tickets) expired(s *Stream, now time.Time) bool {
@@ -731,7 +731,7 @@ func (t *Tickets) progress(s *Stream, positionTicks int64, paused bool, now time
 }
 
 // maxGap is the most time two reports apart count as played: a player
-// reports at most every 120 seconds (MSFP Media playing 3), so a longer
+// reports at most every 120 seconds (OMLP playing 3), so a longer
 // silence is a player that stopped reporting (asleep, cut off), not one
 // playing all along.
 const maxGap = 150 * time.Second
@@ -903,7 +903,7 @@ type Live struct {
 	Started    time.Time
 	PositionMs int64
 	Paused     bool
-	// Download: a download under way (MSFP Media playing 6), this
+	// Download: a download under way (OMLP playing 6), this
 	// server's own accounts' or a paired server's.
 	Download bool
 }

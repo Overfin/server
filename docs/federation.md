@@ -471,8 +471,8 @@ catalog, playback, media, video and groups; Overfin has no music): its
 specification and test vectors are at
 [github.com/oshsp/msfp-spec](https://github.com/oshsp/msfp-spec).
 What a title and a copy are, and how a copy is listed, asked for,
-fetched and played, is MSFP Media version 0
-([github.com/oshsp/msfp-media](https://github.com/oshsp/msfp-media)),
+fetched and played, is OMLP version 0
+([github.com/oshsp/omlp](https://github.com/oshsp/omlp)),
 which MSFP carries between servers; Overfin's own players speak it too,
 through Overfin's API.
 Overfin follows version 0 (a draft; numbered 1 before 2026-11-20). It does key rotation and revocation

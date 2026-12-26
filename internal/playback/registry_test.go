@@ -156,7 +156,7 @@ func TestAdmitAccountTranscodesBesideStreams(t *testing.T) {
 	}
 }
 
-// A playback that replaces another (MSFP Media playing 2.3: replaces)
+// A playback that replaces another (OMLP playing 2.3: replaces)
 // counts as it: the limits are checked as if it had ended, refusing
 // nothing and taking over nothing; the old one goes on until the caller
 // ends it, and counts as itself again when the new one fails. One

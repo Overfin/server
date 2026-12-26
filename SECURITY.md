@@ -302,7 +302,7 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     progress nor stream requests, or after 24 hours, and is never renewed. It works only in the
     session, and for the profile, that started it, and is refused when a
     browser says another site asked.
-    - A download's ticket (`purpose: download`, MSFP Media's downloads,
+    - A download's ticket (`purpose: download`, OMLP's downloads,
       for an app to keep a copy) lasts 24 hours from its play, without
       the idle limit or the pause limit (a conversion's ends once
       nothing has read it for 10 minutes: its run holds a transcode),

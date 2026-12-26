@@ -1,4 +1,4 @@
--- When each of an account's downloads started (MSFP Media playing 6),
+-- When each of an account's downloads started (OMLP playing 6),
 -- apart from its playback's record: the account's downloads of the day
 -- (its template's downloads_per_day) are counted here, so that a download
 -- stays counted in the day it took when its profile is deleted (its

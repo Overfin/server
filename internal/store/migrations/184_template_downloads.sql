@@ -1,4 +1,4 @@
--- Downloads for the server's own accounts (MSFP Media playing 6), limited
+-- Downloads for the server's own accounts (OMLP playing 6), limited
 -- per account template as federation limits them per pairing: how many
 -- at once (0: none, the default: the operator turns them on), how many a
 -- day (0: no daily cap besides that), and each download's speed cap in

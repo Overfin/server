@@ -11,7 +11,7 @@ import (
 	"github.com/overfin/server/internal/store"
 )
 
-// Downloads' reports (MSFP Media playing 3, 4 and 6). A download's
+// Downloads' reports (OMLP playing 3, 4 and 6). A download's
 // playback is its profile's, kept 30 days after its play
 // (store.DownloadPlay): what the profile watches of the copy, offline
 // or from the device online, comes as progress and stop with at, on that
@@ -95,7 +95,7 @@ func (pb Playback) downloadReport(w http.ResponseWriter, r *http.Request, c *Cal
 		rep.At, rep.AtSaid = time.Unix(*req.At, 0), true
 	}
 	// Its play is kept in whole seconds: the 30 days' last second is
-	// taken whole (MSFP Media playing 6: "that last second included").
+	// taken whole (OMLP playing 6: "that last second included").
 	out, err := state.Apply(call, rep, now.Truncate(time.Second))
 	if err != nil {
 		var rf *wire.PlayRefusal

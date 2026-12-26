@@ -1,5 +1,5 @@
 // Package subtitles reads stretches of subtitle tracks from the libraries'
-// files, for MSFP's subtitle parts (MSFP Media, section 3.4): text as
+// files, for MSFP's subtitle parts (OMLP, section 3.4): text as
 // WebVTT, pictures (PGS) as a .sup stream, as they are; the caller checks
 // both (wire.RebuildWebVTT, wire.CheckPGS) before anything leaves.
 //

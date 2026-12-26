@@ -24,7 +24,7 @@ import (
 // delivery itself, and asks for exactly that with MSFP's play request,
 // beside Overfin's own members (the title, the device, why it chose that
 // delivery). Overfin plays it through the executor (deliveries.go) or
-// refuses it as MSFP Media does; the answer is MSFP Media's playback
+// refuses it as OMLP does; the answer is OMLP's playback
 // object, with no URL: the player builds them from the ticket, under
 // /api/v1/stream/{ticket}/. A play naming the playback it replaces
 // (replaces: another track, copy, delivery or quality) counts as it in
@@ -34,7 +34,7 @@ import (
 // that ticket when Tickets.Continue allows it, so the player loads on
 // from what it has buffered, at the same address.
 //
-// A play with purpose download (MSFP Media playing 6) is a download for
+// A play with purpose download (OMLP playing 6) is a download for
 // the app to keep, the file or a conversion to a size, of this server's
 // own copy or of a paired server's (asked of it, peerdownload.go): within
 // the account's template's downloads (at once, a day),
@@ -191,7 +191,7 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 	download := ask.req.Purpose == wire.PurposeDownload
 	if download {
 		// No downloads on its template (the default): refused before
-		// anything else (MSFP Media playing 2.2, step 2). A download is
+		// anything else (OMLP playing 2.2, step 2). A download is
 		// served from its beginning (section 6).
 		if caller.Account.Template.MaxDownloads == 0 {
 			problem.Send(w, problem.StreamLimitReached, "")
@@ -280,7 +280,7 @@ func (pb Playback) play(w http.ResponseWriter, r *http.Request, members map[stri
 		pb.Logger.Info("a renewal's stream not continued: a new ticket", "playback", s.ID)
 	}
 	if old != nil {
-		// Started: the playback it replaces ends now (MSFP Media playing
+		// Started: the playback it replaces ends now (OMLP playing
 		// 2.3), its ticket kept by the new one when it continues it.
 		pb.replacedBy(ctx, old, s, ask.continues != "")
 	} else if ask.continues != "" {

@@ -15,7 +15,7 @@ import (
 	"github.com/overfin/server/internal/store"
 )
 
-// A download of a paired server's copy (MSFP Media playing 6): asked of
+// A download of a paired server's copy (OMLP playing 6): asked of
 // that server as an MSFP play with purpose download (msfp.Engine.Play,
 // the way watching asks), its bytes relayed by this server (rule 97), as
 // for watching. Both sides' limits apply: this account's template's

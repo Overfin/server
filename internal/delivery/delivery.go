@@ -124,7 +124,7 @@ type Made struct {
 	Playlist      []byte
 }
 
-// Refusal is a delivery refused: an MSFP Media problem and its HTTP
+// Refusal is a delivery refused: an OMLP problem and its HTTP
 // status (409 delivery-refused for the delivery as such, 409
 // target-refused for a target not made, 503 server-busy or unreachable),
 // and a closed code saying why, for the logs and the player's

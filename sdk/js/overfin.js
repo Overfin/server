@@ -1566,7 +1566,7 @@ export function subtitleLabel(track, lang) {
  */
 
 // How often progress is reported, playing or paused: the play answer's
-// progressSeconds (MSFP Media playing 3), 45 to 120 seconds, 60 when it
+// progressSeconds (OMLP playing 3), 45 to 120 seconds, 60 when it
 // gives none or another value; at once on a pause and a resume. A paused
 // player that goes on reporting keeps its playback (and the buffer it
 // has) until the server's pause limit; one that falls silent loses it at
@@ -2391,7 +2391,7 @@ export class Player {
     return true;
   }
 
-  // The new play names the playback it replaces (replaces, MSFP Media
+  // The new play names the playback it replaces (replaces, OMLP
   // playing 2.3): the server ends that one once the new one starts,
   // counting the two as one; refused, the old one goes on, and is stopped
   // when no new one starts (dropReplaced).
