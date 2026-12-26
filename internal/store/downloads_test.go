@@ -216,7 +216,7 @@ func TestDownloadStartsMigrated(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	path := s.path
-	if _, err := s.db.ExecContext(ctx, `DROP TABLE download_starts; PRAGMA user_version = 186`); err != nil {
+	if _, err := s.db.ExecContext(ctx, `DROP TABLE download_starts; DROP TABLE playback_events; PRAGMA user_version = 186`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

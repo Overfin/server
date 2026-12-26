@@ -132,6 +132,19 @@ type exportProfileJSON struct {
 	// Downloads are its downloads' playbacks, kept 30 days after each
 	// play for what it watches offline (latest first).
 	Downloads []exportDownloadJSON `json:"downloads,omitempty"`
+	// Playbacks are its playback events, its History page's lines, the
+	// last watched first, those too short to be listed yet too; those it
+	// removed aren't kept.
+	Playbacks []exportPlaybackJSON `json:"playbacks,omitempty"`
+}
+
+// exportPlaybackJSON is one of its playback events: the title, the item
+// it played as here (none: a paired server's copy), when it was last
+// watched.
+type exportPlaybackJSON struct {
+	Title string `json:"title"`
+	Item  string `json:"item,omitempty"`
+	At    string `json:"at"`
 }
 
 // exportDownloadJSON is a download's playback as kept: the title, the
@@ -348,6 +361,20 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 		for k, at := range uninterested {
 			notInterested[k] = at.Format(time.RFC3339)
 		}
+		events, err := a.Sessions.Store.AllEvents(ctx, p.ID)
+		if err != nil {
+			a.Logger.Error("reading a profile's playback events for an export failed", "err", err)
+			problem.Send(w, problem.Internal, "")
+			return
+		}
+		var playbacks []exportPlaybackJSON
+		for _, e := range events {
+			pj := exportPlaybackJSON{Title: e.Title, At: e.At.Format(time.RFC3339)}
+			if e.ItemID != "" {
+				pj.Item = "item_" + e.ItemID
+			}
+			playbacks = append(playbacks, pj)
+		}
 		downloaded, err := a.Sessions.Store.DownloadPlays(ctx, p.ID)
 		if err != nil {
 			a.Logger.Error("reading a profile's downloads for an export failed", "err", err)
@@ -386,7 +413,7 @@ func (a Account) export(w http.ResponseWriter, r *http.Request) {
 		}
 		settings.Tracks, settings.Titles, settings.Modules = trackChoices, titles, mods
 		settings.OutOfContinue, settings.NotInterested = hidden, notInterested
-		settings.Wishlist, settings.WishesArrived, settings.Downloads = wishlist, arrived, downloads
+		settings.Wishlist, settings.WishesArrived, settings.Downloads, settings.Playbacks = wishlist, arrived, downloads, playbacks
 		out.Profiles = append(out.Profiles, settings)
 	}
 	sessions, err := a.Sessions.Store.Sessions(ctx, c.Account.ID)

@@ -76,7 +76,6 @@ func (l Library) Register(r *routes.Registrar) error {
 		"GET /api/v1/titles":              l.titles,
 		"GET /api/v1/titles/latest":       l.latestTitles,
 		"GET /api/v1/titles/continue":     l.continueTitles,
-		"GET /api/v1/titles/history":      l.historyTitles,
 		"GET /api/v1/titles/leaving":      l.leavingTitles,
 		"GET /api/v1/titles/{id}":         l.title,
 		"GET /api/v1/titles/{id}/similar": l.similar,
@@ -96,6 +95,10 @@ func (l Library) Register(r *routes.Registrar) error {
 		"DELETE /api/v1/titles/{id}/not-interested": l.unmarkNotInterested,
 		"DELETE /api/v1/titles/{id}/progress":       l.forgetTitleProgress,
 		"DELETE /api/v1/me/history":                 l.clearHistory,
+		// The profile's playback events, the History page (events.go).
+		"GET /api/v1/me/playbacks":         l.playbackEvents,
+		"DELETE /api/v1/me/playbacks":      l.removePlaybackEvents,
+		"DELETE /api/v1/me/playbacks/{id}": l.removePlaybackEvent,
 	} {
 		if err := r.HandleFunc(pattern, h); err != nil {
 			return err

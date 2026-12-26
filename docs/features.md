@@ -42,10 +42,12 @@
   recommendations only when it's a kids profile or chose it ("Content for
   children").
 - **Continue watching, a list and favorites (each with a page of its
-  own), and watched marks** per profile, and **a history**: each film and
-  episode the profile played or marked watched, the latest first, with its
-  date (unmarking one marked by mistake takes it out again); and the
-  right to download what's kept about them, or delete it.
+  own), and watched marks** per profile, and **a history**: each playback
+  of a film or an episode, 15 seconds at least, by day, the last watched
+  first (marking watched by hand makes none); the profile removes one, or
+  all, and nothing else changes, except a kids profile, whose history its
+  account's owner can check; and the right to download what's kept about
+  them, or delete it.
 - **Their account's limits**, spelled out with their profiles: how many
   profiles, how many streams at once, and how profiles share them.
 - **Moving with the keyboard or a remote**: once something has the focus,

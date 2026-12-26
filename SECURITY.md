@@ -425,7 +425,10 @@ from the internet. Media files can be written by anyone (rule 141). Paired serve
     - per profile: what it did with each title (where it stopped, whether
       and how often and when it watched it, its favorites, its track
       choices, series it took out of Continue Watching, films and series
-      it said it's not interested in), its watchlist, its
+      it said it's not interested in), its playback events (each
+      playback's title, the item it played as, when it was last watched,
+      how long it played, where a download's viewing began: its History
+      page, until it removes them), its watchlist, its
       wishes in its order and which came, PIN failure times, and its
       downloads' playbacks (the title, the copy and its etag, how it was
       served, when it was played, the time of its latest report; for a

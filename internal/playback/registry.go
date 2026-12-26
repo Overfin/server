@@ -88,6 +88,15 @@ type Stream struct {
 	// reported: a progress report came; before one, it is at its start.
 	reported bool
 	paused   bool
+	// event is the playback event it counts in (the History page's
+	// line): its own ID, or the one of the playback it replaced
+	// (Inherit). watched is how long it played, its reports' time
+	// apart while they said playing (account), from markAt, where that
+	// count is; markPaused is what the report there said.
+	event      string
+	watched    time.Duration
+	markAt     time.Time
+	markPaused bool
 	// pausedSince is when its reports started saying paused; zero while
 	// they say playing (the pause limit, PauseLimit).
 	pausedSince time.Time
@@ -215,6 +224,10 @@ type Snapshot struct {
 	EarliestTicks int64
 	// Counted: a playback it replaced counted its title watched already.
 	Counted bool
+	// Event is the playback event it counts in; Watched, how long it
+	// played until its last report (account).
+	Event   string
+	Watched time.Duration
 }
 
 // Tickets is the registry of playbacks.
@@ -289,6 +302,7 @@ func (t *Tickets) add(s *Stream, startTicks int64, now time.Time) {
 	s.ID = ids.New("play")
 	s.Ticket = random(24) // 192 bits, never reused (MSFP media, section 1)
 	s.started, s.lastSeen, s.positionTicks, s.earliestTicks = now, now, startTicks, startTicks
+	s.event, s.markAt = s.ID, now
 	s.over = make(chan struct{})
 	t.byTicket[ticketHash(s.Ticket)] = s
 	t.byID[s.ID] = s
@@ -704,6 +718,8 @@ func (t *Tickets) StopAt(s *Stream, positionTicks int64, reason, by string, now 
 }
 
 func (t *Tickets) progress(s *Stream, positionTicks int64, paused bool, now time.Time) {
+	account(s, now)
+	s.markPaused = paused
 	s.positionTicks, s.paused, s.lastSeen, s.reported = positionTicks, paused, now, true
 	switch {
 	case !paused:
@@ -712,6 +728,21 @@ func (t *Tickets) progress(s *Stream, positionTicks int64, paused bool, now time
 		s.pausedSince = now
 	}
 	s.earliestTicks = min(s.earliestTicks, positionTicks)
+}
+
+// maxGap is the most time two reports apart count as played: a player
+// reports at most every 120 seconds (MSFP Media playing 3), so a longer
+// silence is a player that stopped reporting (asleep, cut off), not one
+// playing all along.
+const maxGap = 150 * time.Second
+
+// account adds to how long s played the time since its last report, when
+// that report said playing: a player's start and its buffering count too.
+func account(s *Stream, now time.Time) {
+	if d := now.Sub(s.markAt); !s.markPaused && d > 0 {
+		s.watched += min(d, maxGap)
+	}
+	s.markAt = now
 }
 
 // Inherit makes s, which replaced the ended from (of the same title,
@@ -726,6 +757,9 @@ func (t *Tickets) Inherit(s, from *Stream, belowTicks int64, renewed bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s.counted = s.counted || from.counted
+	// One playback, one event: the time played adds up.
+	s.event = from.event
+	s.watched += from.watched
 	if from.positionTicks < belowTicks {
 		s.earliestTicks = min(s.earliestTicks, from.earliestTicks)
 		if renewed && !s.reported {
@@ -765,7 +799,8 @@ func (t *Tickets) Current(s *Stream) bool {
 func (t *Tickets) Snapshot(s *Stream) Snapshot {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return Snapshot{PositionTicks: s.positionTicks, Paused: s.paused, EarliestTicks: s.earliestTicks, Counted: s.counted}
+	return Snapshot{PositionTicks: s.positionTicks, Paused: s.paused, EarliestTicks: s.earliestTicks, Counted: s.counted,
+		Event: s.event, Watched: s.watched}
 }
 
 // Remove ends a playback and remembers why. It returns false if the
