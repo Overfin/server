@@ -280,6 +280,53 @@ test('a renewal the server refuses is told once, never left an unhandled rejecti
   await player.close();
 });
 
+test('a playback freed in a pause, the server out of reach on play: the player waits for it, then starts over', async () => {
+  let n = 0;
+  const state = { gone: null, down: false, plays: [] };
+  fakeServer({
+    'GET /api/v1/titles/title_movie_tmdb_1': () => [200, plainPage()],
+    'POST /api/v1/playback': (_, body) => { state.plays.push(body.startPositionMs); return [201, answer(++n, body)]; },
+    'POST /api/v1/playback/pb1/progress': () => state.gone || [204, null],
+    'POST /api/v1/playback/pb1/stop': () => [410, { type: 'playback-expired', status: 410 }],
+    'POST /api/v1/playback/pb2/stop': () => [204, null],
+  });
+  const api = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if (state.down) throw new TypeError('NetworkError when attempting to fetch resource.');
+    return api(url, init);
+  };
+  const video = fakeVideo();
+  const errors = [];
+  const reconnecting = [];
+  const player = await new Overfin().play(video, 'title_movie_tmdb_1', {
+    startMs: 0, env: chrome(), onError: (e) => errors.push(e), onReconnecting: (on) => reconnecting.push(on),
+  });
+  video.currentTime = 1200;
+  video.emit('playing');
+  video.paused = true;
+  state.gone = [410, { type: 'playback-expired', status: 410 }];
+  video.emit('pause'); // reported: freed past the pause limit
+  await settle();
+  state.down = true;
+  video.paused = false;
+  video.emit('play'); // a new playback, the server out of reach
+  await settle();
+  assert.deepEqual(reconnecting, [true]);
+  assert.deepEqual(errors, []);
+  await new Promise((r) => setTimeout(r, 3500)); // a try while still down
+  assert.deepEqual(state.plays, [0]);
+  assert.deepEqual(reconnecting, [true]);
+  state.down = false;
+  await new Promise((r) => setTimeout(r, 3500));
+  assert.deepEqual(reconnecting, [true, false]);
+  assert.deepEqual(state.plays, [0, 1200000]);
+  assert.equal(player.playback.id, 'pb2');
+  assert.equal(video.autoplay, true);
+  assert.deepEqual(errors, []);
+  await player.close();
+  globalThis.fetch = api;
+});
+
 test('after a night on pause, a playback the server forgot restarts too', async () => {
   const { calls, state } = playbackServer();
   const video = fakeVideo();

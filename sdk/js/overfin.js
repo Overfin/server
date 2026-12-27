@@ -1613,6 +1613,10 @@ export class Player {
     // continuing: a renewal under way that keeps the stream (renew()): the
     // ticket and address of the stream it continues, and whether to play.
     this.continuing = null;
+    // renewing: a start that renew() began, which waits for a server out
+    // of reach rather than fail (startCopy); reconnecting: it waits.
+    this.renewing = false;
+    this.reconnecting = false;
     // broken: an hls.js instance whose media failed (its buffer can't be
     // loaded on).
     this.broken = null;
@@ -1740,6 +1744,10 @@ export class Player {
       }));
     } catch (err) {
       if (overtaken()) return null;
+      // A renewal (renew: the player's own, nobody awaiting it) that finds
+      // the server out of reach, not refusing (busy): asked again every few
+      // seconds, the video paused at its place, until the server answers.
+      const renewing = this.renewing;
       // A renewal refused: a new play, read again or a level lower, may
       // not keep the stream; it starts over where the video is, as a
       // restart does.
@@ -1759,10 +1767,28 @@ export class Player {
         this.page = null;
         return this.start(at);
       }
+      if (renewing && unreachable(err) && err?.type !== 'server-busy') {
+        if (!this.reconnecting) {
+          this.reconnecting = true;
+          this.held = at;
+          this.video.pause?.();
+          this.options.onReconnecting?.(true);
+        }
+        await new Promise((r) => setTimeout(r, RECONNECT_EVERY));
+        if (overtaken()) {
+          if (this.closed) this.reconnected();
+          return null;
+        }
+        return this.start(at);
+      }
+      this.renewing = false;
+      this.reconnected();
       this.dropReplaced();
       this.tell(err);
       throw err;
     }
+    this.renewing = false;
+    this.reconnected();
     if (overtaken()) {
       // A later run replaces the same playback: what it replaces stays
       // its, to stop and pause should it fail.
@@ -2395,7 +2421,8 @@ export class Player {
   // playing 2.3): the server ends that one once the new one starts,
   // counting the two as one; refused, the old one goes on, and is stopped
   // when no new one starts (dropReplaced).
-  restart(playing = !this.video.paused) {
+  restart(playing = !this.video.paused, renewal = false) {
+    this.renewing = renewal;
     const at = this.positionMs;
     this.held = at;
     const old = this.playback;
@@ -2415,7 +2442,8 @@ export class Player {
   // at another, it starts over (restart). Otherwise a restart at once.
   renew(playing = !this.video.paused) {
     this.lapsed = null;
-    if (!this.keeps()) return this.restart(playing);
+    if (!this.keeps()) return this.restart(playing, true);
+    this.renewing = true;
     const old = this.playback;
     const v = this.video;
     this.quiet();
@@ -2645,6 +2673,13 @@ export class Player {
     if (shown) this.options.onReconnecting?.(false);
     if (this.closed || pb !== this.playback) return;
     this.later(this.renew(playOn ? !this.video.paused : wasPlaying));
+  }
+
+  // reconnected ends a wait for the server that a renewal began (startCopy).
+  reconnected() {
+    if (!this.reconnecting) return;
+    this.reconnecting = false;
+    this.options.onReconnecting?.(false);
   }
 
   // gone handles a playback the server no longer has.
