@@ -58,8 +58,8 @@ const (
 	// burn): the player asks for other targets, another delivery, or
 	// none.
 	TargetRefused Type = wire.ProblemTargetRefused
-	// Gone: a title or a copy held for the caller, and no longer (MSFP
-	// Media base 4): the player drops it and reads the title again.
+	// Gone: a title or a copy held for the caller, and no longer (OMLP
+	// base 4): the player drops it and reads the title again.
 	Gone Type = wire.ProblemGone
 	// Unreachable: the media can't be reached now (OMLP playing
 	// 2.2, step 8): busy now, temporary.

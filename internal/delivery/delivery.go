@@ -149,8 +149,8 @@ func refused(why string) *Refusal {
 	return &Refusal{Status: 409, Problem: wire.ProblemDeliveryRefused, Why: why}
 }
 
-// targetRefused is a target the request names that isn't made (MSFP
-// Media playing 2.2, step 7): a segment format, a codec, the range, a
+// targetRefused is a target the request names that isn't made (OMLP
+// playing 2.2, step 7): a segment format, a codec, the range, a
 // subtitle to burn.
 func targetRefused(why string) *Refusal {
 	return &Refusal{Status: 409, Problem: wire.ProblemTargetRefused, Why: why}

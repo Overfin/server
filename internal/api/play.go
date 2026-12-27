@@ -411,8 +411,8 @@ func (pb Playback) playPeerCopy(w http.ResponseWriter, r *http.Request, caller *
 	writeOK(w, out)
 }
 
-// replaced is the caller's live playback a play's replaces names (MSFP
-// Media playing 2.3): its profile's, this server's own players', never a
+// replaced is the caller's live playback a play's replaces names (OMLP
+// playing 2.3): its profile's, this server's own players', never a
 // download; nil for none, and for an ID that names no such playback
 // (ignored, as if absent: nothing is told of others' playbacks).
 func (pb Playback) replaced(caller *Caller, id string) *playback.Stream {

@@ -510,8 +510,8 @@ to paired servers as MSFP's copy object, facts only (the same file in
 several of the libraries offered goes once); the viewer's server
 chooses one, its audio and its delivery (the file itself, a remux, a
 transcode, or the baseline), and Overfin makes exactly that through
-the same executor as for its own players, or refuses it with MSFP
-Media's refusals (`delivery-refused` for a delivery, `target-refused`
+the same executor as for its own players, or refuses it with OMLP's
+refusals (`delivery-refused` for a delivery, `target-refused`
 for a target such as a codec or a burned subtitle, `unreachable` when
 its media server doesn't answer). A play naming the playback it
 replaces (`replaces`) counts as it, its transcode included, and ends it

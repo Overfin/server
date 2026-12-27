@@ -7,8 +7,8 @@ import (
 )
 
 // assToWebVTT turns a subtitle's ASS override tags ({\i1}, {\an8}, \N…)
-// into what WebVTT says the same way, as MSFP's WebVTT keeps it (MSFP
-// Media video 6.3): italic and bold (<i>, <b>), a colour (WebVTT's eight,
+// into what WebVTT says the same way, as MSFP's WebVTT keeps it (OMLP
+// video 6.3): italic and bold (<i>, <b>), a colour (WebVTT's eight,
 // the nearest), new lines, and where the cue sits (line, align), as the
 // cue's text and settings (" line:0 align:left", or ""). What WebVTT
 // can't say (fonts, sizes, \pos, karaoke, animations) goes; drawings

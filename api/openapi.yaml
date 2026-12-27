@@ -3355,8 +3355,8 @@ paths:
 
         The answer's `progressSeconds` is how often to report progress.
 
-        A download, for an app to keep a copy and watch it offline (MSFP
-        Media playing 6), is a play with `purpose: download` and
+        A download, for an app to keep a copy and watch it offline (OMLP
+        playing 6), is a play with `purpose: download` and
         `delivery` `file` (the copy as it is) or `transcode` with
         `maxHeight`, `maxBitrateKbps` or both; any other delivery, none,
         or `continues`, is `invalid-request`. A paired server's copy is
@@ -6181,8 +6181,8 @@ components:
           type: string
           enum: [play, download]
           description: >-
-            Absent, `play`. `download`: a copy for an app to keep (MSFP
-            Media playing 6), `delivery` `file`, or `transcode` with
+            Absent, `play`. `download`: a copy for an app to keep (OMLP
+            playing 6), `delivery` `file`, or `transcode` with
             `maxHeight` or `maxBitrateKbps` (POST /playback).
         versionId:
           type: string
