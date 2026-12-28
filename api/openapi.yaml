@@ -3384,7 +3384,9 @@ paths:
         made the play, whatever profile the session is on since, or none
         (in kids mode, for that profile only). Reads are paced at the
         template's speed cap, never refused for their speed. Not complete
-        in 24 hours: a new play of the same copy (the same `etag`). The
+        in 24 hours: a new play of the same copy (the same `etag`); the
+        file goes on at the same byte, a conversion starts over (a second
+        one need not give the same bytes: what was read is dropped). The
         playback is kept 30 days after its play for what the profile
         watches of the copy (`progress` and `stop` with `at`); of a paired
         server's copy, the reports are passed on to that server too.
