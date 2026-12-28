@@ -6,7 +6,7 @@ require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/C0PT3R/reelid v0.3.0
 	github.com/C0PT3R/reelmark v0.2.0
-	github.com/oshsp/msfp-go v0.16.0
+	github.com/oshsp/msfp-go v0.16.1-0.20261227183747-86c7b62fb463
 	github.com/overfin/web v0.105.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
