@@ -486,7 +486,7 @@ func (m *Managed) mayTry(email, client string, now time.Time) bool {
 		// this email before: counted by itself alone.
 		return true
 	}
-	return m.triesAll.allow(strings.ToLower(email), now)
+	return m.triesAll.allow(email, now)
 }
 
 // deviceCookie is what a browser that signed in keeps, for deviceFor: a
@@ -500,7 +500,7 @@ const (
 
 func (m *Managed) deviceMAC(email, id string) string {
 	mac := hmac.New(sha256.New, m.DeviceKey)
-	mac.Write([]byte(strings.ToLower(email) + "\n" + id))
+	mac.Write([]byte(email + "\n" + id))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
@@ -533,7 +533,7 @@ func (m *Managed) rememberDevice(w http.ResponseWriter, r *http.Request, email s
 }
 
 // triesKey is the key of an email's tries from one client address.
-func triesKey(email, client string) string { return strings.ToLower(email) + " " + client }
+func triesKey(email, client string) string { return email + " " + client }
 
 // startLogin signs someone in, here; one with a new password to choose is
 // sent to choose it first. The login counts as fresh (rule 31) only when
@@ -657,7 +657,7 @@ func (m *Managed) register(w http.ResponseWriter, r *http.Request) {
 		m.refuse(w, r, problem.InvalidRequest, "noMail")
 		return
 	}
-	if !m.byEmail.allow("register "+strings.ToLower(req.Email), time.Now()) {
+	if !m.byEmail.allow("register "+req.Email, time.Now()) {
 		m.refuse(w, r, problem.RateLimited, "tooManyTries")
 		return
 	}
@@ -814,7 +814,7 @@ func (m *Managed) resend(w http.ResponseWriter, r *http.Request) {
 	if !ok || !m.checked(w, r, req) || !m.cleanEmail(w, r, &req) {
 		return
 	}
-	if !m.byEmail.allow("resend "+strings.ToLower(req.Email), time.Now()) {
+	if !m.byEmail.allow("resend "+req.Email, time.Now()) {
 		m.refuse(w, r, problem.RateLimited, "tooManyTries")
 		return
 	}
@@ -837,7 +837,7 @@ func (m *Managed) askReset(w http.ResponseWriter, r *http.Request) {
 		m.refuse(w, r, problem.InvalidRequest, "noMail")
 		return
 	}
-	if !m.byEmail.allow("reset "+strings.ToLower(req.Email), time.Now()) {
+	if !m.byEmail.allow("reset "+req.Email, time.Now()) {
 		m.refuse(w, r, problem.RateLimited, "tooManyTries")
 		return
 	}

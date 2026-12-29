@@ -211,7 +211,7 @@ func TestManagedRegistration(t *testing.T) {
 	}
 	m.Wait()
 	mails := box.all()
-	if len(mails) != 1 || mails[0].to != "New@example.org" || mails[0].subject != "Confirmez votre adresse" {
+	if len(mails) != 1 || mails[0].to != "new@example.org" || mails[0].subject != "Confirmez votre adresse" {
 		t.Fatalf("emails: %+v", mails)
 	}
 	token := linkIn(mails[0].body, "verify")
@@ -235,7 +235,7 @@ func TestManagedRegistration(t *testing.T) {
 	// there; looking doesn't use the link up.
 	for range 2 {
 		if c, out := signinPost(t, other, srv, "/api/v1/signin/look", map[string]any{"link": token}); c != 200 ||
-			out["email"] != "New@example.org" || out["choosePassword"] != true {
+			out["email"] != "new@example.org" || out["choosePassword"] != true {
 			t.Fatalf("looking: %d %v", c, out)
 		}
 	}

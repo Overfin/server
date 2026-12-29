@@ -75,7 +75,7 @@ func importFrom(ctx context.Context, dir connector.Directory, adminGroup, requir
 			continue
 		}
 		// Checked as the site checks it, so each person brought can sign in.
-		if clean, ok := ofmail.CleanAddress(p.Email); !p.Active || p.EmailUnverified || !ok || clean != p.Email {
+		if clean, ok := ofmail.CleanAddress(p.Email); !p.Active || p.EmailUnverified || !ok || clean != strings.ToLower(p.Email) {
 			skipped++
 			continue
 		}

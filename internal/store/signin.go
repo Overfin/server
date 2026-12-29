@@ -59,11 +59,15 @@ func scanUser(sc interface{ Scan(...any) error }) (*User, error) {
 	return &p, nil
 }
 
+// lowerEmail is an email as it's kept and looked for: in lower case, every
+// letter's.
+func lowerEmail(email string) string { return strings.ToLower(email) }
+
 // CreateUser adds someone by email.
 func (s *Store) CreateUser(ctx context.Context, email string, admin bool) (*User, error) {
-	p := &User{Subject: ids.New(ids.User), Email: email, Admin: admin, Created: s.now().UTC()}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO users (subject, email, email_key, admin, created_at) VALUES (?, ?, fold(?), ?, ?)`,
-		p.Subject, p.Email, p.Email, boolInt(admin), p.Created.Unix())
+	p := &User{Subject: ids.New(ids.User), Email: lowerEmail(email), Admin: admin, Created: s.now().UTC()}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO users (subject, email, admin, created_at) VALUES (?, ?, ?, ?)`,
+		p.Subject, p.Email, boolInt(admin), p.Created.Unix())
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return nil, ErrEmailTaken
 	}
@@ -78,7 +82,7 @@ func (s *Store) CreateUser(ctx context.Context, email string, admin bool) (*User
 // moves to managed sign-in.
 func (s *Store) ImportUser(ctx context.Context, subject, email string, admin bool) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO users (subject, email, admin, created_at) VALUES (?, ?, ?, ?)`,
-		subject, email, boolInt(admin), s.now().Unix())
+		subject, lowerEmail(email), boolInt(admin), s.now().Unix())
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return ErrEmailTaken
 	}
@@ -108,19 +112,7 @@ func (s *Store) SubjectsInGroup(ctx context.Context, group string) (map[string]b
 
 // UserByEmail finds someone by email, whatever its case.
 func (s *Store) UserByEmail(ctx context.Context, email string) (*User, error) {
-	// By the folded address; one of two people whose addresses differ only
-	// by a letter's case (made before migration 176) by theirs as typed.
-	return scanUser(s.read.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE email_key = fold(?) OR email = ?
-		ORDER BY email = ? DESC LIMIT 1`, email, email, email))
-}
-
-// EmailTwins counts the people whose address differs from another's only
-// by the case of a letter outside A to Z, made before addresses were
-// compared so (migration 176): each signs in with theirs as typed.
-func (s *Store) EmailTwins(ctx context.Context) (int, error) {
-	var n int
-	err := s.read.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE email_key IS NULL`).Scan(&n)
-	return n, err
+	return scanUser(s.read.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE email = ?`, lowerEmail(email)))
 }
 
 // UserBySubject finds someone by their subject.
@@ -255,7 +247,7 @@ func inviteContext(subject string) string { return "invite " + subject }
 // a use of it), and not confirmed until they open the link sent to their
 // email.
 func (s *Store) RegisterUser(ctx context.Context, email, passwordHash, inviteCode string) (*User, error) {
-	p := &User{Subject: ids.New(ids.User), Email: email, PasswordHash: passwordHash, Created: s.now().UTC(), Registered: true}
+	p := &User{Subject: ids.New(ids.User), Email: lowerEmail(email), PasswordHash: passwordHash, Created: s.now().UTC(), Registered: true}
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO users (subject, email, password_hash, created_at, confirmed, invite_code, registered)
 		VALUES (?, ?, ?, ?, 0, ?, 1)`,

@@ -228,7 +228,7 @@ func (m *Managed) confirmAddress(w http.ResponseWriter, r *http.Request) {
 		writeOK(w, map[string]bool{"sent": false})
 		return
 	}
-	if !m.byEmail.allow("confirm "+strings.ToLower(u.Email), time.Now()) {
+	if !m.byEmail.allow("confirm "+u.Email, time.Now()) {
 		m.refuse(w, r, problem.RateLimited, "tooManyTries")
 		return
 	}

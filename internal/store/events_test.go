@@ -72,7 +72,7 @@ func TestEventsMigrated(t *testing.T) {
 	s.SetPlayed(ctx, prof.ID, map[string]string{"series/tmdb/70523": ""}, true, now)
 	s.SetPlayed(ctx, prof.ID, map[string]string{"movie/tmdb/603": ""}, true, now)
 	path := s.path
-	if _, err := s.db.ExecContext(ctx, `DROP TABLE playback_events; PRAGMA user_version = 187`); err != nil {
+	if _, err := s.db.ExecContext(ctx, `DROP TABLE playback_events; ALTER TABLE users ADD COLUMN email_key TEXT; CREATE UNIQUE INDEX users_by_email_key ON users (email_key); PRAGMA user_version = 187`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

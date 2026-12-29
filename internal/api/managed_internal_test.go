@@ -51,7 +51,7 @@ func TestPasswordTries(t *testing.T) {
 			t.Fatalf("try %d refused", i+1)
 		}
 	}
-	if m.mayTry("Ann@example.org", "192.0.2.1", now) {
+	if m.mayTry("ann@example.org", "192.0.2.1", now) {
 		t.Error("one try too many from one address")
 	}
 	if !m.mayTry("ann@example.org", "192.0.2.2", now) || !m.mayTry("bob@example.org", "192.0.2.1", now) {
@@ -126,7 +126,7 @@ func TestKnownDeviceNotLockedOut(t *testing.T) {
 	m := &Managed{DeviceKey: []byte("0123456789abcdef0123456789abcdef")}
 	m.init()
 	rec := httptest.NewRecorder()
-	m.rememberDevice(rec, httptest.NewRequest("POST", "/api/v1/signin", nil), "Ann@example.org")
+	m.rememberDevice(rec, httptest.NewRequest("POST", "/api/v1/signin", nil), "ann@example.org")
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 1 || cookies[0].MaxAge < 300*24*3600 || !cookies[0].HttpOnly {
 		t.Fatalf("device cookie: %+v", cookies)

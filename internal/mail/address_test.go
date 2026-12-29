@@ -16,10 +16,14 @@ func TestCleanAddress(t *testing.T) {
 		"ann":                       false,
 		"a@b.c, d@e.f":              false,
 		"ann@example.org\r\nBcc: x": false,
+		"Ann@Example.ORG":           true,
 	} {
 		if _, got := CleanAddress(in); got != ok {
 			t.Errorf("%q: %v", in, got)
 		}
+	}
+	if out, _ := CleanAddress(" Élise@Example.ORG "); out != "élise@example.org" {
+		t.Errorf("not in lower case: %q", out)
 	}
 }
 
