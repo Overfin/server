@@ -29,7 +29,8 @@ func AlwaysSecure(next http.Handler) http.Handler {
 }
 
 // Secure reports whether the request came over HTTPS: on a TLS connection,
-// through a proxy that says so (X-Forwarded-Proto), or on a site marked
+// through a proxy that says so (X-Forwarded-Proto; several proxies' in
+// order, the visitor's first: "https, http"), or on a site marked
 // AlwaysSecure. Anyone can claim the header; it only ever makes cookies
 // stricter.
 func Secure(r *http.Request) bool {
@@ -39,7 +40,8 @@ func Secure(r *http.Request) bool {
 	if always, _ := r.Context().Value(ctxKey{}).(bool); always {
 		return true
 	}
-	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+	first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
+	return strings.EqualFold(strings.TrimSpace(first), "https")
 }
 
 // Name is the cookie's name for this request: base, with the __Host- prefix

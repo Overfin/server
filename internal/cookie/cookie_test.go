@@ -50,3 +50,28 @@ func TestSchemes(t *testing.T) {
 		t.Error("an HTTPS cookie was read over plain http")
 	}
 }
+
+// Behind several proxies, the first one's word counts: the one the visitor
+// reached.
+func TestSecureThroughSeveralProxies(t *testing.T) {
+	for said, want := range map[string]bool{
+		"":             false,
+		"https":        true,
+		"HTTPS":        true,
+		"https, http":  true,
+		"https,https":  true,
+		" https ,http": true,
+		"http, https":  false,
+		"http":         false,
+		", https":      false,
+		"httpsx":       false,
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		if said != "" {
+			r.Header.Set("X-Forwarded-Proto", said)
+		}
+		if got := Secure(r); got != want {
+			t.Errorf("X-Forwarded-Proto %q: secure %v, want %v", said, got, want)
+		}
+	}
+}
